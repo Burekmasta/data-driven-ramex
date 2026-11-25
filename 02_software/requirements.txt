@@ -1,0 +1,15 @@
+# Laufzeit-Abhängigkeiten von RAMEX – Installation:  python -m pip install -r requirements.txt
+# (Das Projekt selbst wird nicht installiert; die Start-Skripte setzen PYTHONPATH auf src.)
+sqlalchemy>=2.0
+pyodbc>=5.0
+openpyxl>=3.1
+xlrd>=2.0
+fastapi>=0.110
+uvicorn>=0.29
+jinja2>=3.1
+python-multipart>=0.0.9
+access-parser>=0.0.5
+tomli>=2.0; python_version < "3.11"
+# Tests
+pytest>=8
+httpx>=0.27

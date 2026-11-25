@@ -42,20 +42,22 @@ ist im Firmennetz (WLAN/VPN) und erreicht den Rechner, auf dem RAMEX läuft.
    cd C:\RAMEX\02_software
    installieren.bat
    ```
-   Das legt im Ordner `02_software\.venv` eine eigene Python-Umgebung an und installiert RAMEX mit **pip** –
-   conda wird dafür nicht gebraucht. Am Ende werden die gefundenen ODBC-Treiber angezeigt.
+   Das legt im Ordner `02_software\.venv` eine eigene Python-Umgebung an und installiert nur die Bibliotheken aus
+   `requirements.txt` per **pip** – kein conda, keine Build-Werkzeuge. Das Projekt selbst wird nicht installiert,
+   die Start-Skripte finden den Code über `PYTHONPATH`. Am Ende werden die ODBC-Treiber angezeigt.
    Von Hand geht dasselbe so:
    ```
    python -m venv .venv
-   .venv\Scripts\python -m pip install -e ".[dev,access]"
+   .venv\Scripts\python -m pip install -r requirements.txt
    ```
 3. Probelauf ohne Firmendatenbank: `C:\RAMEX\demo-starten.bat` → Browser öffnet http://localhost:8765/halle
 
-Alternative mit conda (falls conda im Firmennetz funktioniert): `conda env create -f environment.yml`.
+Alle weiteren Befehle laufen über **`ramex.bat`** im Ordner `02_software` (liest automatisch `ramex.toml`),
+z. B. `ramex.bat db-check`.
 
-Typische Hürden: Proxy (`pip config set global.proxy http://proxy:port`, Adresse von der IT) und eine zu alte
-Python-Version (`python --version` < 3.10 → neueres Anaconda oder Python von python.org).
-Nach `git pull` mit neuen Abhängigkeiten einfach `installieren.bat` erneut ausführen.
+Typische Hürden: Proxy (`.venv\Scripts\python -m pip config set global.proxy http://proxy:port`, Adresse von der
+IT) und eine zu alte Python-Version (`python --version` < 3.10 → neueres Anaconda oder Python von python.org).
+Nach `git pull` mit neuen Bibliotheken einfach `installieren.bat` erneut ausführen.
 
 ## 3. Konfigurieren
 
@@ -71,8 +73,7 @@ Nach `git pull` mit neuen Abhängigkeiten einfach `installieren.bat` erneut ausf
 
 ```
 cd C:\RAMEX\02_software
-.venv\Scripts\activate
-ramex --config ramex.toml db-check
+ramex.bat db-check
 ```
 
 Zeigt je Datenbank `OK` / `FEHLT` / `INFO` – fehlende Tabellen oder Spalten, das Dezimaltrennzeichen in
@@ -82,9 +83,9 @@ Position). Erst weitermachen, wenn keine `FEHLT`-Zeile mehr kommt.
 ## 5. Neue Tabellen anlegen und Altdaten übernehmen (Testdatenbank)
 
 ```
-ramex --config ramex.toml db-init
-ramex --config ramex.toml stammdaten-import stammdaten.toml
-ramex --config ramex.toml rohre-import ..\01_altsysteme\04_bestandsfuehrung_rohre\Bestandsfuehrung_Rohre.accdb
+ramex.bat db-init
+ramex.bat stammdaten-import stammdaten.toml
+ramex.bat rohre-import "K:\Kf_Inseln\FI4\03 RAMEX\02 Projekte\2019\RAM-Extrusion\Übersicht Zustand WKZ\Bestandsführung\Bestandsführung.accdb"
 ```
 
 * `db-init` legt alle `RX_`-Tabellen und die Proben-ID-Sequenz an; vorhandene Tabellen bleiben unverändert.
