@@ -121,7 +121,11 @@ def _lade_tabellen(pfad: Path) -> dict[str, list[list[Any]]]:
         finally:
             wb.close()
     if endung == ".xls":
-        import xlrd
+        try:
+            import xlrd
+        except ImportError:
+            raise ExportFehler("Für .xls-Exporte (TestXpert II) wird das Paket xlrd benötigt: "
+                               ".venv\\Scripts\\python -m pip install xlrd") from None
 
         wb = xlrd.open_workbook(str(pfad))
         out: dict[str, list[list[Any]]] = {}
