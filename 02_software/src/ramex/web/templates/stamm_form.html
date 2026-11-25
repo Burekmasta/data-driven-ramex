@@ -1,0 +1,50 @@
+{% extends "basis.html" %}
+{% block titel %}{{ titel }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="{{ zurueck }}">Stammdaten</a></p>
+<h1>{{ titel }}</h1>
+{% if extra %}<p class="sek">{{ extra }}</p>{% endif %}
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+
+<form class="gruppe" method="post" action="{{ aktion }}">
+  <div class="feldliste">
+  {% for f in felder %}
+    <div class="feld{% if f.typ == 'checkboxes' %} feld-oben{% endif %}">
+      <label for="f-{{ f.name }}">{{ f.label }}</label>
+      <div>
+      {% if f.typ == "select" %}
+        <select id="f-{{ f.name }}" name="{{ f.name }}" {% if f.pflicht %}required{% endif %}>
+          {% for wert, text in f.optionen %}
+          <option value="{{ wert }}" {% if wert == (f.wert | string) %}selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+      {% elif f.typ == "checkbox" %}
+        <input type="checkbox" class="schalter" id="f-{{ f.name }}" name="{{ f.name }}" value="1" {% if f.wert %}checked{% endif %}>
+      {% elif f.typ == "checkboxes" %}
+        <div class="mehrfach">
+        {% for wert, text in f.optionen %}
+          <label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ wert }}" {% if wert in f.wert %}checked{% endif %}> {{ text }}</label>
+        {% endfor %}
+        </div>
+      {% else %}
+        <input type="{{ 'number' if f.typ == 'number' else 'text' }}" id="f-{{ f.name }}" name="{{ f.name }}"
+               value="{{ f.wert }}" {% if f.typ == 'number' %}step="any" inputmode="decimal"{% endif %}
+               {% if f.pflicht %}required{% endif %} {% if f.nur_lesen %}readonly class="gesperrt"{% endif %} autocomplete="off">
+      {% endif %}
+      {% if f.hinweis %}<p class="hinweis">{{ f.hinweis }}</p>{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  <div class="leiste">
+    <button class="primaer" type="submit">Speichern</button>
+    <a href="{{ zurueck }}">Abbrechen</a>
+  </div>
+</form>
+{% if test_aktion %}
+<form method="post" action="{{ test_aktion }}" class="leiste">
+  <button class="sekundaer" type="submit">Testlabel drucken</button>
+  <span class="sek">Druckt ein Label mit der Proben-ID P0000000.</span>
+</form>
+{% endif %}
+{% endblock %}

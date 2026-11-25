@@ -1,0 +1,232 @@
+# Stammdaten der Produktion – Vorlage für den Import
+#   Kommandozeile:  ramex stammdaten-import stammdaten.toml
+#   Browser:        /stammdaten -> Import
+#
+# Abgleich über Name (Drucker, Abteilung, Bereich), Kürzel (Anlage) bzw. Teilenummer:
+# vorhandene Einträge werden aktualisiert, neue angelegt, nicht aufgeführte bleiben unverändert.
+# Zum Stilllegen "aktiv = false" setzen statt den Eintrag zu löschen.
+#
+# Erlaubte Prüfungen: "Flachzug", "Ringzug", "Rückstellverhalten", "Schlauchzug"
+# Ringzug/Rückstellverhalten müssen nicht eingetragen werden – sie kommen automatisch dazu,
+# wenn die Teilenummer in Stamm_Teilenummer eine Kombi-Prüfung verlangt.
+#
+# Anlagen, Positionen und Messintervalle sind 1:1 aus MAIN_RAM.xlsm übernommen
+# (Hallenplan "Maschinenauswahl RAM Insel 4", Blatt "Settings").
+
+# --- Labeldrucker -----------------------------------------------------------
+[[drucker]]
+name = "Zebra Insel 4"
+art = "netzwerk"            # "netzwerk" (Zebra, ZPL über Port 9100) oder "datei" (Test: schreibt .zpl)
+host = "10.0.0.51"          # PLATZHALTER – echte IP von der IT
+port = 9100
+breite_mm = 50
+hoehe_mm = 30
+dpi = 203
+standort = "Insel 4 RAM"
+
+# --- Abteilungen > Bereiche > Anlagen ----------------------------------------
+[[abteilung]]
+name = "Extrusion"
+
+  [[abteilung.bereich]]
+  name = "Insel 4 RAM"
+  drucker = "Zebra Insel 4"
+  lk_abteilung = "Insel 4 RAM"     # Name in EKTB_Leistungskennwerte.Data.Abteilung
+  # Messwerterfassung – Werte aus 100660.xlsm / 17727.xlsm (gilt für alle Anlagen des Bereichs)
+  messwerterfassung = { kommentar_esp = true, zeitstempel = "ESP", gemeinsame_zeit = false, lk_senden = true, insel = "4" }
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX1"
+    name = "RAM-Extruder 1"
+    maschinennr = "17469"
+    pruefungen = ["Flachzug"]
+    position = [885, 157]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX2"
+    name = "RAM-Extruder 2"
+    maschinennr = "8169"
+    pruefungen = ["Flachzug"]
+    position = [664, 158]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX3"
+    name = "RAM-Extruder 3"
+    maschinennr = "17496"
+    pruefungen = ["Flachzug"]
+    position = [886, 308]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX4"
+    name = "RAM-Extruder 4"
+    maschinennr = "7772"
+    pruefungen = ["Flachzug"]
+    position = [466, 306]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX5"
+    name = "RAM-Extruder 5"
+    maschinennr = "17045"
+    pruefungen = ["Flachzug"]
+    position = [739, 644]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX6"
+    name = "RAM-Extruder 6"
+    maschinennr = "17258"
+    pruefungen = ["Flachzug"]
+    position = [1077, 455]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX7"
+    name = "RAM-Extruder 7"
+    maschinennr = "7773"
+    pruefungen = ["Flachzug"]
+    position = [535, 643]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX8"
+    name = "RAM-Extruder 8"
+    maschinennr = "17645"
+    pruefungen = ["Flachzug"]
+    position = [674, 307]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX9"
+    name = "RAM-Extruder 9"
+    maschinennr = "7649"
+    pruefungen = ["Flachzug"]
+    position = [873, 452]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX10"
+    name = "RAM-Extruder 10"
+    maschinennr = "17727"
+    pruefungen = ["Flachzug"]
+    position = [673, 453]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX11"
+    name = "RAM-Extruder 11"
+    maschinennr = "18280"
+    pruefungen = ["Flachzug"]
+    position = [326, 643]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX12"
+    name = "RAM-Extruder 12"
+    maschinennr = "18753"
+    pruefungen = ["Flachzug"]
+    position = [468, 452]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX13"
+    name = "RAM-Extruder 13"
+    maschinennr = "18762"
+    pruefungen = ["Flachzug"]
+    position = [463, 158]         # Hallenplan (Pixel wie im Excel)
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX14"
+    name = "RAM-Extruder 14"
+    maschinennr = "100660"
+    pruefungen = ["Flachzug"]
+    position = [1090, 307]         # Hallenplan (Pixel wie im Excel)
+
+    # Messintervall 8 h statt Standard 24 h (MAIN_RAM, Blatt "Settings")
+    [[abteilung.bereich.teil]]
+    teilenummer = "70789518"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70114680"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70841811"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70002850"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70596000"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70789224"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70596450"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70117170"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70794651"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70793418"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70842508"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70791865"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70052518"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70028890"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70732630"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70000295"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70870390"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70002810"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70046786"
+    intervall_h = 8
+
+    [[abteilung.bereich.teil]]
+    teilenummer = "70046784"
+    intervall_h = 8
+
+# --- Weitere Bereiche nach demselben Muster, z. B.:
+# [[abteilung.bereich]]
+# name = "Schlauch"
+# drucker = "Zebra Insel 4"
+#   [[abteilung.bereich.anlage]]
+#   kuerzel = "SX1"
+#   name = "Schlauchextruder 1"
+#   pruefungen = ["Schlauchzug"]
+
+# --- Teilenummern ohne festen Bereich ----------------------------------------
+# [[teil]]
+# teilenummer = "70036084"
+# bezeichnung = ""
+# material = "EPDM70"
+# verfahren = "RAM-Ex"
+# intervall_h = 24

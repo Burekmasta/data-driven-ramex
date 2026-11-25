@@ -1,0 +1,158 @@
+{% extends "basis.html" %}
+{% from "_makros.html" import standzeit %}
+{% block titel %}{{ bereich.name }}{% endblock %}
+{% block inhalt %}
+<div class="halle-kopf">
+  <div>
+    <h1>{{ bereich.name }}</h1>
+    <p class="sek">{{ bereich.abteilung }} · Stand {{ stand.strftime("%H:%M:%S") }} · aktualisiert sich alle {{ intervall_s }} s</p>
+  </div>
+</div>
+{% if fehler %}<p class="meldung warn">{{ fehler }}. Der Plan zeigt nur Stammdaten und offene Laborprüfungen.</p>{% endif %}
+
+<div class="halle">
+  <div class="plan-rahmen">
+    <div class="plan" style="padding-bottom: {{ verhaeltnis }}%">
+      {% for k in kacheln %}
+      {% set a = k.anlage %}
+      <a class="maschine z-{{ k.zustand }}{% if detail and detail.anlage.key == a.key %} gewaehlt{% endif %}"
+         href="?anlage={{ a.key | urlencode }}"
+         style="left: {{ k.links }}%; top: {{ k.oben }}%; width: {{ k.breite }}%; height: {{ k.hoehe }}%"
+         title="{{ a.name }} · {{ k.status.zustand.text if k.status else 'kein Status' }}">
+        <span class="m-key">{{ a.key }}</span>
+        <span class="m-nr">{{ a.maschinennr }}</span>
+        {% if k.status and k.status.timer_text %}<span class="m-timer">{{ k.status.timer_text }}</span>{% endif %}
+        {% if k.rohr and k.rohr.standzeit.stufe in ('warn', 'err') %}<span class="m-rohr {{ k.rohr.standzeit.stufe }}" title="Rohrsatz {{ k.rohr.BEZEICHNUNG }}: Standzeit {{ '%.0f' | format(k.rohr.standzeit.prozent) }} %"></span>{% endif %}
+        {% if k.offen %}<span class="m-labor" title="{{ k.offen }} offene Laborprüfung(en)">{{ k.offen }}</span>{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <aside class="seitenleiste">
+  {% if detail %}
+    {% set a = detail.anlage %}{% set st = detail.status %}
+    <div class="detail-kopf">
+      <div>
+        <h2>{{ a.key }} <span class="sek mono">{{ a.maschinennr }}</span></h2>
+        <p class="sek">{{ a.name }}</p>
+      </div>
+      <a href="?" class="sek" aria-label="Details schließen">Schließen</a>
+    </div>
+    <p class="status-zeile z-{{ detail.zustand }}"><span class="punkt"></span>{{ st.zustand.text if st else "Kein Status verfügbar" }}</p>
+
+    <dl class="werte">
+      {% if st and st.messung %}
+      <div><dt>Teilenummer</dt><dd class="mono">{{ st.messung.teilenummer or "–" }}</dd></div>
+      <div><dt>Auftrag</dt><dd class="mono">{{ st.messung.auftrag or "–" }}</dd></div>
+      <div><dt>Letzte Messung</dt><dd>{{ st.messung.datum | zeit }}</dd></div>
+      <div><dt>Intervall</dt><dd>{{ st.intervall_h | round(1) | replace(".0", "") }} h</dd></div>
+      <div><dt>Nächste Messung</dt><dd>{{ st.faellig_um | zeit }}<br><span class="sek">{{ st.faellig_um | zeit_bis }}</span></dd></div>
+      {% elif st %}
+      <div><dt>Messung</dt><dd>Noch keine Messung zum aktuellen Auftrag</dd></div>
+      {% endif %}
+    </dl>
+
+    <div class="aktionen">
+      {% if messung_aktiv %}<a class="knopf primaer" href="/messung/{{ a.key }}">Messung erfassen</a>{% endif %}
+      <a class="knopf {{ 'sekundaer' if messung_aktiv else 'primaer' }}" href="/anlage/{{ a.key }}{% if st and st.messung and st.messung.teilenummer %}?teil={{ st.messung.teilenummer | urlencode }}{% endif %}">Prüfung starten</a>
+      <span class="sek">Probe anlegen und Labels drucken{% if a.drucker %} ({{ a.drucker.name }}){% endif %}</span>
+      {% if lk_aktiv and a.maschinennr %}
+      <form method="post" action="/halle/{{ bereich.id }}/stillstand">
+        <input type="hidden" name="anlage" value="{{ a.key }}">
+        <input type="hidden" name="wert" value="{{ '0' if st and st.stillstand else '1' }}">
+        <button class="sekundaer" type="submit">{{ "Stillstand aufheben" if st and st.stillstand else "Stillstand melden" }}</button>
+      </form>
+      {% endif %}
+    </div>
+
+    {% if detail.rohre_aktiv %}
+    <h3>Rohrsatz</h3>
+    {% if detail.rohrsatz %}{% set r = detail.rohrsatz %}
+    <p><a class="mono" href="/rohre/{{ r.ID }}">{{ r.BEZEICHNUNG }}</a> <span class="sek">seit {{ r.EINGEBAUT_AM | zeit }}</span></p>
+    <p>{{ standzeit(r.standzeit, true) }} <span class="sek">{{ '%.0f' | format(r.METER_ZYKLUS or 0) }} m seit Sandstrahlen · {{ r.SANDSTRAHLUNGEN }}× gestrahlt</span></p>
+    {% else %}<p class="sek">Kein Rohrsatz eingebaut. <a href="/rohre?zustand=gebraucht">Einsatzbereite Sätze</a></p>{% endif %}
+    {% endif %}
+
+    <h3>Laborprüfungen offen</h3>
+    {% if detail.pruefauftraege %}
+    <ul class="liste">
+      {% for p in detail.pruefauftraege %}
+      <li><a class="mono" href="/probe/{{ p.PROBEID }}">{{ p.PROBEID }}</a> {{ p.PRUEFMETHODE }}
+        <span class="sek">Ch. {{ p.CHARGE or "–" }}{% if p.STATUS == "wartet_auf_werte" %} · Werte fehlen{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="sek">Keine.</p>{% endif %}
+
+    <h3>Messverlauf</h3>
+    {% if detail.verlauf %}
+    <ul class="liste">
+      {% for m in detail.verlauf %}
+      <li><span class="status {{ 'err' if m.nio | upper == 'NIO' else 'ok' }}">{{ m.datum | zeit }}</span>
+        <span class="sek mono">{{ m.teilenummer }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="sek">Keine Messungen gefunden.</p>{% endif %}
+
+    {% if detail.proben %}
+    <h3>Letzte Proben</h3>
+    <ul class="liste">
+      {% for p in detail.proben %}
+      <li><a class="mono" href="/probe/{{ p.PROBEID }}">{{ p.PROBEID }}</a>
+        <span class="status {{ status_klasse(p.STATUS) }}">{{ status_text(p.STATUS) }}</span>
+        <span class="sek">{{ p.ERSTELLT_AM | zeit }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if not messung_aktiv %}
+    <h3>Messwerterfassung</h3>
+    <p class="sek">Die Erfassung läuft weiter in der Excel-Datei der Maschine:</p>
+    <p class="pfad mono">{{ detail.messwerterfassung }}</p>
+    {% endif %}
+  {% else %}
+    <h2 style="margin-top:0">Als Nächstes</h2>
+    <p class="sek">Sortiert nach Dringlichkeit. Maschine anklicken für Details, Labels und Prüfung.</p>
+    <ul class="aufgaben">
+      {% for k in aufgaben %}{% set st = k.status %}
+      <li>
+        <a href="?anlage={{ k.anlage.key | urlencode }}">
+          <span class="punkt z-{{ k.zustand }}"></span>
+          <span class="a-key">{{ k.anlage.key }}</span>
+          <span class="a-text">
+            {% if not st %}kein Status
+            {% elif st.zustand.value == "stillstand" %}Stillstand
+            {% elif st.zustand.value == "keine_daten" %}Neuer FA – messen
+            {% elif st.zustand.value == "nio" %}n.i.O. – nachmessen
+            {% elif st.zustand.value == "faellig" %}Messung fällig
+            {% else %}Messung {{ st.faellig_um | zeit_bis }}{% endif %}
+            {% if k.offen %}<span class="sek"> · {{ k.offen }} Labor</span>{% endif %}
+          </span>
+          {% if st and st.timer_text %}<span class="a-timer mono">{{ st.timer_text }}</span>{% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  </aside>
+</div>
+
+<div class="legende">
+  <span><span class="punkt z-keine_daten"></span>Neuer FA, Messung fällig</span>
+  <span><span class="punkt z-io"></span>Messwerte i.O.</span>
+  <span><span class="punkt z-nio"></span>Messwerte n.i.O. oder Messung fällig</span>
+  <span><span class="punkt z-stillstand"></span>Maschinenstillstand</span>
+  <span><span class="m-labor-legende">1</span>offene Laborprüfungen</span>
+  <span class="sek">Zahl in der Kachel: Stunden bis zur nächsten Messung (negativ = überfällig)</span>
+</div>
+
+{% include "_offen.html" %}
+
+<script>
+  // Hinweis-Parameter aus der Adresse entfernen, damit er beim Aktualisieren nicht erneut erscheint
+  if (location.search.indexOf("m=") >= 0) {
+    var u = new URL(location.href); u.searchParams.delete("m"); history.replaceState(null, "", u);
+  }
+  setTimeout(function () { location.reload(); }, {{ intervall_s * 1000 }});
+</script>
+{% endblock %}

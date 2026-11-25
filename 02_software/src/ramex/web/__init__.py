@@ -1,0 +1,308 @@
+"""Weboberfläche für Produktion und Labor (FastAPI, serverseitig gerendert, ohne JavaScript-Framework).
+
+Seiten
+  /                      Anlage wählen
+  /anlage/{key}          Probe anlegen + Labels drucken (Lesezeichen am Anlagenterminal)
+  /probe/{pid}           Status der Prüfungen, Nachdruck
+  /offen                 Offene Prüfungen je Charge (aktualisiert sich jede Minute)
+  /proben                Suche nach PID, Charge, Teilenummer, Auftrag
+JSON-API (für automatische Auslösung, z. B. aus MES/Anlagensteuerung)
+  POST /api/proben, GET /api/proben/{pid}, GET /api/offen, GET /health
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+import threading
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+
+from ..config import Konfig
+from ..db import Repository
+from ..proben import labels_drucken, probe_anlegen
+from ..stammdaten import StammdatenRepo
+from .admin import admin_router
+from .halle import halle_router, zeit_bis
+from .messung import messung_router
+from ..hallenplan import LeistungskennwerteRepo
+from ..messplatz import MessService
+from ..rohre import RohrRepo
+
+log = logging.getLogger(__name__)
+HIER = Path(__file__).parent
+
+MELDUNGEN = {
+    "neu": ("ok", "Probe angelegt, Labels gedruckt."),
+    "neu_ohne_druck": ("ok", "Probe angelegt. Es wurden keine Labels gedruckt."),
+    "gedruckt": ("ok", "Labels gedruckt."),
+    "druckfehler": ("err", "Probe angelegt, aber der Drucker hat nicht geantwortet. Bitte Nachdruck auslösen."),
+    "nachdruckfehler": ("err", "Drucker nicht erreichbar. Bitte Verbindung prüfen und erneut versuchen."),
+    "keindrucker": ("err", "Probe angelegt. Für diese Anlage ist kein Labeldrucker eingerichtet (Stammdaten)."),
+    "gespeichert": ("ok", "Gespeichert."),
+    "rohr_angelegt": ("ok", "Rohrsätze angelegt. Die Werkzeuge befinden sich in der Ramex – bitte einlagern."),
+    "testdruck": ("ok", "Testlabel gesendet."),
+    "stillstand_an": ("ok", "Maschinenstillstand gemeldet."),
+    "stillstand_aus": ("ok", "Maschinenstillstand aufgehoben."),
+    "uebertragen": ("ok", "Datenübertragung erfolgreich."),
+    "uebertragen_nio": ("err", "Datenübertragung erfolgreich. ! Korrektur ! Prozesskorrektur an der Maschine "
+                               "durchführen und durch i.O.-Messung bestätigen, anschließend ist der Prozess wieder "
+                               "freigegeben. Die Qualitätssicherung wurde per E-Mail informiert."),
+    "verworfen": ("ok", "Messung verworfen, Werte gelöscht."),
+    "auftrag_gestartet": ("ok", "Auftrag gestartet."),
+    "auftrag_beendet": ("ok", "Auftrag erfolgreich beendet."),
+    "stillstand_fehlt": ("err", "Maschine ist in der Tabelle RAMEX nicht eingetragen – nichts geändert."),
+}
+
+STATUS_TEXT = {
+    "offen": "Offen", "wartet_auf_werte": "Wartet auf Werte", "io": "i.O.", "nio": "n.i.O.",
+    "angelegt": "Angelegt", "in_pruefung": "In Prüfung", "frei": "Frei", "gesperrt": "Gesperrt",
+}
+STATUS_KLASSE = {
+    "offen": "neutral", "angelegt": "neutral", "in_pruefung": "neutral", "wartet_auf_werte": "warn",
+    "io": "ok", "frei": "ok", "nio": "err", "gesperrt": "err",
+}
+
+
+class _Einmal:
+    """Doppelklick-Schutz: dasselbe Formular-Token legt nie zwei Proben an."""
+
+    def __init__(self, max_eintraege: int = 2000):
+        self._d: OrderedDict[str, str] = OrderedDict()
+        self._lock = threading.Lock()
+        self._max = max_eintraege
+
+    def holen(self, token: str) -> str | None:
+        with self._lock:
+            return self._d.get(token)
+
+    def merken(self, token: str, pid: str) -> None:
+        with self._lock:
+            self._d[token] = pid
+            while len(self._d) > self._max:
+                self._d.popitem(last=False)
+
+
+class ProbeAnfrage(BaseModel):
+    anlage: str
+    teilenummer: str
+    material: str
+    verfahren: str
+    charge: str
+    auftrag: str = ""
+    benutzer: str = "api"
+    pruefungen: list[str] | None = None
+    drucken: bool = True
+
+
+def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
+               lk: LeistungskennwerteRepo | None = None, mess: "MessService | None" = None,
+               rohre: "RohrRepo | None" = None) -> FastAPI:
+    app = FastAPI(title="RAMEX Probenverwaltung", docs_url="/api/docs", redoc_url=None)
+    app.mount("/static", StaticFiles(directory=HIER / "static"), name="static")
+    tpl = Jinja2Templates(directory=HIER / "templates")
+    tpl.env.globals.update(status_text=lambda s: STATUS_TEXT.get(s or "", s or ""),
+                           status_klasse=lambda s: STATUS_KLASSE.get(s or "", "neutral"))
+    tpl.env.filters["zeit"] = lambda d: d.strftime("%d.%m.%Y %H:%M") if d else ""
+    tpl.env.filters["zeit_bis"] = zeit_bis
+    einmal = _Einmal()
+    druck_lock = threading.Lock()   # Druckaufträge nicht verschränken
+
+    def seite(request: Request, name: str, **ctx: Any) -> HTMLResponse:
+        code = request.query_params.get("m")
+        if code == "rohr_ok":
+            ctx.setdefault("meldung", ("ok", request.query_params.get("t", "Gespeichert.")[:300]))
+        ctx.setdefault("meldung", MELDUNGEN.get(code) if code else None)
+        return tpl.TemplateResponse(request, name, {"cfg": cfg, "pfad": request.url.path, **ctx})
+
+    def _teile(a: Any) -> list[dict[str, str]]:
+        """Teilenummern für die Auswahlliste: zuerst die des eigenen Bereichs."""
+        alle = stamm.teile(nur_aktiv=True, limit=5000)
+        alle.sort(key=lambda t: (t["BEREICH_ID"] != a.bereich_id, t["TEILENUMMER"]))
+        return [{"nr": t["TEILENUMMER"], "bez": t["BEZEICHNUNG"] or "", "material": t["MATERIAL"] or "",
+                 "verfahren": t["VERFAHREN"] or ""} for t in alle]
+
+    app.include_router(admin_router(cfg, stamm, seite))
+    app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre))
+    if rohre is not None:
+        from .rohre import rohre_router
+        from ..benachrichtigung import Mailer
+        app.include_router(rohre_router(cfg, rohre, stamm, Mailer(cfg.mail), seite))
+    if mess is not None:
+        app.include_router(messung_router(mess, seite))
+
+    def api_schluessel(x_api_key: str | None = Header(default=None)) -> None:
+        if cfg.api_schluessel and not (x_api_key and secrets.compare_digest(x_api_key, cfg.api_schluessel)):
+            raise HTTPException(401, "API-Schlüssel fehlt oder ist falsch")
+
+    # ------------------------------------------------------------------ Seiten
+    @app.get("/")
+    def start_umleitung():
+        """Startseite ist der Hallenplan – dort wird die Probe über die Maschine angelegt."""
+        return RedirectResponse("/halle", status_code=303)
+
+    @app.get("/anlagen", response_class=HTMLResponse)
+    def start(request: Request):
+        """Alle Anlagen als Liste – Rückfall für Anlagen ohne Position im Hallenplan (nicht in der Navigation)."""
+        gruppen: OrderedDict[tuple[str, str], list[Any]] = OrderedDict()
+        for a in stamm.anlagen(nur_aktiv=True):
+            gruppen.setdefault((a.abteilung, a.bereich), []).append(a)
+        return seite(request, "start.html", offen=repo.offene_je_anlage(), gruppen=gruppen)
+
+    @app.get("/anlage/{key}", response_class=HTMLResponse)
+    def formular(request: Request, key: str, teil: str = ""):
+        a = stamm.anlage(key)
+        if a is None or not a.aktiv:
+            raise HTTPException(404, f"Anlage {key} ist nicht angelegt oder deaktiviert")
+        letzte = repo.letzte_probe(key) or {}
+        werte = {"teilenummer": letzte.get("TEILENUMMER") or "", "material": letzte.get("MATERIAL") or "",
+                 "verfahren": letzte.get("VERFAHREN") or "", "charge": "", "auftrag": letzte.get("AUFTRAG") or "",
+                 "benutzer": request.cookies.get("ramex_bediener", ""), "anzahl": a.labels_pro_pruefung}
+        if teil:  # aus dem Hallenplan: aktuelle Teilenummer der Maschine vorbelegen
+            werte["teilenummer"] = teil
+            t = next((t for t in stamm.teile(nur_aktiv=True, limit=5000)
+                      if t["TEILENUMMER"].replace(" ", "").upper() == teil.replace(" ", "").upper()), None)
+            werte["material"] = (t or {}).get("MATERIAL") or (werte["material"] if letzte.get("TEILENUMMER") == teil else "")
+            werte["verfahren"] = (t or {}).get("VERFAHREN") or (werte["verfahren"] if letzte.get("TEILENUMMER") == teil else "")
+        return seite(request, "anlage.html", anlage=a, werte=werte, token=secrets.token_urlsafe(16),
+                     fehler=None, letzte=letzte or None, teile=_teile(a))
+
+    @app.post("/anlage/{key}")
+    def anlegen(request: Request, key: str, token: str = Form(...), teilenummer: str = Form(...),
+                material: str = Form(...), verfahren: str = Form(...), charge: str = Form(...),
+                auftrag: str = Form(""), benutzer: str = Form(""), anzahl: int = Form(1),
+                drucken: str | None = Form(None)):
+        a = stamm.anlage(key)
+        if a is None or not a.aktiv:
+            raise HTTPException(404, f"Anlage {key} ist nicht angelegt oder deaktiviert")
+        if (vorhanden := einmal.holen(token)) is not None:
+            return RedirectResponse(f"/probe/{quote(vorhanden)}", status_code=303)
+        werte = {k: v.strip() for k, v in dict(teilenummer=teilenummer, material=material, verfahren=verfahren,
+                                               charge=charge, auftrag=auftrag, benutzer=benutzer).items()}
+        werte["anzahl"] = anzahl
+        leer = [n for n in ("teilenummer", "material", "verfahren", "charge") if not werte[n]]
+        if leer or not 1 <= anzahl <= 20:
+            fehler = ("Bitte ausfüllen: " + ", ".join(n.capitalize() for n in leer)) if leer \
+                else "Labels je Prüfung: 1 bis 20"
+            return seite(request, "anlage.html", anlage=a, werte=werte, token=token, fehler=fehler, letzte=None,
+                         teile=_teile(a))
+        try:
+            probe = probe_anlegen(cfg, repo, stamm, anlage=key, teilenummer=werte["teilenummer"],
+                                  material=werte["material"], verfahren=werte["verfahren"],
+                                  charge=werte["charge"], auftrag=werte["auftrag"],
+                                  benutzer=werte["benutzer"], drucken=False)
+        except ValueError as e:
+            return seite(request, "anlage.html", anlage=a, werte=werte, token=token, fehler=str(e), letzte=None,
+                         teile=_teile(a))
+        einmal.merken(token, probe.pid)
+        code = "neu_ohne_druck"
+        if drucken and a.drucker is None:
+            code = "keindrucker"
+        elif drucken:
+            try:
+                with druck_lock:
+                    labels_drucken(cfg, repo, stamm, probe.pid, anzahl=anzahl, benutzer=werte["benutzer"])
+                code = "neu"
+            except Exception:
+                log.exception("Labeldruck für %s fehlgeschlagen", probe.pid)
+                code = "druckfehler"
+        antwort = RedirectResponse(f"/probe/{quote(probe.pid)}?m={code}", status_code=303)
+        if werte["benutzer"]:
+            antwort.set_cookie("ramex_bediener", werte["benutzer"], max_age=60 * 60 * 24 * 180, samesite="lax")
+        return antwort
+
+    @app.get("/probe/{pid}", response_class=HTMLResponse)
+    def probe_seite(request: Request, pid: str):
+        probe = repo.probe(pid)
+        if probe is None:
+            raise HTTPException(404, f"Proben-ID {pid} ist nicht registriert")
+        return seite(request, "probe.html", probe=probe, auftraege=repo.pruefauftraege(pid),
+                     drucke=repo.labeldrucke(pid), anlage=stamm.anlage(probe.get("ANLAGE") or ""),
+                     warnung=None if repo.material_spec(probe.get("MATERIAL") or "", probe.get("VERFAHREN") or "")
+                     else "Für dieses Material und Verfahren ist keine Spezifikation hinterlegt. "
+                          "Der Transfer im Labor wird abgelehnt, bis die Entwicklung sie angelegt hat.")
+
+    @app.post("/probe/{pid}/nachdruck")
+    def nachdruck(request: Request, pid: str, pruefung: str = Form(""), anzahl: int = Form(1)):
+        if repo.probe(pid) is None:
+            raise HTTPException(404, f"Proben-ID {pid} ist nicht registriert")
+        anzahl = max(1, min(20, anzahl))
+        try:
+            with druck_lock:
+                labels_drucken(cfg, repo, stamm, pid, pruefmethode=pruefung or None, anzahl=anzahl,
+                               benutzer=request.cookies.get("ramex_bediener", ""))
+            code = "gedruckt"
+        except Exception:
+            log.exception("Nachdruck für %s fehlgeschlagen", pid)
+            code = "nachdruckfehler"
+        return RedirectResponse(f"/probe/{quote(pid)}?m={code}", status_code=303)
+
+    @app.get("/offen")
+    def offen():
+        """Offene Prüfungen stehen jetzt auf der Startseite (Hallenplan)."""
+        return RedirectResponse("/halle#offen", status_code=303)
+
+    @app.get("/proben", response_class=HTMLResponse)
+    def proben(request: Request, q: str = ""):
+        q = q.strip()
+        if q and (treffer := repo.probe(q.upper())) is not None:
+            return RedirectResponse(f"/probe/{quote(treffer['PROBEID'])}", status_code=303)
+        return seite(request, "proben.html", q=q, proben=repo.suche_proben(q))
+
+    # ------------------------------------------------------------------ API
+    @app.post("/api/proben", dependencies=[Depends(api_schluessel)])
+    def api_anlegen(anfrage: ProbeAnfrage):
+        try:
+            probe = probe_anlegen(cfg, repo, stamm, anlage=anfrage.anlage, teilenummer=anfrage.teilenummer,
+                                  material=anfrage.material, verfahren=anfrage.verfahren, charge=anfrage.charge,
+                                  auftrag=anfrage.auftrag, benutzer=anfrage.benutzer,
+                                  pruefungen=anfrage.pruefungen, drucken=False)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        gedruckt, druckfehler = 0, None
+        if anfrage.drucken:
+            try:
+                with druck_lock:
+                    gedruckt = labels_drucken(cfg, repo, stamm, probe.pid, benutzer=anfrage.benutzer)
+            except Exception as e:
+                druckfehler = str(e)
+        return {"pid": probe.pid, "pruefungen": probe.pruefungen, "labels": gedruckt,
+                "druckfehler": druckfehler, "warnungen": probe.warnungen}
+
+    @app.get("/api/proben/{pid}", dependencies=[Depends(api_schluessel)])
+    def api_probe(pid: str):
+        probe = repo.probe(pid)
+        if probe is None:
+            raise HTTPException(404, "nicht gefunden")
+        return {"probe": probe, "pruefauftraege": repo.pruefauftraege(pid)}
+
+    @app.get("/api/offen", dependencies=[Depends(api_schluessel)])
+    def api_offen(anlage: str = ""):
+        return repo.offene_pruefauftraege(anlage or None)
+
+    @app.get("/health")
+    def health():
+        try:
+            repo.offene_je_anlage()
+            return {"status": "ok"}
+        except Exception as e:
+            return JSONResponse({"status": "fehler", "detail": str(e)}, status_code=503)
+
+    @app.exception_handler(HTTPException)
+    def http_fehler(request: Request, exc: HTTPException):
+        if request.url.path.startswith("/api") or request.url.path == "/health":
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        titel = {401: "Anmeldung erforderlich", 403: "Gesperrt", 404: "Nicht gefunden"}.get(exc.status_code, "Fehler")
+        return tpl.TemplateResponse(request, "fehler.html", {"cfg": cfg, "pfad": request.url.path, "meldung": None,
+                                                             "text": exc.detail, "titel": titel},
+                                    status_code=exc.status_code, headers=exc.headers)
+
+    return app
+

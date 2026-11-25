@@ -1,0 +1,58 @@
+{% extends "basis.html" %}
+{% block titel %}{{ anlage.name }}{% endblock %}
+{% block inhalt %}
+<p class="sek">{% if anlage.pos_x is not none %}<a href="/halle/{{ anlage.bereich_id }}?anlage={{ anlage.key | urlencode }}">Hallenplan</a>{% else %}<a href="/anlagen">Anlagen</a>{% endif %} · {{ anlage.key }}</p>
+<h1>{{ anlage.name }}</h1>
+<p class="sek">{{ anlage.abteilung }} · {{ anlage.bereich }} · Labels an {{ anlage.drucker.name if anlage.drucker else "keinen Drucker (bitte in den Stammdaten einrichten)" }}</p>
+<p class="sek">
+  Standardprüfung: {{ anlage.pruefungen | join(", ") }}. Ringzug und Rückstellverhalten kommen automatisch dazu,
+  wenn die Teilenummer sie verlangt.{% if letzte %} Vorbelegt mit den Daten von {{ letzte.PROBEID }}.{% endif %}
+</p>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+
+<form class="gruppe" method="post" action="/anlage/{{ anlage.key }}" id="probe-form">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div class="feldliste">
+    <div class="feld"><label for="charge">Charge</label>
+      <input type="text" id="charge" name="charge" value="{{ werte.charge }}" required autofocus autocomplete="off"></div>
+    <div class="feld"><label for="teilenummer">Teilenummer</label>
+      <input type="text" id="teilenummer" name="teilenummer" value="{{ werte.teilenummer }}" required autocomplete="off" list="teile-liste"></div>
+    <div class="feld"><label for="material">Material</label>
+      <input type="text" id="material" name="material" value="{{ werte.material }}" required autocomplete="off"></div>
+    <div class="feld"><label for="verfahren">Verfahren</label>
+      <input type="text" id="verfahren" name="verfahren" value="{{ werte.verfahren }}" required autocomplete="off"></div>
+    <div class="feld"><label for="auftrag">Auftrag</label>
+      <input type="text" id="auftrag" name="auftrag" value="{{ werte.auftrag }}" autocomplete="off"></div>
+  </div>
+  <div class="feldliste">
+    <div class="feld"><label for="benutzer">Bediener</label>
+      <input type="text" id="benutzer" name="benutzer" value="{{ werte.benutzer }}" placeholder="Kürzel" autocomplete="off"></div>
+    <div class="feld"><label for="anzahl">Labels je Prüfung</label>
+      <input type="number" id="anzahl" name="anzahl" value="{{ werte.anzahl }}" min="1" max="20" inputmode="numeric"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="drucken" value="1" checked> Labels sofort drucken</label>
+  <button class="primaer" type="submit">Probe anlegen</button>
+</form>
+<datalist id="teile-liste">
+  {% for t in teile %}<option value="{{ t.nr }}">{{ t.bez }}</option>{% endfor %}
+</datalist>
+<script>
+  // Teilenummer aus den Stammdaten gewählt -> Material und Verfahren übernehmen
+  var TEILE = {{ teile | tojson }};
+  document.getElementById("teilenummer").addEventListener("change", function () {
+    var nr = this.value.trim();
+    for (var i = 0; i < TEILE.length; i++) {
+      if (TEILE[i].nr === nr) {
+        if (TEILE[i].material) document.getElementById("material").value = TEILE[i].material;
+        if (TEILE[i].verfahren) document.getElementById("verfahren").value = TEILE[i].verfahren;
+        break;
+      }
+    }
+  });
+  // Doppelklick-Schutz im Browser; der Server schützt zusätzlich über das Formular-Token.
+  document.getElementById("probe-form").addEventListener("submit", function (e) {
+    var b = this.querySelector("button[type=submit]");
+    b.disabled = true; b.textContent = "Wird angelegt …";
+  });
+</script>
+{% endblock %}

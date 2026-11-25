@@ -1,0 +1,106 @@
+# Inbetriebnahme auf dem Firmen-PC (Windows + Anaconda + MSSQL)
+
+## Wie das System aufgebaut ist
+
+```
+ Browser (PC, iPad, Hallenterminal)          ← braucht nur einen Browser, kein Python
+        │  http://<server>:8080
+ ┌──────▼──────────────────────────────┐
+ │  RAMEX (Python, FastAPI)            │      ← läuft auf EINEM Rechner (erst Firmen-PC, später Server/VM)
+ │  · Weboberfläche  (ramex web)       │
+ │  · Ordnerüberwachung (ramex watch)  │
+ └──────┬──────────────────────────────┘
+        │  ODBC (Windows-Anmeldung)
+ ┌──────▼──────────────────────────────┐
+ │  MSSQL dbbieqs.ekgroup.org          │
+ │  EKTB_Materialdatenbank  (+ RX_-Tabellen)
+ │  EKTB_Leistungskennwerte · EKTB_SPC_Teilenummer · EKTB_Messwerte
+ └─────────────────────────────────────┘
+```
+
+**Frontend:** serverseitig erzeugte HTML-Seiten (FastAPI + Jinja2) mit wenig JavaScript, kein App-Store, keine
+Installation beim Anwender. Funktioniert in Edge, Chrome, Firefox und Safari auf dem iPad – vorausgesetzt das Gerät
+ist im Firmennetz (WLAN/VPN) und erreicht den Rechner, auf dem RAMEX läuft.
+
+**Python braucht nur der eine Rechner, auf dem RAMEX läuft.** Alle anderen öffnen nur die Adresse im Browser.
+
+## 1. Voraussetzungen (einmalig)
+
+| Was | Wie prüfen | Woher |
+|---|---|---|
+| Anaconda | Startmenü → „Anaconda Prompt“ | ist vorhanden |
+| ODBC Driver 17 oder 18 for SQL Server | nach Schritt 2 zeigt `installieren.bat` die Treiber an | IT (Admin-Rechte nötig) |
+| Lesezugriff auf die vier Datenbanken | `ramex db-check` (Schritt 4) | IT / DBA |
+| Schreibrechte für die RX_-Tabellen (erst Testdatenbank!) | `ramex db-init` | DBA, alternativ `sql/001_rx_tabellen.sql` an den DBA geben |
+| Ggf. Proxy für Python-Pakete | Fehler beim Installieren | `pip config set global.proxy http://proxy:port` |
+
+## 2. Installieren
+
+1. Projekt nach z. B. `C:\RAMEX` kopieren (ZIP entpacken oder `git clone`).
+2. **Anaconda Prompt** öffnen, dann:
+   ```
+   cd C:\RAMEX\02_software
+   installieren.bat
+   ```
+   Das legt die Umgebung `ramex` (Python 3.12) an. Am Ende werden die gefundenen ODBC-Treiber angezeigt.
+3. Probelauf ohne Firmendatenbank: `C:\RAMEX\demo-starten.bat` → Browser öffnet http://localhost:8765/halle
+
+## 3. Konfigurieren
+
+`ramex.example.toml` nach `ramex.toml` kopieren und anpassen:
+
+* **Zuerst die Testdatenbank** eintragen (`[datenbank] url = …EKTB_Materialdatenbank_TEST…`).
+* `[hallenplan] url`, `[messwerterfassung] messwerte_url` / `spc_url` → die bestehenden Datenbanken (lesen).
+* Treiber in der URL an Schritt 2 anpassen (`ODBC+Driver+17+for+SQL+Server` oder `…18…`).
+* Passwörter **nie** in die Datei, sondern als Umgebungsvariable: `RAMEX_ADMIN_PASSWORT`, `RAMEX_SMTP_PASSWORT`,
+  `RAMEX_API_KEY` (`setx RAMEX_ADMIN_PASSWORT "…"`, danach neues Fenster öffnen).
+
+## 4. Datenbanken prüfen (nur lesend)
+
+```
+conda activate ramex
+cd C:\RAMEX\02_software
+ramex --config ramex.toml db-check
+```
+
+Zeigt je Datenbank `OK` / `FEHLT` / `INFO` – fehlende Tabellen oder Spalten, das Dezimaltrennzeichen in
+Messungen_Material und die Spaltenreihenfolge in `EKTB_SPC_Teilenummer.Data` (die liest der Code wie das VBA per
+Position). Erst weitermachen, wenn keine `FEHLT`-Zeile mehr kommt.
+
+## 5. Neue Tabellen anlegen und Altdaten übernehmen (Testdatenbank)
+
+```
+ramex --config ramex.toml db-init
+ramex --config ramex.toml stammdaten-import stammdaten.toml
+ramex --config ramex.toml rohre-import ..\01_altsysteme\04_bestandsfuehrung_rohre\Bestandsfuehrung_Rohre.accdb
+```
+
+* `db-init` legt alle `RX_`-Tabellen und die Proben-ID-Sequenz an; vorhandene Tabellen bleiben unverändert.
+  Wer lieber ein Skript an den DBA gibt: `sql/001_rx_tabellen.sql` (wird aus dem Code erzeugt).
+* `rohre-import` überträgt die **Access-Datenbank nach MSSQL**: bereinigt in `RX_Rohrsatz`/`RX_RohrEreignis` und
+  zusätzlich 1:1 als Archiv in `RX_Alt_Tabelle1` / `RX_Alt_Protokoll`. Danach wird die .accdb nicht mehr gebraucht.
+  Mehrfaches Ausführen ist unkritisch.
+
+## 6. Starten
+
+* `web-starten.bat` → http://localhost:8080 (von anderen Geräten: http://<Rechnername>:8080 – die Windows-Firewall
+  muss Port 8080 freigeben, sonst fragt Windows beim ersten Start).
+* `watch-starten.bat` → überwacht die Zwick-Exportordner (erst einschalten, wenn der Parallelbetrieb geklärt ist).
+
+## 7. Dauerbetrieb
+
+Ein persönlicher PC ist für den Test gut, für den Betrieb nicht (Neustart, Urlaub, Anmeldung). Für den Echtbetrieb
+mit der IT einen Server/VM klären und `ramex web` und `ramex watch` als Windows-Dienst einrichten (z. B. mit NSSM),
+unter einem Dienstkonto mit den Datenbankrechten. Am Code ändert sich dafür nichts.
+
+## 8. GitHub
+
+* Nur ein **privates** Repository verwenden und vorher klären, ob Firmencode dort liegen darf
+  (alternativ das Firmen-GitLab/Azure DevOps).
+* `.gitignore` hält bewusst draußen: `01_altsysteme/` (Firmendaten, Klartext-Passwörter im VBA!), `ramex.toml`,
+  Demo-Datenbanken, Labels, Mails, Logs.
+* Erster Upload:
+  ```
+  git remote add origin https://github.com/<konto>/data-driven-ramex.git
+  git push -u origin main
+  ```

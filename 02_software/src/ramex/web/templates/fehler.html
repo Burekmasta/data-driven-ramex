@@ -1,0 +1,7 @@
+{% extends "basis.html" %}
+{% block titel %}{{ titel or 'Fehler' }}{% endblock %}
+{% block inhalt %}
+<h1>{{ titel or 'Fehler' }}</h1>
+<p class="sek">{{ text }}</p>
+<p><a href="/">Zur Startseite</a></p>
+{% endblock %}

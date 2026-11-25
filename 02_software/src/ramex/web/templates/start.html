@@ -1,0 +1,21 @@
+{% extends "basis.html" %}
+{% block titel %}Anlage wählen{% endblock %}
+{% block inhalt %}
+<h1>Probe anlegen</h1>
+<p class="sek">Anlage wählen. Die Seite einer Anlage kann am Terminal als Lesezeichen abgelegt werden.</p>
+{% for (abteilung, bereich), anlagen in gruppen.items() %}
+<h2>{{ bereich }} <span class="sek">{{ abteilung }}</span></h2>
+<div class="anlagen">
+  {% for a in anlagen %}
+  <a class="anlage" href="/anlage/{{ a.key }}">
+    <span class="name">{{ a.name }}</span>
+    <span class="key">{{ a.key }}{% if a.maschinennr %} · {{ a.maschinennr }}{% endif %}</span>
+    {% set n = offen.get(a.key, 0) %}
+    <span class="offen">{% if n %}{{ n }} offene Prüfung{{ 'en' if n != 1 }}{% else %}Keine offenen Prüfungen{% endif %}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="leer">Es sind noch keine Anlagen angelegt. Das geht unter <a href="/stammdaten">Stammdaten</a>.</p>
+{% endfor %}
+{% endblock %}

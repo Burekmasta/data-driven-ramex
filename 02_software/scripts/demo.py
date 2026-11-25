@@ -1,0 +1,133 @@
+"""Lokale Demo ohne Firmennetz: SQLite mit nachgebauten Alt-Tabellen, Beispieldaten, Weboberfläche.
+
+    python scripts/demo.py            -> http://localhost:8765
+Labels landen als .zpl in demo/labels, Mails als .eml in demo/mails.
+Stammdaten (/stammdaten): Passwort "demo", Benutzername beliebig.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import sys
+from pathlib import Path
+
+import sqlalchemy as sa
+import uvicorn
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+import conftest  # noqa: E402  (Alt-Schema + Stammdaten aus den Tests)
+from ramex.benachrichtigung import Mailer  # noqa: E402
+from ramex.config import Konfig, Mail  # noqa: E402
+from ramex.db import Repository  # noqa: E402
+from ramex.proben import probe_anlegen  # noqa: E402
+from ramex.stammdaten import StammdatenRepo  # noqa: E402
+from ramex.transfer import TransferService  # noqa: E402
+from ramex.hallenplan import LeistungskennwerteRepo  # noqa: E402
+from ramex.rohre import RohrRepo, importiere_access, lese_accdb  # noqa: E402
+from ramex.messplatz import Entscheidung, MessService  # noqa: E402
+from ramex.messwerterfassung import RX_MESSAUFTRAG, LkMessRepo, MesswerteRepo, SpcRepo  # noqa: E402
+from ramex.web import create_app  # noqa: E402
+
+DEMO = ROOT / "demo"
+ACCDB = ROOT.parent / "01_altsysteme" / "04_bestandsfuehrung_rohre" / "Bestandsfuehrung_Rohre.accdb"
+
+
+def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
+    DEMO.mkdir(exist_ok=True)
+    (DEMO / "demo.db").unlink(missing_ok=True)
+    repo = conftest.baue_test_repo(DEMO / "demo.db")
+    cfg = Konfig(
+        db_url="sqlite://", archiv=DEMO / "archiv", fehler=DEMO / "fehler", wartet=DEMO / "wartet",
+        log_ordner=DEMO / "log", mail=Mail(backend="datei", ordner=DEMO / "mails"),
+        label_ordner=DEMO / "labels", admin_passwort="demo",
+    )
+    stamm = StammdatenRepo(repo.engine, cfg.label_ordner)
+    stamm.init_tabellen()
+    stamm.importiere_toml(ROOT / "stammdaten.example.toml")
+    # Demo: Drucker schreiben .zpl-Dateien statt an echte IPs zu senden
+    for d in stamm.drucker_liste():
+        stamm.speichere_drucker(d["ID"], name=d["NAME"], art="datei", breite_mm=d["BREITE_MM"],
+                                hoehe_mm=d["HOEHE_MM"], dpi=d["DPI"], standort=d["STANDORT"] or "")
+    ber = stamm.anlage("EX1").bereich_id
+    for nr, bez in (("T-FRR", "Dichtring Kombi FL/RI/RÜ"), ("T-FR", "Dichtring Kombi FL/RI"),
+                    ("T-NUR", "Flachdichtung")):
+        stamm.speichere_teil(nr, bezeichnung=bez, material="EPDM70", verfahren="RAM-Ex", bereich_id=ber)
+
+    svc = TransferService(cfg, repo, Mailer(cfg.mail))
+    a = probe_anlegen(cfg, repo, stamm, anlage="EX1", teilenummer="T-FRR", material="EPDM70", verfahren="RAM-Ex",
+                      charge="2611-0412", auftrag="4711")
+    exp = conftest.schreibe_export(DEMO / "flach.xlsx", conftest.flach_param(
+        **{"Teile-Nr.": "T-FRR", "ProbenID": a.pid, "Charge": "2611-0412"}),
+        conftest.FLACH_KOPF, conftest.flach_zeilen())
+    svc.verarbeite(exp, "17469")
+    probe_anlegen(cfg, repo, stamm, anlage="EX2", teilenummer="T-FR", material="EPDM70", verfahren="RAM-Ex",
+                  charge="2611-0415", auftrag="4712")
+    b = probe_anlegen(cfg, repo, stamm, anlage="EX1", teilenummer="T-NUR", material="EPDM70", verfahren="RAM-Ex",
+                      charge="2611-0420", auftrag="4713")
+    exp = conftest.schreibe_export(DEMO / "flach2.xlsx", conftest.flach_param(ProbenID=b.pid, Charge="2611-0420"),
+                                   conftest.FLACH_KOPF, conftest.flach_zeilen(sm_nest2=5.0))
+    svc.verarbeite(exp, "17469")
+    lk_beispieldaten(repo)
+    return cfg, repo, stamm
+
+
+def messplatz_aufbauen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> MessService:
+    """Nachgebaute EKTB_SPC_Teilenummer / EKTB_Messwerte mit den zwei Teilen aus 100660.xlsm und 17727.xlsm."""
+    for f in ("spc.db", "messwerte.db"):
+        (DEMO / f).unlink(missing_ok=True)
+    spc_e = sa.create_engine(f"sqlite:///{DEMO / 'spc.db'}")
+    mw_e = sa.create_engine(f"sqlite:///{DEMO / 'messwerte.db'}")
+    teil_17727 = {"Teilenummer": "70045482", "Arbeitsgang": "RAM-Ex", "Prüfart": "ZP",
+                  "Bezeichnung": "S WKZ 35x3000 RU 20202", "Vorgang": "1009", "Komplett": "0", "Insel": "4",
+                  "Merkmal1": "2|AußenØ|1|31,6|32,3|31,6|0|0|0|+ 0,7|0|1|10|0|0",
+                  "Merkmal2": "2|Stundenleistung|1|1,3|2,5|0,1|1|0|0|± 1,2|0|1|20|1,5|1,1"}
+    conftest.spc_schema(spc_e, (conftest.TEIL_RAM, conftest.TEIL_SPC, teil_17727))
+    conftest.messwerte_schema(mw_e)
+    RX_MESSAUFTRAG.create(repo.engine, checkfirst=True)
+    with repo.engine.begin() as c:
+        c.execute(sa.text("INSERT INTO Settings (id, EMAIL_NIO_INSEL4) VALUES (1, 'qs-insel4@example.invalid')"))
+        c.execute(sa.text("INSERT INTO EmailTable (ID, EmailTo) VALUES (3, 'qs@example.invalid')"))
+    cfg.ram_eg_empfaenger = ["ramex-eingriffsgrenzen@example.invalid"]
+    mess = MessService(cfg, repo, stamm, lk=LkMessRepo(repo.engine), spc=SpcRepo(spc_e), mw=MesswerteRepo(mw_e),
+                       mailer=Mailer(cfg.mail))
+    mess.auftrag_starten("EX14", auftrag="9006778", teilenummer="70054108", charge="0000978877")
+    mess.auftrag_starten("EX10", auftrag="8922821", teilenummer="70045482", charge="0000979204")
+    for stand, (d, s) in enumerate((("31,8", "1,3"), ("31,9", "1,4"), ("31,7", "1,2"))):
+        mess.uebertragen("EX10", {1: [d], 2: [s]}, stand, Entscheidung(esp_kommentar="Schichtbezogene ESP"))
+    return mess
+
+
+def lk_beispieldaten(repo: Repository) -> None:
+    """Erfundene Messzeitpunkte in nachgebauten Leistungskennwerte-Tabellen, damit alle Zustände sichtbar sind."""
+    conftest.lk_schema(repo.engine)
+    jetzt = dt.datetime.now()
+    faelle = {  # Maschine: (Teilenummer, Stunden seit Messung, NIO) – None = noch keine Messung
+        "17469": ("T-FRR", 3, None), "8169": ("70789518", 6.5, None), "17496": ("70114680", 9, None),
+        "7772": ("70000295", 30, None), "17045": ("T-NUR", 1, "NIO"), "17258": ("70841811", 2, None),
+        "7773": ("70002850", 20, None), "17645": None, "7649": ("70596000", 7.8, None),
+        "17727": ("70789224", 12, None), "18280": ("T-FR", 4, None), "18753": ("70596450", 26, None),
+        "18762": ("70117170", 0.5, None), "100660": ("70794651", 5, None),
+    }
+    for nr, fall in faelle.items():
+        if fall:
+            teil, stunden, nio = fall
+            conftest.lk_messung(repo.engine, nr, f"FA{nr}", teil, jetzt - dt.timedelta(hours=stunden + 8), None)
+            conftest.lk_messung(repo.engine, nr, f"FA{nr}", teil, jetzt - dt.timedelta(hours=stunden), nio)
+    with repo.engine.begin() as c:
+        for nr in faelle:
+            c.execute(sa.text("INSERT INTO RAMEX (Maschine, Stillstand) VALUES (:m, :s)"),
+                      {"m": nr, "s": 1 if nr == "7773" else 0})
+
+
+if __name__ == "__main__":
+    cfg, repo, stamm = aufbauen()
+    mess = messplatz_aufbauen(cfg, repo, stamm)
+    rohre = RohrRepo(repo.engine)
+    rohre.init_tabellen()
+    if ACCDB.exists():   # echter Bestand aus der Access-Datenbank
+        b = importiere_access(rohre, lese_accdb(str(ACCDB)))
+        print(f"Rohrsätze übernommen: {b['uebernommen']} ({len(b['uebersprungen'])} beschädigte Zeilen übersprungen)")
+    print("Demo: http://localhost:8765/halle  –  Stammdaten-Passwort: demo")
+    lk = LeistungskennwerteRepo(repo.engine)   # Demo: dieselbe SQLite-Datei
+    uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre), host="127.0.0.1", port=8765)

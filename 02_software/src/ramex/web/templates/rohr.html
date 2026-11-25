@@ -1,0 +1,95 @@
+{% extends "basis.html" %}
+{% from "_makros.html" import standzeit %}
+{% block titel %}{{ s.BEZEICHNUNG }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/rohre">Rohrsätze</a> · {{ s.WERKZEUGART }} {{ s.GROESSE }} · {{ s.MASSE }}</p>
+<div class="pid">{{ s.BEZEICHNUNG }}</div>
+<p class="status {{ {'aktiv': 'ok', 'bereit_sandstrahlen': 'warn', 'entsorgt': 'err'}.get(s.ZUSTAND, 'neutral') }}" style="margin-top:8px">{{ zustaende[s.ZUSTAND] }} · {{ s.ORT }}</p>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+
+<dl class="eckdaten">
+  <div><dt>Standzeit (seit Sandstrahlen)</dt><dd>{{ standzeit(s.standzeit, true) }}
+    {% if s.standzeit.grenze %}<br><span class="sek">{{ '%.0f' | format(s.standzeit.meter) }} von {{ '%.0f' | format(s.standzeit.grenze) }} m · {{ s.standzeit.quelle }}</span>
+    {% else %}<br><span class="sek">Kein Grenzwert – beim Rohrtyp hinterlegen</span>{% endif %}</dd></div>
+  <div><dt>Sandstrahlungen</dt><dd>{{ s.SANDSTRAHLUNGEN }}{% if s.MAX_STRAHLUNGEN %} von max. {{ s.MAX_STRAHLUNGEN }}{% endif %}</dd></div>
+  <div><dt>Meter gesamt</dt><dd class="mono">{{ '%.0f' | format(s.METER_GESAMT or 0) }}</dd></div>
+  <div><dt>Auftrag / Material</dt><dd>{{ s.AUFTRAG or "–" }} · {{ s.MATERIAL or "–" }}</dd></div>
+  <div><dt>Eingebaut seit</dt><dd>{{ s.EINGEBAUT_AM | zeit if s.EINGEBAUT_AM else "–" }}</dd></div>
+  <div><dt>Eingang</dt><dd>{{ s.EINGANG.strftime("%d.%m.%Y") if s.EINGANG else "–" }}</dd></div>
+  {% if s.ENTSORGUNGSGRUND %}<div><dt>Entsorgt</dt><dd>{{ s.ENTSORGT_AM | zeit }} · {{ s.ENTSORGUNGSGRUND }}</dd></div>{% endif %}
+</dl>
+
+<h2>Aktion</h2>
+<form class="gruppe" method="post" action="/rohre/{{ s.ID }}/aktion" id="aktion-form">
+  <div class="feldliste">
+    <div class="feld"><label for="aktion">Aktion</label>
+      <select id="aktion" name="aktion">{% for a in aktionen %}<option value="{{ a }}">{{ aktion_text[a] }}</option>{% endfor %}</select></div>
+    <div class="feld" data-fuer="einbauen strahlen_einbauen umbauen"><label for="anlage">Extruder</label>
+      <select id="anlage" name="anlage"><option value="">–</option>
+        {% for a in anlagen %}<option value="{{ a.key }}">{{ a.key }} · {{ a.name }}</option>{% endfor %}</select></div>
+    <div class="feld" data-fuer="einbauen strahlen_einbauen auftrag umbauen"><label for="auftrag">Auftrag</label>
+      <input type="text" id="auftrag" name="auftrag" inputmode="numeric" autocomplete="off"></div>
+    <div class="feld" data-fuer="einbauen strahlen_einbauen auftrag umbauen"><label for="material">Material</label>
+      <input type="text" id="material" name="material" autocomplete="off" value=""></div>
+    <div class="feld" data-fuer="meter auftrag umbauen ausbauen entsorgen"><label for="meter">Produzierte Meter</label>
+      <input type="number" id="meter" name="meter" min="0" step="1" inputmode="numeric" placeholder="seit letzter Meldung"></div>
+    <div class="feld" data-fuer="entsorgen"><label for="grund">Entsorgungsgrund</label>
+      <select id="grund" name="grund"><option value="">–</option>{% for g in gruende %}<option>{{ g }}</option>{% endfor %}</select></div>
+    <div class="feld" data-fuer="einlagern strahlen_einlagern"><label for="tablar">Kardex-Tablar</label>
+      <input type="text" id="tablar" name="tablar" placeholder="{{ s.KARDEX_TABLAR or '' }}" autocomplete="off"></div>
+    <div class="feld"><label for="bemerkung">Bemerkung</label>
+      <input type="text" id="bemerkung" name="bemerkung" value="{{ s.BEMERKUNG or '' }}" autocomplete="off"></div>
+  </div>
+  <button class="primaer" type="submit">Ausführen</button>
+</form>
+<script>
+  (function () {
+    var sel = document.getElementById("aktion");
+    function zeigen() {
+      document.querySelectorAll("[data-fuer]").forEach(function (el) {
+        el.hidden = el.dataset.fuer.split(" ").indexOf(sel.value) < 0;
+      });
+    }
+    sel.addEventListener("change", zeigen); zeigen();
+  })();
+</script>
+
+<h2>Historie</h2>
+{% if ereignisse %}
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Zeit</th><th>Ereignis</th><th>Extruder</th><th>Auftrag</th><th>Material</th><th>Meter</th><th>Ort / Grund</th><th>Bemerkung</th><th>Quelle</th></tr></thead>
+  <tbody>
+  {% for e in ereignisse %}
+    <tr>
+      <td>{{ e.ZEIT | zeit }}</td>
+      <td>{{ ereignis_text.get(e.ART, e.ART) }}</td>
+      <td>{{ e.ANLAGE or "" }}</td>
+      <td class="mono">{{ e.AUFTRAG or "" }}</td>
+      <td>{{ e.MATERIAL or "" }}</td>
+      <td class="mono">{{ '%.0f' | format(e.METER) if e.METER else "" }}</td>
+      <td>{{ e.ORT or e.GRUND or "" }}</td>
+      <td class="sek">{{ e.BEMERKUNG or "" }}</td>
+      <td class="sek">{{ e.QUELLE }}{% if e.BENUTZER %} · {{ e.BENUTZER }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p class="leer">Noch keine Ereignisse.</p>{% endif %}
+
+<details class="korrektur">
+  <summary>Korrektur (Passwort)</summary>
+  <form class="gruppe" method="post" action="/rohre/{{ s.ID }}/korrektur">
+    <div class="feldliste">
+      {% for feld, label in [("BEZEICHNUNG", "Bezeichnung"), ("ORT", "Ort"), ("ANLAGE", "Extruder"), ("SANDSTRAHLUNGEN", "Sandstrahlungen"), ("METER_ZYKLUS", "Meter seit Strahlen"), ("METER_GESAMT", "Meter gesamt"), ("AUFTRAG", "Auftrag"), ("MATERIAL", "Material")] %}
+      <div class="feld"><label for="k-{{ feld }}">{{ label }}</label><input type="text" id="k-{{ feld }}" name="{{ feld }}" value="{{ s[feld] if s[feld] is not none else '' }}"></div>
+      {% endfor %}
+      <div class="feld"><label for="k-ZUSTAND">Zustand</label><select id="k-ZUSTAND" name="ZUSTAND">
+        {% for z, t in zustaende.items() %}<option value="{{ z }}" {{ 'selected' if s.ZUSTAND == z }}>{{ t }}</option>{% endfor %}</select></div>
+    </div>
+    <button class="sekundaer" type="submit">Korrektur speichern</button>
+    <span class="sek">Jede Korrektur wird mit altem und neuem Wert in der Historie protokolliert.</span>
+  </form>
+</details>
+{% endblock %}

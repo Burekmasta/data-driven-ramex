@@ -1,0 +1,20 @@
+{% extends "basis.html" %}
+{% block titel %}Halle{% endblock %}
+{% block inhalt %}
+<h1>Hallenpläne</h1>
+{% if bereiche %}
+<div class="anlagen">
+  {% for b in bereiche %}
+  <a class="anlage" href="/halle/{{ b.id }}">
+    <span class="name">{{ b.name }}</span>
+    <span class="key">{{ b.abteilung }}</span>
+    <span class="offen">{{ b.anlagen | length }} Anlagen</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="leer">Noch kein Hallenplan. Dafür in den <a href="/stammdaten">Stammdaten</a> bei den Anlagen eine Position im Plan eintragen.
+  Bis dahin: <a href="/anlagen">alle Anlagen als Liste</a>.</p>
+{% endif %}
+{% include "_offen.html" %}
+{% endblock %}

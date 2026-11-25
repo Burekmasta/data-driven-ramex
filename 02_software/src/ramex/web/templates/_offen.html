@@ -1,0 +1,23 @@
+{# Offene Laborprüfungen je Probe – auf der Startseite (Hallenplan) #}
+<h2 id="offen">Offene Prüfungen</h2>
+{% if offene %}
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Proben-ID</th><th>Charge</th><th>Teilenummer</th><th>Anlage</th><th>Ausstehend</th><th>Seit</th></tr></thead>
+  <tbody>
+  {% for g in offene %}
+    <tr>
+      <td class="mono"><a href="/probe/{{ g.PROBEID }}">{{ g.PROBEID }}</a></td>
+      <td>{{ g.CHARGE or "–" }}</td>
+      <td>{{ g.TEILENUMMER or "–" }}</td>
+      <td>{{ g.ANLAGE or "–" }}</td>
+      <td><span class="pruefungen">{% for m, s in g.pruefungen %}<span class="status {{ status_klasse(s) }}">{{ m }}{% if s == 'wartet_auf_werte' %} (Werte fehlen){% endif %}</span>{% endfor %}</span></td>
+      <td>{{ g.ANGELEGT_AM | zeit }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="leer">Keine offenen Prüfungen.</p>
+{% endif %}

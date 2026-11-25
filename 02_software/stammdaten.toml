@@ -1,0 +1,88 @@
+# Stammdaten der Produktion – Vorlage für den Import
+#   Kommandozeile:  ramex stammdaten-import stammdaten.toml
+#   Browser:        /stammdaten -> Import
+#
+# Abgleich über Name (Drucker, Abteilung, Bereich), Kürzel (Anlage) bzw. Teilenummer:
+# vorhandene Einträge werden aktualisiert, neue angelegt, nicht aufgeführte bleiben unverändert.
+# Zum Stilllegen "aktiv = false" setzen statt den Eintrag zu löschen.
+#
+# Erlaubte Prüfungen: "Flachzug", "Ringzug", "Rückstellverhalten", "Schlauchzug"
+# Ringzug/Rückstellverhalten müssen nicht eingetragen werden – sie kommen automatisch dazu,
+# wenn die Teilenummer in Stamm_Teilenummer eine Kombi-Prüfung verlangt.
+
+# --- Labeldrucker -----------------------------------------------------------
+[[drucker]]
+name = "Zebra Halle 1"
+art = "netzwerk"            # "netzwerk" (Zebra, ZPL über Port 9100) oder "datei" (Test: schreibt .zpl)
+host = "10.0.0.51"          # Platzhalter – echte IP von der IT
+port = 9100
+breite_mm = 50
+hoehe_mm = 30
+dpi = 203
+standort = "Halle 1, Säule B4"
+
+[[drucker]]
+name = "Zebra Labor"
+art = "netzwerk"
+host = "10.0.0.52"
+breite_mm = 50
+hoehe_mm = 30
+standort = "Materialprüflabor"
+
+# --- Abteilungen > Bereiche > Anlagen ----------------------------------------
+[[abteilung]]
+name = "Extrusion"
+
+  [[abteilung.bereich]]
+  name = "RAM-Extrusion"
+  drucker = "Zebra Halle 1"        # Standarddrucker für alle Anlagen des Bereichs
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX1"
+    name = "RAM-Extruder 1"
+    maschinennr = ""
+    pruefungen = ["Flachzug"]
+    labels_pro_pruefung = 1
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "EX2"
+    name = "RAM-Extruder 2"
+    pruefungen = ["Flachzug"]
+    labels_pro_pruefung = 2
+    # drucker = "Zebra Labor"      # optional: eigener Drucker statt dem des Bereichs
+
+    # Teile, die typischerweise in diesem Bereich laufen (stehen an den Anlagen oben in der Auswahl)
+    [[abteilung.bereich.teil]]
+    teilenummer = "70036060"
+    bezeichnung = "Beispielteil"
+    material = "EPDM70"
+    verfahren = "RAM-Ex"
+
+  [[abteilung.bereich]]
+  name = "Schlauch"
+  drucker = "Zebra Halle 1"
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "SX1"
+    name = "Schlauchextruder 1"
+    pruefungen = ["Schlauchzug"]
+
+[[abteilung]]
+name = "Spritzguss"
+
+  [[abteilung.bereich]]
+  name = "Moldflon"
+  drucker = "Zebra Labor"
+
+    [[abteilung.bereich.anlage]]
+    kuerzel = "MF1"
+    name = "Spritzgießmaschine 1"
+    pruefungen = ["Flachzug"]
+
+# --- Teilenummern ohne festen Bereich ----------------------------------------
+[[teil]]
+teilenummer = "70036084"
+bezeichnung = ""
+material = "EPDM70"
+verfahren = "RAM-Ex"
+# bereich = "RAM-Extrusion"        # optional

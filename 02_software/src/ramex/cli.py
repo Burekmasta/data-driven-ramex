@@ -1,0 +1,191 @@
+"""Kommandozeile: ramex <befehl> --help"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import logging
+import logging.handlers
+import sys
+from pathlib import Path
+
+from . import benachrichtigung
+from .config import Konfig, lade_konfig
+from .db import Repository
+from .stammdaten import StammdatenRepo
+
+
+def _logging(cfg: Konfig | None, verbose: bool) -> None:
+    handler: list[logging.Handler] = [logging.StreamHandler()]
+    if cfg is not None:
+        cfg.log_ordner.mkdir(parents=True, exist_ok=True)
+        handler.append(logging.handlers.TimedRotatingFileHandler(
+            cfg.log_ordner / "ramex.log", when="midnight", backupCount=365, encoding="utf-8"))
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, handlers=handler,
+                        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
+
+
+def _service(cfg: Konfig):
+    from .transfer import TransferService
+    repo = Repository.aus_url(cfg.db_url, cfg.pid_sequenz)
+    return TransferService(cfg, repo, benachrichtigung.Mailer(cfg.mail)), repo
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="ramex", description="Materialdatenerfassung RAMEX")
+    ap.add_argument("--config", help="Pfad zur ramex.toml (Standard: $RAMEX_CONFIG oder ./ramex.toml)")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    sub = ap.add_subparsers(dest="befehl", required=True)
+
+    sub.add_parser("watch", help="Eingangsordner dauerhaft überwachen und automatisch übertragen")
+    w = sub.add_parser("web", help="Weboberfläche für Produktion und Labor starten")
+    w.add_argument("--host")
+    w.add_argument("--port", type=int)
+
+    t = sub.add_parser("transfer", help="Eine Exportdatei übertragen")
+    t.add_argument("datei")
+    t.add_argument("--maschine", required=True)
+    t.add_argument("--dry-run", action="store_true", help="Nur prüfen und Ergebnis anzeigen, nichts schreiben")
+
+    p = sub.add_parser("probe", help="Probe anlegen, PID vergeben, Labels drucken")
+    p.add_argument("--anlage", required=True)
+    p.add_argument("--teil", required=True)
+    p.add_argument("--material", required=True)
+    p.add_argument("--verfahren", required=True)
+    p.add_argument("--charge", required=True)
+    p.add_argument("--auftrag", default="")
+    p.add_argument("--pruefung", action="append", help="Prüfplan überschreiben (mehrfach möglich)")
+    p.add_argument("--kein-druck", action="store_true")
+
+    n = sub.add_parser("nachdruck", help="Labels einer Probe erneut drucken")
+    n.add_argument("pid")
+    n.add_argument("--pruefung")
+    n.add_argument("--anzahl", type=int)
+
+    s = sub.add_parser("status", help="Prüfaufträge einer Probe anzeigen")
+    s.add_argument("pid")
+
+    o = sub.add_parser("offen", help="Offene Prüfaufträge anzeigen")
+    o.add_argument("--anlage")
+
+    d = sub.add_parser("dsc", help="DSC-Dateien zu einer Probe in der DB ablegen")
+    d.add_argument("pid")
+    d.add_argument("dateien", nargs="+")
+
+    si = sub.add_parser("stammdaten-import", help="Abteilungen, Bereiche, Anlagen, Drucker, Teile aus TOML einlesen")
+    si.add_argument("datei")
+
+    sub.add_parser("db-check", help="Firmendatenbanken nur lesend prüfen (Tabellen, Spalten, Dezimaltrennzeichen)")
+
+    ri = sub.add_parser("rohre-import", help="Rohrsätze aus Bestandsführung.accdb übernehmen")
+    ri.add_argument("datei")
+
+    i = sub.add_parser("db-init", help="RX_-Tabellen und PID-Sequenz anlegen (bestehende Tabellen bleiben unberührt)")
+    i.add_argument("--pid-start", type=int, help="Startwert der PID-Sequenz (Standard: höchste vorhandene + 1)")
+
+    args = ap.parse_args(argv)
+    cfg = lade_konfig(args.config)
+    _logging(cfg, args.verbose)
+    benutzer = getpass.getuser()
+
+    if args.befehl == "watch":
+        from .watcher import Watcher
+        service, _ = _service(cfg)
+        Watcher(cfg, service).laufen()
+        return 0
+
+    if args.befehl == "web":
+        import uvicorn
+        from .web import create_app
+        import sqlalchemy as sa
+        from .hallenplan import LeistungskennwerteRepo
+        repo = Repository.aus_url(cfg.db_url, cfg.pid_sequenz)
+        from .messplatz import MessService
+        from .messwerterfassung import LkMessRepo, MesswerteRepo, SpcRepo
+
+        def engine(url: str):
+            return sa.create_engine(url, pool_pre_ping=True) if url else None
+        lk_e, spc_e, mw_e = engine(cfg.lk_db_url), engine(cfg.spc_db_url), engine(cfg.messwerte_db_url)
+        stamm = StammdatenRepo(repo.engine, cfg.label_ordner)
+        lk = LeistungskennwerteRepo(lk_e) if lk_e else None
+        mess = MessService(cfg, repo, stamm, lk=LkMessRepo(lk_e) if lk_e else None,
+                           spc=SpcRepo(spc_e) if spc_e else None, mw=MesswerteRepo(mw_e) if mw_e else None,
+                           mailer=benachrichtigung.Mailer(cfg.mail))
+        from .rohre import RohrRepo
+        app = create_app(cfg, repo, stamm, lk, mess, RohrRepo(repo.engine))
+        uvicorn.run(app, host=args.host or cfg.web_host, port=args.port or cfg.web_port, log_config=None)
+        return 0
+
+    if args.befehl == "transfer":
+        service, _ = _service(cfg)
+        erg = service.verarbeite(Path(args.datei), args.maschine, dry_run=args.dry_run)
+        print(f"{'[DRY-RUN] ' if erg.dry_run else ''}{erg.ergebnis.value}  PID={erg.pid or '-'}  Status={erg.status or '-'}")
+        print(erg.meldung)
+        return 0 if erg.ergebnis.value in ("io", "teil_io", "nio") else 1
+
+    if args.befehl == "db-check":
+        from .db_check import db_check, engines_aus_konfig
+        bericht = db_check(engines_aus_konfig(cfg))
+        print(bericht)
+        print(f"\n{bericht.fehler} Fehler" if bericht.fehler else "\nAlles vorhanden.")
+        return 1 if bericht.fehler else 0
+
+    repo = Repository.aus_url(cfg.db_url, cfg.pid_sequenz)
+    stamm = StammdatenRepo(repo.engine, cfg.label_ordner)
+
+    if args.befehl == "probe":
+        from .proben import probe_anlegen
+        pr = probe_anlegen(cfg, repo, stamm, anlage=args.anlage, teilenummer=args.teil, material=args.material,
+                           verfahren=args.verfahren, charge=args.charge, auftrag=args.auftrag, benutzer=benutzer,
+                           pruefungen=args.pruefung, drucken=not args.kein_druck)
+        print(f"Proben-ID {pr.pid}  Prüfungen: {', '.join(pr.pruefungen)}  Labels: {pr.labels}")
+        for w in pr.warnungen:
+            print(f"WARNUNG: {w}")
+    elif args.befehl == "nachdruck":
+        from .proben import labels_drucken
+        print(f"{labels_drucken(cfg, repo, stamm, args.pid, pruefmethode=args.pruefung, anzahl=args.anzahl, benutzer=benutzer)} Labels gedruckt")
+    elif args.befehl == "status":
+        probe = repo.probe(args.pid)
+        if probe is None:
+            print(f"{args.pid} ist nicht in RX_Probe registriert")
+            return 1
+        print(f"{probe['PROBEID']}  {probe['STATUS']}  Anlage {probe['ANLAGE'] or '-'}  Teil {probe['TEILENUMMER']}  "
+              f"Charge {probe['CHARGE']}")
+        for a in repo.pruefauftraege(args.pid):
+            print(f"  {a['PRUEFMETHODE']:<20} {a['STATUS']:<18} {a['ERLEDIGT_AM'] or ''}")
+    elif args.befehl == "offen":
+        for a in repo.offene_pruefauftraege(args.anlage):
+            print(f"{a['PROBEID']}  {a['PRUEFMETHODE']:<20} {a['STATUS']:<18} {a['ANLAGE'] or '-':<10} "
+                  f"Teil {a['TEILENUMMER']}  Ch. {a['CHARGE']}  seit {a['ANGELEGT_AM']}")
+    elif args.befehl == "dsc":
+        if repo.probe_kopf(args.pid) is None:
+            print(f"Proben-ID {args.pid} nicht gefunden")
+            return 1
+        for f in map(Path, args.dateien):
+            repo.dsc_ablegen(args.pid, f.name, f.read_bytes())
+            print(f"{f.name} abgelegt")
+    elif args.befehl == "db-init":
+        repo.init_rx_tabellen(args.pid_start)
+        stamm.init_tabellen()
+        from .messwerterfassung import RX_MESSAUFTRAG
+        RX_MESSAUFTRAG.create(repo.engine, checkfirst=True)
+        from .rohre import RohrRepo
+        RohrRepo(repo.engine).init_tabellen()
+        print("RX_-Tabellen, Stammdatentabellen und PID-Sequenz angelegt")
+    elif args.befehl == "rohre-import":
+        from .rohre import RohrRepo, archiviere_access, importiere_access, lese_accdb
+        rr = RohrRepo(repo.engine)
+        rr.init_tabellen()
+        for tabelle, n in archiviere_access(repo.engine, args.datei).items():
+            print(f"Archiv: {n} Zeilen -> {tabelle}")
+        b = importiere_access(rr, lese_accdb(args.datei))
+        print(f"{b['uebernommen']} Sätze übernommen, {b['vorhanden']} bereits vorhanden, "
+              f"{len(b['uebersprungen'])} übersprungen, Sand: {b['sand']}")
+        for z in b["uebersprungen"]:
+            print("  übersprungen:", z)
+    elif args.befehl == "stammdaten-import":
+        print(stamm.importiere_toml(args.datei))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

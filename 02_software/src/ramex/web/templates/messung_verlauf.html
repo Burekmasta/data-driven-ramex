@@ -1,0 +1,36 @@
+{% extends "basis.html" %}
+{% block titel %}Anzeige {{ mp.anlage.key }}{% endblock %}
+{% block inhalt %}
+{% set a = mp.anlage %}
+<p class="sek"><a href="/messung/{{ a.key }}">Messung {{ a.key }}</a></p>
+<h1>Messwerte Auftrag {{ mp.auftrag }}</h1>
+<p class="sek">{{ mp.teilenummer }} · Maschine {{ a.maschinennr }} · neueste zuerst</p>
+<div class="leiste filter">
+  <a href="?" class="{{ 'aktiv' if not merkmal }}">Alle</a>
+  {% for nr, name in namen.items() %}<a href="?merkmal={{ nr | urlencode }}" class="{{ 'aktiv' if merkmal == nr }}">{{ name }}</a>{% endfor %}
+</div>
+{% if zeilen %}
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>ID</th><th>Datum</th><th>Merkmal</th><th>Messwert</th><th>Messfolge</th><th>Teil</th><th>Charge</th><th>Grund ESP</th><th>Zeit</th></tr></thead>
+  <tbody>
+  {% for z in zeilen %}
+    <tr>
+      <td class="mono">{{ z.ID }}</td>
+      <td>{{ z.Datum | zeit if z.Datum is not string else z.Datum }}</td>
+      <td>{{ namen.get(z.SAP_Merkmal, z.SAP_Merkmal) }}</td>
+      <td class="mono">{{ z.Messwert }}</td>
+      <td class="mono">{{ z.Messfolge }}</td>
+      <td class="mono">{{ z.Messreihe }}</td>
+      <td class="mono">{{ z.Charge }}</td>
+      <td>{{ z.KommentarESP or "" }}</td>
+      <td>{{ z.KommentarZeit or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="leer">Keine Daten gefunden.</p>
+{% endif %}
+{% endblock %}

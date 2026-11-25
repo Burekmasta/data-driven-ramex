@@ -1,0 +1,32 @@
+{% extends "basis.html" %}
+{% block titel %}Auswertung Rohrsätze{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/rohre">Rohrsätze</a></p>
+<h1>Auswertung je Rohrtyp</h1>
+<p class="sek">Erfahrungswerte aus der Historie: Median der Meter je Einsatzzyklus (Sandstrahlen bis Sandstrahlen) und je Satz bis zur Entsorgung.
+  Ab drei Zyklen dient der Median als Standzeit-Grenze, solange am Rohrtyp kein fester Wert hinterlegt ist. <a href="/rohre/typen">Rohrtypen bearbeiten</a></p>
+{% if zeilen %}
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Kavität</th><th>Maße</th><th>Bestand</th><th>Im Einsatz</th><th>Entsorgt</th><th>Meter je Zyklus (Median)</th><th>Zyklen</th><th>Meter je Satz (Median)</th><th>Strahlungen bis Entsorgung</th><th>Standzeit-Grenze</th><th>Entsorgungsgründe</th></tr></thead>
+  <tbody>
+  {% for z in zeilen %}
+    <tr>
+      <td>{{ z.GROESSE }}</td>
+      <td class="mono"><a href="/rohre?masse={{ z.MASSE | urlencode }}&groesse={{ z.GROESSE | urlencode }}">{{ z.MASSE }}</a></td>
+      <td class="mono">{{ z.bestand }}</td>
+      <td class="mono">{{ z.im_einsatz }}</td>
+      <td class="mono">{{ z.entsorgt or 0 }}</td>
+      <td class="mono">{{ '%.0f' | format(z.zyklus_median) if z.zyklus_median else "–" }}</td>
+      <td class="mono">{{ z.zyklen or 0 }}</td>
+      <td class="mono">{{ '%.0f' | format(z.leben_median) if z.leben_median else "–" }}</td>
+      <td class="mono">{{ z.strahlungen_median if z.strahlungen_median is not none else "–" }}</td>
+      <td class="mono">{{ '%.0f m' | format(z.STANDZEIT_METER) if z.STANDZEIT_METER else "–" }}</td>
+      <td class="sek">{% for g, n in z.gruende.items() %}{{ g }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p class="leer">Noch keine Daten.</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "basis.html" %}
+{% block titel %}{{ probe.PROBEID }}{% endblock %}
+{% block inhalt %}
+<p class="sek">{{ anlage.name if anlage else (probe.ANLAGE or "Ohne Anlage") }} · angelegt {{ probe.ERSTELLT_AM | zeit }}{% if probe.ERSTELLT_VON %} von {{ probe.ERSTELLT_VON }}{% endif %}</p>
+<div class="pid">{{ probe.PROBEID }}</div>
+<p class="status {{ status_klasse(probe.STATUS) }}" style="margin-top:8px">{{ status_text(probe.STATUS) }}</p>
+{% if warnung %}<p class="meldung warn">{{ warnung }}</p>{% endif %}
+
+<dl class="eckdaten">
+  <div><dt>Charge</dt><dd>{{ probe.CHARGE or "–" }}</dd></div>
+  <div><dt>Teilenummer</dt><dd>{{ probe.TEILENUMMER or "–" }}</dd></div>
+  <div><dt>Material</dt><dd>{{ probe.MATERIAL or "–" }}</dd></div>
+  <div><dt>Verfahren</dt><dd>{{ probe.VERFAHREN or "–" }}</dd></div>
+  <div><dt>Auftrag</dt><dd>{{ probe.AUFTRAG or "–" }}</dd></div>
+</dl>
+
+<h2>Prüfungen</h2>
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Prüfung</th><th>Status</th><th>Maschine</th><th>Erledigt</th><th>Befund</th></tr></thead>
+  <tbody>
+  {% for a in auftraege %}
+    <tr>
+      <td>{{ a.PRUEFMETHODE }}</td>
+      <td><span class="status {{ status_klasse(a.STATUS) }}">{{ status_text(a.STATUS) }}</span></td>
+      <td class="mono">{{ a.MASCHINE or "" }}</td>
+      <td>{{ a.ERLEDIGT_AM | zeit }}</td>
+      <td class="sek">{{ a.MELDUNG or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Labels</h2>
+<form method="post" action="/probe/{{ probe.PROBEID }}/nachdruck" class="leiste">
+  <select name="pruefung" aria-label="Prüfung" style="width:auto;background:var(--bg-alt);border-radius:var(--r-m);padding:0 12px">
+    <option value="">Alle Prüfungen</option>
+    {% for a in auftraege %}<option value="{{ a.PRUEFMETHODE }}">{{ a.PRUEFMETHODE }}</option>{% endfor %}
+  </select>
+  <input type="number" name="anzahl" value="{{ anlage.labels_pro_pruefung if anlage else 1 }}" min="1" max="20"
+         aria-label="Anzahl" style="width:72px;background:var(--bg-alt);border-radius:var(--r-m);padding:0 12px">
+  <button class="sekundaer" type="submit">Nachdrucken</button>
+</form>
+{% if drucke %}
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Zeitpunkt</th><th>Prüfung</th><th>Anzahl</th><th>Drucker</th><th>Bediener</th></tr></thead>
+  <tbody>
+  {% for d in drucke %}
+    <tr><td>{{ d.ZEITPUNKT | zeit }}</td><td>{{ d.PRUEFMETHODE or "" }}</td><td>{{ d.ANZAHL }}</td>
+        <td>{{ d.DRUCKER or "" }}</td><td>{{ d.BENUTZER or "" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="leer">Für diese Probe wurden noch keine Labels gedruckt.</p>
+{% endif %}
+{% endblock %}

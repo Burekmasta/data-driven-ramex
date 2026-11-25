@@ -1,0 +1,354 @@
+"""Stammdatenpflege im Browser: /stammdaten (geschützt mit admin_passwort aus der ramex.toml).
+
+Alle Formulare laufen über eine generische Vorlage (stamm_form.html); jede Entität beschreibt nur
+ihre Felder. Gespeichert wird über StammdatenRepo, das auch die Prüfung der Eingaben übernimmt.
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+import tempfile
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi.responses import RedirectResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+
+from .. import pruefplan as pp
+from ..config import Konfig
+from ..proben import testdruck
+from ..stammdaten import (RX_ABTEILUNG, RX_ANLAGE, RX_BEREICH, RX_DRUCKER, RX_TEIL, StammdatenFehler,
+                          StammdatenRepo)
+
+log = logging.getLogger(__name__)
+_basic = HTTPBasic(auto_error=False, realm="RAMEX Stammdaten")
+
+
+def _feld(name: str, label: str, wert: Any = "", typ: str = "text", *, pflicht: bool = False,
+          optionen: list[tuple[str, str]] | None = None, hinweis: str = "", nur_lesen: bool = False) -> dict[str, Any]:
+    return {"name": name, "label": label, "wert": "" if wert is None else wert, "typ": typ, "pflicht": pflicht,
+            "optionen": optionen or [], "hinweis": hinweis, "nur_lesen": nur_lesen}
+
+
+def admin_abhaengigkeit(cfg: Konfig) -> Callable[..., None]:
+    """Passwortschutz (HTTP Basic, Passwort aus [web] admin_passwort) für Stammdaten und Korrekturen."""
+    def admin(cred: HTTPBasicCredentials | None = Depends(_basic)) -> None:
+        if not cfg.admin_passwort:
+            raise HTTPException(403, "Die Stammdatenpflege ist gesperrt. Zum Freischalten in der ramex.toml "
+                                     "unter [web] admin_passwort setzen.")
+        if cred is None or not secrets.compare_digest(cred.password.encode(), cfg.admin_passwort.encode()):
+            raise HTTPException(401, "Anmeldung erforderlich", headers={"WWW-Authenticate": 'Basic realm="RAMEX"'})
+    return admin
+
+
+def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) -> APIRouter:
+    admin = admin_abhaengigkeit(cfg)
+
+    r = APIRouter(prefix="/stammdaten", dependencies=[Depends(admin)])
+
+    def drucker_optionen(leer: str) -> list[tuple[str, str]]:
+        return [("", leer)] + [(str(d["ID"]), d["NAME"] + ("" if d["AKTIV"] else " (deaktiviert)"))
+                               for d in stamm.drucker_liste()]
+
+    def bereich_optionen(leer: str | None = None) -> list[tuple[str, str]]:
+        opts = [(str(b["ID"]), f'{b["ABTEILUNG"]} · {b["NAME"]}') for b in stamm.bereiche()]
+        return ([("", leer)] if leer is not None else []) + opts
+
+    def formular(request: Request, *, titel: str, aktion: str, felder: list[dict[str, Any]],
+                 fehler: str | None = None, zurueck: str = "/stammdaten", extra: str = "",
+                 test_aktion: str | None = None):
+        return seite(request, "stamm_form.html", titel=titel, aktion=aktion, felder=felder, fehler=fehler,
+                     zurueck=zurueck, extra=extra, test_aktion=test_aktion)
+
+    def zurueck(url: str) -> RedirectResponse:
+        return RedirectResponse(url + ("&" if "?" in url else "?") + "m=gespeichert", status_code=303)
+
+    # ------------------------------------------------------------------ Übersicht
+    def uebersicht_daten() -> dict[str, Any]:
+        anlagen = stamm.anlagen()
+        baum = []
+        for abt in stamm.abteilungen():
+            bereiche = []
+            for b in [b for b in stamm.bereiche() if b["ABTEILUNG_ID"] == abt["ID"]]:
+                bereiche.append({**b, "anlagen": [a for a in anlagen if a.bereich_id == b["ID"]]})
+            baum.append({**abt, "bereiche": bereiche})
+        return {"baum": baum, "drucker": stamm.drucker_liste(), "teile_anzahl": len(stamm.teile(limit=100000))}
+
+    @r.get("")
+    def uebersicht(request: Request):
+        return seite(request, "stammdaten.html", **uebersicht_daten())
+
+    # ------------------------------------------------------------------ Abteilung
+    def abteilung_felder(w: dict[str, Any]) -> list[dict[str, Any]]:
+        return [_feld("name", "Name", w.get("NAME"), pflicht=True),
+                _feld("aktiv", "Aktiv", w.get("AKTIV", True), "checkbox")]
+
+    @r.get("/abteilung/neu")
+    def abteilung_neu(request: Request):
+        return formular(request, titel="Neue Abteilung", aktion="/stammdaten/abteilung/neu", felder=abteilung_felder({}))
+
+    @r.get("/abteilung/{id}")
+    def abteilung_bearbeiten(request: Request, id: int):
+        w = stamm.zeile(RX_ABTEILUNG, id) or _404("Abteilung")
+        return formular(request, titel=f"Abteilung {w['NAME']}", aktion=f"/stammdaten/abteilung/{id}",
+                        felder=abteilung_felder(w))
+
+    @r.post("/abteilung/{id}")
+    async def abteilung_speichern(request: Request, id: str):
+        f = await request.form()
+        try:
+            stamm.speichere_abteilung(None if id == "neu" else int(id), name=f.get("name", ""),
+                                      aktiv=bool(f.get("aktiv")))
+        except StammdatenFehler as e:
+            w = {"NAME": f.get("name"), "AKTIV": bool(f.get("aktiv"))}
+            return formular(request, titel="Abteilung", aktion=f"/stammdaten/abteilung/{id}",
+                            felder=abteilung_felder(w), fehler=str(e))
+        return zurueck("/stammdaten")
+
+    # ------------------------------------------------------------------ Bereich
+    def bereich_felder(w: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            _feld("name", "Name", w.get("NAME"), pflicht=True),
+            _feld("abteilung_id", "Abteilung", w.get("ABTEILUNG_ID"), "select", pflicht=True,
+                  optionen=[(str(a["ID"]), a["NAME"]) for a in stamm.abteilungen()]),
+            _feld("drucker_id", "Labeldrucker", w.get("DRUCKER_ID"), "select",
+                  optionen=drucker_optionen("Kein Drucker"),
+                  hinweis="Gilt für alle Anlagen des Bereichs, die keinen eigenen Drucker haben."),
+            _feld("lk_abteilung", "Abteilung in Leistungskennwerte", w.get("LK_ABTEILUNG"),
+                  hinweis="Name in EKTB_Leistungskennwerte.Data.Abteilung, z. B. „Insel 4 RAM“. "
+                          "Nur nötig für den Messintervall-Status im Hallenplan."),
+            _feld("aktiv", "Aktiv", w.get("AKTIV", True), "checkbox"),
+        ]
+
+    @r.get("/bereich/neu")
+    def bereich_neu(request: Request, abteilung: int | None = None):
+        if not stamm.abteilungen():
+            return RedirectResponse("/stammdaten/abteilung/neu", status_code=303)
+        return formular(request, titel="Neuer Bereich", aktion="/stammdaten/bereich/neu",
+                        felder=bereich_felder({"ABTEILUNG_ID": abteilung}))
+
+    @r.get("/bereich/{id}")
+    def bereich_bearbeiten(request: Request, id: int):
+        w = stamm.zeile(RX_BEREICH, id) or _404("Bereich")
+        return formular(request, titel=f"Bereich {w['NAME']}", aktion=f"/stammdaten/bereich/{id}",
+                        felder=bereich_felder(w))
+
+    @r.post("/bereich/{id}")
+    async def bereich_speichern(request: Request, id: str):
+        f = await request.form()
+        try:
+            stamm.speichere_bereich(None if id == "neu" else int(id), name=f.get("name", ""),
+                                    abteilung_id=f.get("abteilung_id"), drucker_id=f.get("drucker_id"),
+                                    lk_abteilung=f.get("lk_abteilung", ""), aktiv=bool(f.get("aktiv")))
+        except StammdatenFehler as e:
+            w = {"NAME": f.get("name"), "ABTEILUNG_ID": f.get("abteilung_id"), "DRUCKER_ID": f.get("drucker_id"),
+                 "LK_ABTEILUNG": f.get("lk_abteilung"), "AKTIV": bool(f.get("aktiv"))}
+            return formular(request, titel="Bereich", aktion=f"/stammdaten/bereich/{id}", felder=bereich_felder(w),
+                            fehler=str(e))
+        return zurueck("/stammdaten")
+
+    # ------------------------------------------------------------------ Anlage
+    def anlage_felder(w: dict[str, Any], neu: bool) -> list[dict[str, Any]]:
+        pruef = w.get("PRUEFUNGEN") or [pp.FLACHZUG]
+        if isinstance(pruef, str):
+            pruef = pruef.split(",")
+        return [
+            _feld("key", "Kürzel", w.get("KEY"), pflicht=True, nur_lesen=not neu,
+                  hinweis="Kurz und dauerhaft, z. B. EX3. Steht auf jedem Label und in der Adresse /anlage/EX3."),
+            _feld("name", "Name", w.get("NAME"), pflicht=True),
+            _feld("bereich_id", "Bereich", w.get("BEREICH_ID"), "select", pflicht=True, optionen=bereich_optionen()),
+            _feld("maschinennr", "Maschinennummer", w.get("MASCHINENNR"),
+                  hinweis="Wie in der Messwerterfassung (ZeitArchiv.Maschine), z. B. 17469."),
+            _feld("pruefungen", "Prüfungen", pruef, "checkboxes",
+                  optionen=[(m, m) for m in pp.PRUEFMETHODEN],
+                  hinweis="Standardprüfungen. Ringzug/Rückstellverhalten kommen automatisch dazu, "
+                          "wenn die Teilenummer sie verlangt."),
+            _feld("labels_pro_pruefung", "Labels je Prüfung", w.get("LABELS_PRO_PRUEFUNG", 1), "number"),
+            _feld("drucker_id", "Eigener Drucker", w.get("DRUCKER_ID"), "select",
+                  optionen=drucker_optionen("Drucker des Bereichs verwenden")),
+            _feld("pos_x", "Hallenplan X", w.get("POS_X"), "number",
+                  hinweis="Position im Hallenplan in Pixeln (wie im Excel MAIN_RAM). Leer = nicht im Plan."),
+            _feld("pos_y", "Hallenplan Y", w.get("POS_Y"), "number"),
+            _feld("mw_kommentar_esp", "Grund der ESP abfragen", w.get("MW_KOMMENTAR_ESP", True), "checkbox",
+                  hinweis="Messwerterfassung: vor jeder Übertragung den Grund der Erststückprüfung wählen."),
+            _feld("mw_zeitstempel", "Zeitstempel", str(w.get("MW_ZEITSTEMPEL", 1)), "select",
+                  optionen=[("0", "Aus"), ("1", "ESP"), ("2", "ZP")],
+                  hinweis="Eintrag in ZeitArchiv je Übertragung – daraus rechnet der Hallenplan das Messintervall."),
+            _feld("mw_gemeinsame_zeit", "Gemeinsames Zeitintervall ESP/ZP", w.get("MW_GEMEINSAME_ZEIT", False),
+                  "checkbox"),
+            _feld("mw_lk_senden", "Leistungskennwerte senden", w.get("MW_LK_SENDEN", True), "checkbox",
+                  hinweis="Auftrag, Charge und CPK-Werte in EKTB_Leistungskennwerte.Data schreiben."),
+            _feld("mw_insel", "Insel (Mail-Verteiler n.i.O.)", w.get("MW_INSEL"),
+                  hinweis="Nummer für Settings.EMAIL_NIO_INSEL1–4; leer = 4."),
+            _feld("aktiv", "Aktiv", w.get("AKTIV", True), "checkbox"),
+        ]
+
+    @r.get("/anlage/neu")
+    def anlage_neu(request: Request, bereich: int | None = None):
+        if not stamm.bereiche():
+            return RedirectResponse("/stammdaten/bereich/neu", status_code=303)
+        return formular(request, titel="Neue Anlage", aktion="/stammdaten/anlage/neu",
+                        felder=anlage_felder({"BEREICH_ID": bereich}, True))
+
+    @r.get("/anlage/{key}")
+    def anlage_bearbeiten(request: Request, key: str):
+        w = stamm.zeile(RX_ANLAGE, key) or _404("Anlage")
+        info = stamm.anlage(key)
+        extra = (f"Labels gehen an: {info.drucker.name} ({info.drucker_quelle})" if info and info.drucker
+                 else "Achtung: Für diese Anlage ist kein aktiver Drucker eingerichtet.")
+        return formular(request, titel=f"Anlage {w['NAME']}", aktion=f"/stammdaten/anlage/{quote(key)}",
+                        felder=anlage_felder(w, False), extra=extra)
+
+    @r.post("/anlage/{key}")
+    async def anlage_speichern(request: Request, key: str):
+        f = await request.form()
+        neu = key == "neu"
+        schluessel = f.get("key", "") if neu else key
+        try:
+            stamm.speichere_anlage(schluessel, name=f.get("name", ""), bereich_id=f.get("bereich_id"),
+                                   pruefungen=f.getlist("pruefungen"), labels_pro_pruefung=f.get("labels_pro_pruefung", 1),
+                                   maschinennr=f.get("maschinennr", ""), drucker_id=f.get("drucker_id"),
+                                   pos_x=f.get("pos_x"), pos_y=f.get("pos_y"), aktiv=bool(f.get("aktiv")), neu=neu,
+                                   mw_kommentar_esp=bool(f.get("mw_kommentar_esp")),
+                                   mw_zeitstempel=f.get("mw_zeitstempel", "1"),
+                                   mw_gemeinsame_zeit=bool(f.get("mw_gemeinsame_zeit")),
+                                   mw_lk_senden=bool(f.get("mw_lk_senden")), mw_insel=f.get("mw_insel", ""))
+        except StammdatenFehler as e:
+            w = {"KEY": schluessel, "NAME": f.get("name"), "BEREICH_ID": f.get("bereich_id"),
+                 "MASCHINENNR": f.get("maschinennr"), "PRUEFUNGEN": f.getlist("pruefungen"),
+                 "LABELS_PRO_PRUEFUNG": f.get("labels_pro_pruefung"), "DRUCKER_ID": f.get("drucker_id"),
+                 "POS_X": f.get("pos_x"), "POS_Y": f.get("pos_y"), "AKTIV": bool(f.get("aktiv")),
+                 "MW_KOMMENTAR_ESP": bool(f.get("mw_kommentar_esp")), "MW_ZEITSTEMPEL": f.get("mw_zeitstempel"),
+                 "MW_GEMEINSAME_ZEIT": bool(f.get("mw_gemeinsame_zeit")),
+                 "MW_LK_SENDEN": bool(f.get("mw_lk_senden")), "MW_INSEL": f.get("mw_insel")}
+            return formular(request, titel="Anlage", aktion=f"/stammdaten/anlage/{quote(key)}",
+                            felder=anlage_felder(w, neu), fehler=str(e))
+        return zurueck("/stammdaten")
+
+    # ------------------------------------------------------------------ Drucker
+    def drucker_felder(w: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            _feld("name", "Name", w.get("NAME"), pflicht=True, hinweis="z. B. Zebra Halle 2 Nord"),
+            _feld("art", "Art", w.get("ART", "netzwerk"), "select",
+                  optionen=[("netzwerk", "Netzwerk (Zebra, ZPL über Port 9100)"),
+                            ("datei", "Datei (schreibt .zpl, für Test)")]),
+            _feld("host", "IP-Adresse / Host", w.get("HOST")),
+            _feld("port", "Port", w.get("PORT", 9100), "number"),
+            _feld("ordner", "Ordner", w.get("ORDNER"), hinweis="Nur für Art „Datei“. Leer = Standardordner."),
+            _feld("breite_mm", "Etikett Breite (mm)", w.get("BREITE_MM", 50), "number"),
+            _feld("hoehe_mm", "Etikett Höhe (mm)", w.get("HOEHE_MM", 30), "number"),
+            _feld("dpi", "Auflösung (dpi)", w.get("DPI", 203), "select",
+                  optionen=[("203", "203 dpi"), ("300", "300 dpi"), ("600", "600 dpi")]),
+            _feld("standort", "Standort", w.get("STANDORT")),
+            _feld("aktiv", "Aktiv", w.get("AKTIV", True), "checkbox"),
+        ]
+
+    @r.get("/drucker/neu")
+    def drucker_neu(request: Request):
+        return formular(request, titel="Neuer Drucker", aktion="/stammdaten/drucker/neu", felder=drucker_felder({}))
+
+    @r.get("/drucker/{id}")
+    def drucker_bearbeiten(request: Request, id: int):
+        w = stamm.zeile(RX_DRUCKER, id) or _404("Drucker")
+        nutzer = [b["NAME"] for b in stamm.bereiche() if b["DRUCKER_ID"] == id] + \
+                 [a.name for a in stamm.anlagen() if a.drucker and a.drucker.id == id and a.drucker_quelle == "Anlage"]
+        extra = ("Verwendet von: " + ", ".join(nutzer)) if nutzer else "Wird noch von keinem Bereich verwendet."
+        return formular(request, titel=f"Drucker {w['NAME']}", aktion=f"/stammdaten/drucker/{id}",
+                        felder=drucker_felder(w), extra=extra, test_aktion=f"/stammdaten/drucker/{id}/test")
+
+    @r.post("/drucker/{id}/test")
+    def drucker_test(request: Request, id: int):
+        try:
+            testdruck(stamm, id)
+        except Exception as e:
+            log.warning("Testdruck fehlgeschlagen: %s", e)
+            w = stamm.zeile(RX_DRUCKER, id) or _404("Drucker")
+            return formular(request, titel=f"Drucker {w['NAME']}", aktion=f"/stammdaten/drucker/{id}",
+                            felder=drucker_felder(w), fehler=f"Testdruck fehlgeschlagen: {e}",
+                            test_aktion=f"/stammdaten/drucker/{id}/test")
+        return RedirectResponse(f"/stammdaten/drucker/{id}?m=testdruck", status_code=303)
+
+    @r.post("/drucker/{id}")
+    async def drucker_speichern(request: Request, id: str):
+        f = await request.form()
+        try:
+            stamm.speichere_drucker(None if id == "neu" else int(id), name=f.get("name", ""), art=f.get("art", ""),
+                                    host=f.get("host", ""), port=f.get("port", 9100), ordner=f.get("ordner", ""),
+                                    breite_mm=f.get("breite_mm", 50), hoehe_mm=f.get("hoehe_mm", 30),
+                                    dpi=f.get("dpi", 203), standort=f.get("standort", ""), aktiv=bool(f.get("aktiv")))
+        except StammdatenFehler as e:
+            w = {k.upper(): f.get(k) for k in ("name", "art", "host", "port", "ordner", "breite_mm", "hoehe_mm",
+                                               "dpi", "standort")}
+            w["AKTIV"] = bool(f.get("aktiv"))
+            return formular(request, titel="Drucker", aktion=f"/stammdaten/drucker/{id}", felder=drucker_felder(w),
+                            fehler=str(e))
+        return zurueck("/stammdaten")
+
+    # ------------------------------------------------------------------ Teile
+    def teil_felder(w: dict[str, Any], neu: bool) -> list[dict[str, Any]]:
+        return [
+            _feld("teilenummer", "Teilenummer", w.get("TEILENUMMER"), pflicht=True, nur_lesen=not neu),
+            _feld("bezeichnung", "Bezeichnung", w.get("BEZEICHNUNG")),
+            _feld("material", "Material", w.get("MATERIAL"), hinweis="Wird beim Anlegen einer Probe vorbelegt."),
+            _feld("verfahren", "Verfahren", w.get("VERFAHREN")),
+            _feld("bereich_id", "Bereich", w.get("BEREICH_ID"), "select", optionen=bereich_optionen("Alle Bereiche"),
+                  hinweis="Teile des eigenen Bereichs stehen in der Auswahl an der Anlage oben."),
+            _feld("pruef_intervall_h", "Messintervall (h)", w.get("PRUEF_INTERVALL_H"), "number",
+                  hinweis="Abstand der Messungen an der Maschine (früher Blatt „Settings“ im MAIN_RAM). Leer = 24 h."),
+            _feld("aktiv", "Aktiv", w.get("AKTIV", True), "checkbox"),
+        ]
+
+    @r.get("/teile")
+    def teile(request: Request, q: str = ""):
+        return seite(request, "stamm_teile.html", q=q, teile=stamm.teile(q))
+
+    @r.get("/teil/neu")
+    def teil_neu(request: Request):
+        return formular(request, titel="Neue Teilenummer", aktion="/stammdaten/teil/neu", felder=teil_felder({}, True),
+                        zurueck="/stammdaten/teile")
+
+    @r.get("/teil/{nr:path}")
+    def teil_bearbeiten(request: Request, nr: str):
+        w = stamm.zeile(RX_TEIL, nr) or _404("Teilenummer")
+        return formular(request, titel=f"Teil {nr}", aktion=f"/stammdaten/teil/{quote(nr)}",
+                        felder=teil_felder(w, False), zurueck="/stammdaten/teile")
+
+    @r.post("/teil/{nr:path}")
+    async def teil_speichern(request: Request, nr: str):
+        f = await request.form()
+        neu = nr == "neu"
+        schluessel = f.get("teilenummer", "") if neu else nr
+        try:
+            stamm.speichere_teil(schluessel, bezeichnung=f.get("bezeichnung", ""), material=f.get("material", ""),
+                                 verfahren=f.get("verfahren", ""), bereich_id=f.get("bereich_id"),
+                                 pruef_intervall_h=f.get("pruef_intervall_h"), aktiv=bool(f.get("aktiv")), neu=neu)
+        except StammdatenFehler as e:
+            w = {k.upper(): f.get(k) for k in ("bezeichnung", "material", "verfahren", "bereich_id",
+                                               "pruef_intervall_h")}
+            w.update(TEILENUMMER=schluessel, AKTIV=bool(f.get("aktiv")))
+            return formular(request, titel="Teilenummer", aktion=f"/stammdaten/teil/{quote(nr)}",
+                            felder=teil_felder(w, neu), fehler=str(e), zurueck="/stammdaten/teile")
+        return zurueck("/stammdaten/teile")
+
+    # ------------------------------------------------------------------ Import
+    @r.post("/import")
+    async def importieren(request: Request, datei: UploadFile):
+        inhalt = await datei.read()
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "stammdaten.toml"
+            p.write_bytes(inhalt)
+            try:
+                erg = stamm.importiere_toml(p)
+                meldung = ("ok", f"Import abgeschlossen. {erg}")
+            except Exception as e:  # Syntaxfehler in der Datei oder ungültige Werte
+                meldung = ("err", f"Import abgebrochen: {e}. Einträge vor der fehlerhaften Stelle wurden "
+                                  "übernommen; nach der Korrektur die Datei einfach erneut importieren.")
+        return seite(request, "stammdaten.html", meldung=meldung, **uebersicht_daten())
+
+    return r
+
+
+def _404(was: str) -> Any:
+    raise HTTPException(404, f"{was} nicht gefunden")

@@ -1,0 +1,83 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from ramex.web import create_app
+
+FORM = {"teilenummer": "T-FRR", "material": "EPDM70", "verfahren": "RAM-Ex", "charge": "C42",
+        "auftrag": "A-1", "benutzer": "MR", "anzahl": "2", "drucken": "1"}
+
+
+@pytest.fixture
+def client(cfg, repo, stamm):
+    return TestClient(create_app(cfg, repo, stamm))
+
+
+def test_startseite_zeigt_anlagen(client):
+    assert client.get("/", follow_redirects=False).headers["location"] == "/halle"
+    r = client.get("/anlagen")
+    assert r.status_code == 200 and "Extruder 1" in r.text and "/anlage/EX1" in r.text
+
+
+def test_probe_anlegen_druckt_und_leitet_weiter(client, repo, tmp_path):
+    r = client.post("/anlage/EX1", data={**FORM, "token": "t1"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/probe/P1013029")
+    seite = client.get(r.headers["location"])
+    assert "Probe angelegt, Labels gedruckt." in seite.text
+    assert "Ringzug" in seite.text and "Rückstellverhalten" in seite.text
+    assert len(list((tmp_path / "labels").glob("*.zpl"))) == 3
+    assert r.cookies.get("ramex_bediener") == "MR"
+
+
+def test_doppelklick_legt_nur_eine_probe_an(client, repo):
+    a = client.post("/anlage/EX1", data={**FORM, "token": "gleich"}, follow_redirects=False)
+    b = client.post("/anlage/EX1", data={**FORM, "token": "gleich"}, follow_redirects=False)
+    assert a.headers["location"].split("?")[0] == b.headers["location"]
+    assert len(repo.suche_proben()) == 1
+
+
+def test_pflichtfeld_fehlt(client, repo):
+    r = client.post("/anlage/EX1", data={**FORM, "charge": " ", "token": "t2"})
+    assert r.status_code == 200 and "Bitte ausfüllen: Charge" in r.text
+    assert repo.suche_proben() == []
+
+
+def test_formular_vorbelegt_mit_letzter_probe(client):
+    client.post("/anlage/EX1", data={**FORM, "token": "t3"})
+    r = client.get("/anlage/EX1")
+    assert 'value="T-FRR"' in r.text and 'value="EPDM70"' in r.text
+
+
+def test_druckerfehler_legt_probe_trotzdem_an(client, repo, stamm):
+    d = stamm.drucker_liste()[0]["ID"]
+    stamm.speichere_drucker(d, name="Testdrucker", art="netzwerk", host="127.0.0.1", port=9)  # nichts lauscht
+    r = client.post("/anlage/EX1", data={**FORM, "token": "t4"})
+    assert "Drucker hat nicht geantwortet" in r.text
+    assert len(repo.suche_proben()) == 1
+
+
+def test_offen_suche_nachdruck(client, repo):
+    loc = client.post("/anlage/EX1", data={**FORM, "token": "t5"}, follow_redirects=False).headers["location"]
+    pid = loc.split("/")[-1].split("?")[0]
+    assert client.get("/offen", follow_redirects=False).headers["location"].startswith("/halle")
+    assert pid in client.get("/halle").text          # offene Prüfungen auf der Startseite
+    assert client.get("/proben?q=C42").text.count(pid) >= 1
+    assert client.get(f"/proben?q={pid.lower()}", follow_redirects=False).status_code == 303
+    r = client.post(f"/probe/{pid}/nachdruck", data={"pruefung": "Ringzug", "anzahl": "1"})
+    assert "Labels gedruckt." in r.text and len(repo.labeldrucke(pid)) == 4
+
+
+def test_unbekannte_seiten(client):
+    assert client.get("/anlage/XX").status_code == 404
+    assert client.get("/probe/P0").status_code == 404
+
+
+def test_api_mit_schluessel(client, cfg):
+    cfg.api_schluessel = "geheim"
+    body = {"anlage": "EX1", "teilenummer": "T-X", "material": "EPDM70", "verfahren": "RAM-Ex", "charge": "C1"}
+    assert client.post("/api/proben", json=body).status_code == 401
+    r = client.post("/api/proben", json=body, headers={"X-API-Key": "geheim"})
+    assert r.status_code == 200 and r.json()["pruefungen"] == ["Flachzug"] and r.json()["labels"] == 2
+    pid = r.json()["pid"]
+    assert client.get(f"/api/proben/{pid}", headers={"X-API-Key": "geheim"}).json()["probe"]["CHARGE"] == "C1"
+    assert client.post("/api/proben", json={**body, "anlage": "XX"}, headers={"X-API-Key": "geheim"}).status_code == 422
+    assert client.get("/health").json() == {"status": "ok"}

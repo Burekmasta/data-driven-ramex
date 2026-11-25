@@ -1,0 +1,9 @@
+{% macro standzeit(sz, breit=false) %}
+{% if sz.grenze %}
+<span class="standzeit {{ 'breit' if breit }}" title="{{ '%.0f' | format(sz.meter) }} m von {{ '%.0f' | format(sz.grenze) }} m ({{ sz.quelle }})">
+  <span class="balken"><span class="fuellung {{ sz.stufe }}" style="width: {{ [sz.prozent, 100] | min }}%"></span></span>
+  <span class="mono">{{ '%.0f' | format(sz.prozent) }} %</span>
+</span>
+{% elif sz.meter %}<span class="mono sek">{{ '%.0f' | format(sz.meter) }} m</span>
+{% else %}<span class="sek">–</span>{% endif %}
+{% endmacro %}

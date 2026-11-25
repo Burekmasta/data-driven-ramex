@@ -1,0 +1,142 @@
+"""Konfiguration aus einer TOML-Datei. Keine Pfade, Server oder Mailadressen mehr im Code."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover
+    import tomli as tomllib  # type: ignore[no-redef]
+
+
+@dataclass
+class Eingang:
+    ordner: Path
+    maschine: str
+
+
+@dataclass
+class Drucker:
+    """Technische Druckerdaten (kommen aus der Tabelle RX_Drucker, gepflegt unter /stammdaten)."""
+    art: str = "datei"        # "netzwerk" (Zebra, Port 9100) oder "datei" (schreibt .zpl)
+    host: str = ""
+    port: int = 9100
+    ordner: Path = Path("labels")
+    breite_mm: float = 50.0
+    hoehe_mm: float = 30.0
+    dpi: int = 203
+
+
+@dataclass
+class Mail:
+    backend: str = "datei"    # "smtp" oder "datei" (.eml in Ordner, für Test/Probebetrieb)
+    smtp_host: str = ""
+    smtp_port: int = 25
+    starttls: bool = False
+    benutzer: str = ""
+    passwort: str = ""               # besser über RAMEX_SMTP_PASSWORT setzen
+    absender: str = "materialdaten@example.invalid"
+    ordner: Path = Path("mails")
+    empfaenger: dict[str, list[str]] = field(default_factory=dict)
+
+    def an(self, gruppe: str) -> list[str]:
+        return self.empfaenger.get(gruppe, [])
+
+
+@dataclass
+class Konfig:
+    db_url: str
+    dezimaltrennzeichen: str = ","
+    pid_sequenz: str = "dbo.RX_ProbeID_Seq"
+    eingaenge: list[Eingang] = field(default_factory=list)
+    archiv: Path = Path("archiv")
+    fehler: Path = Path("fehler")
+    wartet: Path = Path("wartet_auf_werte")
+    log_ordner: Path = Path("log")
+    poll_sekunden: float = 10.0
+    kugel_fehlt: str = "kommentar"   # "kommentar" oder "ablehnen"
+    kugel_kommentar: str = ("Eine normgerechte Messung der Kugeleindruckhärte ist nicht möglich, da die Probe "
+                            "eine Messung 10 mm vom Rand des Probekörpers entfernt nicht zulässt.")
+    kugel_kundenforderung: set[str] = field(default_factory=set)
+    io_mail_bei_schlauchzug: bool = False
+    mail: Mail = field(default_factory=Mail)
+    label_ordner: Path = Path("labels")   # Ziel für Drucker der Art "datei" ohne eigenen Ordner
+    web_host: str = "0.0.0.0"
+    web_port: int = 8080
+    api_schluessel: str = ""         # leer = API ohne Schlüssel (nur im geschützten Werksnetz!)
+    admin_passwort: str = ""         # leer = Stammdatenpflege im Browser gesperrt
+    # Hallenplan (MAIN_RAM): Datenbank EKTB_Leistungskennwerte, leer = Hallenplan ohne Messintervall-Status
+    lk_db_url: str = ""
+    # Messwerterfassung an der Maschine (Excel <MaschNr>.xlsm)
+    messwerte_db_url: str = ""       # EKTB_Messwerte
+    spc_db_url: str = ""             # EKTB_SPC_Teilenummer
+    ram_eg_empfaenger: list[str] = field(default_factory=list)   # Mail bei Eingriffsgrenzen RAM-Ex
+    hallenplan_aktualisierung_s: int = 30
+    messwerterfassung_pfad: str = r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"
+
+
+def _pfad(basis: Path, wert: Any, default: str) -> Path:
+    p = Path(wert or default)
+    return p if p.is_absolute() else (basis / p)
+
+
+def lade_konfig(pfad: str | Path | None = None) -> Konfig:
+    pfad = Path(pfad or os.environ.get("RAMEX_CONFIG", "ramex.toml")).resolve()
+    if not pfad.exists():
+        raise FileNotFoundError(f"Konfigurationsdatei nicht gefunden: {pfad}")
+    roh = tomllib.loads(pfad.read_text(encoding="utf-8"))
+    basis = pfad.parent
+
+    db = roh.get("datenbank", {})
+    db_url = os.environ.get("RAMEX_DB_URL", db.get("url", ""))
+    if not db_url:
+        raise ValueError("[datenbank] url fehlt")
+
+    tr = roh.get("transfer", {})
+    m = roh.get("mail", {})
+    mail = Mail(
+        backend=m.get("backend", "datei"),
+        smtp_host=m.get("smtp_host", ""),
+        smtp_port=int(m.get("smtp_port", 25)),
+        starttls=bool(m.get("starttls", False)),
+        benutzer=m.get("benutzer", ""),
+        passwort=os.environ.get("RAMEX_SMTP_PASSWORT", m.get("passwort", "")),
+        absender=m.get("absender", "materialdaten@example.invalid"),
+        ordner=_pfad(basis, m.get("ordner"), "mails"),
+        empfaenger={k: list(v) for k, v in m.get("empfaenger", {}).items()},
+    )
+    k = Konfig(
+        db_url=db_url,
+        dezimaltrennzeichen=db.get("dezimaltrennzeichen", ","),
+        pid_sequenz=db.get("pid_sequenz", "dbo.RX_ProbeID_Seq"),
+        eingaenge=[Eingang(_pfad(basis, e["ordner"], "."), str(e["maschine"])) for e in tr.get("eingang", [])],
+        archiv=_pfad(basis, tr.get("archiv"), "archiv"),
+        fehler=_pfad(basis, tr.get("fehler"), "fehler"),
+        wartet=_pfad(basis, tr.get("wartet"), "wartet_auf_werte"),
+        log_ordner=_pfad(basis, tr.get("log"), "log"),
+        poll_sekunden=float(tr.get("poll_sekunden", 10)),
+        kugel_fehlt=tr.get("kugel_fehlt", "kommentar"),
+        kugel_kundenforderung={str(t) for t in tr.get("kugel_kundenforderung", [])},
+        io_mail_bei_schlauchzug=bool(tr.get("io_mail_bei_schlauchzug", False)),
+        mail=mail,
+        label_ordner=_pfad(basis, tr.get("label_ordner"), "labels"),
+        web_host=roh.get("web", {}).get("host", "0.0.0.0"),
+        web_port=int(roh.get("web", {}).get("port", 8080)),
+        api_schluessel=os.environ.get("RAMEX_API_KEY", roh.get("web", {}).get("api_schluessel", "")),
+        messwerte_db_url=os.environ.get("RAMEX_MESSWERTE_DB_URL", roh.get("messwerterfassung", {}).get("messwerte_url", "")),
+        spc_db_url=os.environ.get("RAMEX_SPC_DB_URL", roh.get("messwerterfassung", {}).get("spc_url", "")),
+        ram_eg_empfaenger=list(roh.get("messwerterfassung", {}).get("ram_eg_empfaenger", [])),
+        lk_db_url=os.environ.get("RAMEX_LK_DB_URL", roh.get("hallenplan", {}).get("url", "")),
+        hallenplan_aktualisierung_s=int(roh.get("hallenplan", {}).get("aktualisierung_sekunden", 30)),
+        messwerterfassung_pfad=roh.get("hallenplan", {}).get(
+            "messwerterfassung_pfad", r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"),
+        admin_passwort=os.environ.get("RAMEX_ADMIN_PASSWORT", roh.get("web", {}).get("admin_passwort", "")),
+    )
+    if "kugel_kommentar" in tr:
+        k.kugel_kommentar = tr["kugel_kommentar"]
+    if k.kugel_fehlt not in ("kommentar", "ablehnen"):
+        raise ValueError("transfer.kugel_fehlt muss 'kommentar' oder 'ablehnen' sein")
+    return k

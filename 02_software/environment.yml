@@ -1,0 +1,9 @@
+# Anaconda-Umgebung für RAMEX:  conda env create -f environment.yml   (oder installieren.bat)
+name: ramex
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - -e .[dev,access]

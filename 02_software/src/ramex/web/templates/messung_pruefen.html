@@ -1,0 +1,76 @@
+{% extends "basis.html" %}
+{% block titel %}Übertragung {{ mp.anlage.key }}{% endblock %}
+{% block inhalt %}
+{% set a = mp.anlage %}
+<p class="sek"><a href="/messung/{{ a.key }}">Messung {{ a.key }}</a> · {{ mp.teilenummer }} · Auftrag {{ mp.auftrag }}</p>
+<h1>Vor der Übertragung</h1>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+
+<form method="post" action="/messung/{{ a.key }}/uebertragen" class="pruef-form">
+  <input type="hidden" name="stand" value="{{ stand }}">
+  {% for nr, liste in eingabe.items() %}{% for v in liste %}{% if v %}
+  <input type="hidden" name="w_{{ nr }}_{{ loop.index }}" value="{{ v }}">
+  {% endif %}{% endfor %}{% endfor %}
+
+  {% if b.freigabe_noetig %}
+  <section class="entscheid">
+    <h2>Prozessfreigabe</h2>
+    <p>Bei der vorangegangenen Messung wurde eine Abweichung festgestellt, bitte Maßnahme zur Freigabe wählen.</p>
+    {% for mn in massnahmen %}
+    <label class="check"><input type="radio" name="freigabe" value="{{ mn }}" required> {{ mn }}{% if mn == "Wiederholmessung" %} <span class="sek">(Fussel, Positionierung, …)</span>{% endif %}</label>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if b.vor.nio %}
+  <section class="entscheid rot">
+    <h2>Prozess ist gesperrt / Maschine anhalten</h2>
+    <p>Messwerte außerhalb der Toleranz! Bauteile seit der letzten Prüfung sperren und Q-Ingenieur/Vorgesetzten informieren.
+      Wenn erforderlich, Fehlermeldungsschein ausfüllen und gekennzeichnete Bauteile an Q-Zirkeltisch.</p>
+    <pre class="befund">{{ b.vor.nio_text | join("\n") }}</pre>
+    <label class="check"><input type="radio" name="nio" value="uebertragen" required> Übertragen{% if not a.mw_gemeinsame_zeit %}, Prozess sperren und QS per E-Mail informieren{% endif %}</label>
+    <label class="check"><input type="radio" name="nio" value="verwerfen"> Messung verwerfen (Werte löschen)</label>
+  </section>
+  {% elif b.vor.eg %}
+  <section class="entscheid gelb">
+    <h2>Eingriffsgrenzen verletzt{% if mp.teil.arbeitsgang_ram %} (RAM){% endif %}</h2>
+    <p>{% if mp.teil.arbeitsgang_ram %}Die Daten werden übertragen, QS und die Prozessingenieure werden per E-Mail informiert.
+       {% else %}Die Daten werden übertragen, anschließend ist eine Korrektur und Wiederholmessung durchzuführen.{% endif %}</p>
+    <pre class="befund">{{ b.vor.eg_text | join("\n") }}</pre>
+    <label class="check"><input type="radio" name="eg" value="uebertragen" required> Übertragen</label>
+    <label class="check"><input type="radio" name="eg" value="verwerfen"> Messung verwerfen (Werte löschen)</label>
+  </section>
+  {% endif %}
+
+  {% if b.esp_kommentare %}
+  <section class="entscheid">
+    <h2>Grund der Erststückprüfung</h2>
+    <p class="sek">Bitte dokumentieren Sie den Grund der durchzuführenden Erststückprüfung.</p>
+    {% for k in b.esp_kommentare %}
+    <label class="check"><input type="radio" name="esp" value="{{ k }}" required> {{ k }}</label>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if b.zeit %}
+  <section class="entscheid">
+    <h2>Messintervall nicht eingehalten</h2>
+    <p class="sek">Soll: {{ b.zeit.soll }} + {{ b.zeit.toleranz }} Minuten · Ist: {{ b.zeit.ist }} Minuten. Bitte Bemerkung wählen.</p>
+    {% for k in zeit_kommentare %}
+    <label class="check"><input type="radio" name="zeit" value="{{ k }}" required> {{ k }}</label>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <div class="leiste">
+    <button class="primaer" type="submit">Weiter</button>
+    <button class="sekundaer" type="submit" name="zurueck" value="1" formnovalidate>Zurück zur Eingabe</button>
+  </div>
+</form>
+<script>
+  document.querySelector(".pruef-form").addEventListener("submit", function (ev) {
+    if (ev.submitter && ev.submitter.name === "zurueck") return;
+    var b = this.querySelector("button.primaer"); b.disabled = true; b.textContent = "Wird übertragen …";
+  });
+</script>
+{% endblock %}

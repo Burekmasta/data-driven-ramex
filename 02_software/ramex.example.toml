@@ -1,0 +1,70 @@
+# Kopieren nach ramex.toml und anpassen. Relative Pfade gelten relativ zu dieser Datei.
+
+[datenbank]
+# Für den Probebetrieb unbedingt zuerst die TEST-Datenbank verwenden!
+url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank_TEST?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# Das VBA hat Zahlen als Text im Gebietsschema von Excel gespeichert ("31,488").
+# VOR dem Echtbetrieb prüfen:  SELECT TOP 20 ZUGFESTIGKEIT_LAENGS FROM Messungen_Material ORDER BY ID DESC
+dezimaltrennzeichen = ","
+pid_sequenz = "dbo.RX_ProbeID_Seq"
+
+[transfer]
+eingang = [
+  { ordner = "K:/QS/2KFQ/Qualitätsprüfungen/01 Werkstoffprüfung/00 EXCEL EXPORT AUTO", maschine = "17469" },
+]
+archiv = "K:/QS/2KFQ/Qualitätsprüfungen/01 Werkstoffprüfung/00 EXCEL EXPORT AUTO/archiv"
+fehler = "K:/QS/2KFQ/Qualitätsprüfungen/01 Werkstoffprüfung/00 EXCEL EXPORT AUTO/fehler"
+wartet = "K:/QS/2KFQ/Qualitätsprüfungen/01 Werkstoffprüfung/00 EXCEL EXPORT AUTO/wartet_auf_werte"
+log = "log"
+poll_sekunden = 10
+label_ordner = "labels"    # Ziel für Drucker der Art "datei" ohne eigenen Ordner
+# Fehlende Kugeldruckhärte: "kommentar" = Standardkommentar anhängen und weiter (wie Dialog im VBA),
+# "ablehnen" = Datei geht nach wartet_auf_werte. Teile mit Kundenforderung werden immer abgelehnt.
+kugel_fehlt = "kommentar"
+kugel_kundenforderung = ["70036060", "70036084"]   # aus Blatt "Data", Zeile 9 übernehmen
+io_mail_bei_schlauchzug = false
+
+[web]
+host = "0.0.0.0"
+port = 8080
+# Schlüssel für die JSON-API (z. B. wenn MES/Anlagensteuerung Proben automatisch anlegt).
+# Besser über die Umgebungsvariable RAMEX_API_KEY setzen.
+api_schluessel = ""
+# Passwort für die Stammdatenpflege im Browser (/stammdaten). Leer = gesperrt.
+# Besser über die Umgebungsvariable RAMEX_ADMIN_PASSWORT setzen.
+admin_passwort = ""
+
+[hallenplan]
+# Datenbank der Messwerterfassung (MAIN_RAM.xlsm) – nur lesend, außer dem Schalter "Maschinenstillstand"
+url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Leistungskennwerte?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+aktualisierung_sekunden = 30
+# Pfad zur Messwerterfassung je Maschine (wird im Detailfenster zum Kopieren angezeigt)
+messwerterfassung_pfad = 'K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm'
+
+[messwerterfassung]
+# Ersetzt die Maschinen-Exceldateien K:\Messwerterfassung\<Insel>\<MaschNr>.xlsm
+# Eigener Datenbank-Benutzer mit Passwort über die Umgebung setzen, nicht hier eintragen.
+messwerte_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Messwerte?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+spc_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_SPC_Teilenummer?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# Mail bei verletzten Eingriffsgrenzen an RAM-Ex-Teilen (im Excel fest im Code)
+ram_eg_empfaenger = ["BIE.RamEx-Eingriffsgrenzen@example.invalid"]
+
+[mail]
+backend = "datei"          # "smtp" für Echtbetrieb
+smtp_host = "smtp.example.invalid"
+smtp_port = 25
+absender = "materialdaten@example.invalid"
+ordner = "mails"
+
+[mail.empfaenger]          # aus Blatt "Data" übernehmen
+material_io   = ["qs-material@example.invalid"]
+material_nio  = ["qs-material@example.invalid"]
+moldflon_io   = []
+moldflon_nio  = []
+schlauch_nio  = []
+entwicklung   = []         # fehlende Spezifikation
+labor         = []         # Fehler / fehlende Messwerte
+nachbestellen = []         # Verbrauchsmaterial (Sand) unter Mindestbestand
+
+# Anlagen, Bereiche, Abteilungen, Labeldrucker und Teilenummern stehen in der Datenbank:
+# Pflege im Browser unter /stammdaten oder per Import von stammdaten.toml (Vorlage: stammdaten.example.toml).

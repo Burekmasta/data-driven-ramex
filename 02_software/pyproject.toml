@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ramex"
+version = "0.1.0"
+description = "Materialdatenerfassung: Zwick-Export -> Spezifikationsprüfung -> MSSQL, Probenregistrierung und Labeldruck"
+requires-python = ">=3.10"
+dependencies = [
+    "sqlalchemy>=2.0",
+    "pyodbc>=5.0",          # Treiber für den MSSQL-Server
+    "openpyxl>=3.1",        # .xlsx
+    "xlrd>=2.0",            # .xls (TestXpert II Export)
+    "tomli>=2.0; python_version < '3.11'",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+access = ["access-parser>=0.0.5"]   # nur für den Import aus Bestandsführung.accdb
+
+[project.scripts]
+ramex = "ramex.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ramex = ["web/templates/*.html", "web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

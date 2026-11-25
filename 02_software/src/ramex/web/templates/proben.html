@@ -1,0 +1,31 @@
+{% extends "basis.html" %}
+{% block titel %}Suche{% endblock %}
+{% block inhalt %}
+<h1>Proben suchen</h1>
+<form method="get" action="/proben" class="leiste" style="max-width:560px">
+  <input type="search" name="q" value="{{ q }}" placeholder="Proben-ID, Charge, Teilenummer oder Auftrag" aria-label="Suche" autofocus>
+</form>
+
+{% if proben %}
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Proben-ID</th><th>Status</th><th>Charge</th><th>Teilenummer</th><th>Material</th><th>Anlage</th><th>Angelegt</th></tr></thead>
+  <tbody>
+  {% for p in proben %}
+    <tr>
+      <td class="mono"><a href="/probe/{{ p.PROBEID }}">{{ p.PROBEID }}</a></td>
+      <td><span class="status {{ status_klasse(p.STATUS) }}">{{ status_text(p.STATUS) }}</span></td>
+      <td>{{ p.CHARGE or "–" }}</td>
+      <td>{{ p.TEILENUMMER or "–" }}</td>
+      <td>{{ p.MATERIAL or "–" }}</td>
+      <td>{{ p.ANLAGE or "–" }}</td>
+      <td>{{ p.ERSTELLT_AM | zeit }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="leer">{% if q %}Keine Probe zu „{{ q }}“ gefunden.{% else %}Noch keine Proben angelegt.{% endif %}</p>
+{% endif %}
+{% endblock %}

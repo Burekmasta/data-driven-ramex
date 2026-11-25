@@ -1,0 +1,40 @@
+{% extends "basis.html" %}
+{% block titel %}Auftrag {{ mp.anlage.key }}{% endblock %}
+{% block inhalt %}
+{% set a = mp.anlage %}
+<p class="sek"><a href="/messung/{{ a.key }}">Messung {{ a.key }}</a></p>
+<h1>Neuer Auftrag {{ a.key }} <span class="sek mono">{{ a.maschinennr }}</span></h1>
+<p class="sek">Aktuell: Auftrag {{ mp.auftrag or "–" }} · Teil {{ mp.teilenummer or "–" }} · Charge {{ mp.charge or "–" }}.
+  Bleibt die Auftragsnummer gleich, werden Zähler und SPC-Werte nicht zurückgesetzt.</p>
+{% if verbindung %}<p class="meldung warn">{{ verbindung }}</p>{% endif %}
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+
+<form class="gruppe" method="post" action="/messung/{{ a.key }}/auftrag" autocomplete="off">
+  <div class="feldliste">
+    <div class="feld"><label for="auftrag">Auftragsnummer</label>
+      <input type="text" id="auftrag" name="auftrag" value="{{ werte.auftrag }}" required autofocus inputmode="numeric"
+             placeholder="{{ mp.auftrag if mp.auftrag != 'Completed' else '' }}"></div>
+    <div class="feld"><label for="teilenummer">Teilenummer</label>
+      <input type="text" id="teilenummer" name="teilenummer" value="{{ werte.teilenummer }}" required list="spc-teile"></div>
+    <div class="feld"><label for="charge">Chargennummer</label>
+      <input type="text" id="charge" name="charge" value="{{ werte.charge }}" placeholder="{{ mp.charge }}"></div>
+  </div>
+  {% if warnung_laenge %}
+  <p class="meldung warn">Die Auftragsnummer entspricht nicht der Standardlänge (7 Stellen). Ist „{{ werte.auftrag }}“ korrekt?</p>
+  <label class="check"><input type="checkbox" name="bestaetigt" value="1" required> Ja, die Auftragsnummer ist korrekt</label>
+  {% endif %}
+  <div class="leiste">
+    <button class="primaer" type="submit">Auftrag starten</button>
+  </div>
+</form>
+<datalist id="spc-teile">
+  {% for t in teile %}<option value="{{ t.Teilenummer }}">{{ t.Arbeitsgang or "" }} · {{ t["Prüfart"] or "" }}</option>{% endfor %}
+</datalist>
+
+{% if mp.auftrag and mp.auftrag != "Completed" %}
+<h2>Ohne neuen Auftrag beenden</h2>
+<form method="post" action="/messung/{{ a.key }}/beenden" onsubmit="return confirm('Auftrag {{ mp.auftrag }} wirklich beenden?')">
+  <button class="sekundaer" type="submit">Auftrag {{ mp.auftrag }} beenden</button>
+</form>
+{% endif %}
+{% endblock %}

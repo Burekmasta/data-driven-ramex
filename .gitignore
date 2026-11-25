@@ -1,0 +1,31 @@
+# Firmendaten und Altsysteme (enthalten Klartext-Passwörter im VBA) – nicht ins Repository
+01_altsysteme/
+
+# Lokale Konfiguration mit Servern/Zugangsdaten
+**/ramex.toml
+.claude/
+
+# Laufzeitdaten
+02_software/demo/
+**/labels/
+**/mails/
+**/log/
+**/archiv/
+**/fehler/
+**/wartet_auf_werte/
+*.db
+*.sqlite
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+
+# System
+.DS_Store
+Thumbs.db
+~$*

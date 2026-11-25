@@ -1,0 +1,149 @@
+{% extends "basis.html" %}
+{% block titel %}Messung {{ mp.anlage.key }}{% endblock %}
+{% block inhalt %}
+{% set a = mp.anlage %}{% set t = mp.teil %}
+<p class="sek">{% if a.pos_x is not none %}<a href="/halle/{{ a.bereich_id }}?anlage={{ a.key | urlencode }}">Hallenplan</a> · {% endif %}{{ a.bereich }}</p>
+<div class="mess-kopf">
+  <div>
+    <h1>{{ a.key }} <span class="sek mono">{{ a.maschinennr }}</span></h1>
+    <p class="sek">{{ t.bezeichnung if t else a.name }}</p>
+  </div>
+  <div class="leiste" style="margin:0">
+    <a class="knopf sekundaer" href="/messung/{{ a.key }}/auftrag">Auftrag beenden</a>
+    {% if mp.aktiv %}<a class="knopf sekundaer" href="/messung/{{ a.key }}/verlauf">Anzeige</a>{% endif %}
+  </div>
+</div>
+
+<dl class="eckdaten" style="margin-top:16px">
+  <div><dt>Teilenummer</dt><dd class="mono">{{ mp.teilenummer or "–" }}</dd></div>
+  <div><dt>Auftrag</dt><dd class="mono">{{ mp.auftrag or "–" }}</dd></div>
+  <div><dt>Charge</dt><dd class="mono">{{ mp.charge or "–" }}</dd></div>
+  <div><dt>Übertragungen</dt><dd>{{ mp.uebertragungen }}</dd></div>
+</dl>
+
+{% if verbindung %}<p class="meldung warn" style="margin-top:24px">{{ verbindung }}</p>{% endif %}
+{% for w in warnungen %}<p class="meldung warn" style="margin-top:24px">{{ w }}</p>{% endfor %}
+{% if fehler %}<p class="meldung err" style="margin-top:24px">{{ fehler }}</p>{% endif %}
+
+{% if not mp.aktiv %}
+<p class="leer">Ein neuer Auftrag muss gestartet werden. <a href="/messung/{{ a.key }}/auftrag">Auftrag starten</a></p>
+{% elif t.uebertragung_aus %}
+<p class="meldung warn" style="margin-top:24px">Für diese Teilenummer ist die Datenübertragung ausgeschaltet.</p>
+{% else %}
+<form method="post" action="/messung/{{ a.key }}/pruefen" id="mess-form" autocomplete="off">
+  <input type="hidden" name="stand" value="{{ mp.uebertragungen }}">
+  <div class="tabelle-rahmen mess-rahmen">
+  <table class="mess">
+    <thead>
+      <tr><th class="zeilenkopf">Angabe</th>{% for m in t.aktive %}<th>{{ m.angabe }}</th>{% endfor %}</tr>
+      <tr class="sek"><td class="zeilenkopf">Nennmaß</td>{% for m in t.aktive %}<td>{{ m.nennmass }}</td>{% endfor %}</tr>
+      <tr class="sek"><td class="zeilenkopf">Toleranz</td>{% for m in t.aktive %}<td>{{ m.toleranz_text }}</td>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for x in range(1, t.zeilen + 1) %}
+      <tr>
+        <td class="zeilenkopf">{{ x }}.</td>
+        {% for m in t.aktive %}
+        <td>
+          {% if x <= m.anzahl %}
+            {% if m.hat_formel and x == m.anzahl %}
+            <input class="zelle formel" disabled value="Formel" title="{{ m.formel }}">
+            {% else %}
+            {% set v = wertf(eingabe, m.nr, x) %}
+            <input class="zelle{% if (m.nr, x) in zellen_nio %} nio{% endif %}" name="w_{{ m.nr }}_{{ x }}" value="{{ v }}"
+                   inputmode="decimal" data-nr="{{ m.nr }}" data-x="{{ x }}" data-spalte="{{ loop.index }}"
+                   data-usg="{{ m.usg if m.usg is not none else '' }}" data-osg="{{ m.osg if m.osg is not none else '' }}"
+                   data-tol="{{ 1 if m.tol_pruefung else 0 }}" aria-label="{{ m.angabe }} Teil {{ x }}">
+            {% endif %}
+          {% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="leiste">
+    <button class="primaer" type="submit">Datenübertragung starten</button>
+    <button class="sekundaer" type="button" id="leeren">Werte löschen</button>
+    <span class="sek">Enter springt zum nächsten Teil. „X“ ist erlaubt (RAM-Ex).</span>
+  </div>
+</form>
+{% endif %}
+
+{% if mp.cpk %}
+<h2>SPC</h2>
+{% for e in mp.cpk %}
+<div class="spc">
+  <div class="spc-werte">
+    <h3>{{ e.angabe }}</h3>
+    {% if e.cpk is not none %}
+    <p class="cpk-zahl {{ 'err' if e.cpk < 1.33 else '' }}">Cpk {{ "%.2f" | format(e.cpk) }}</p>
+    <dl class="werte">
+      <div><dt>Cp</dt><dd>{{ "%.2f" | format(e.cp) }}</dd></div>
+      <div><dt>Mittelwert</dt><dd>{{ "%.3f" | format(e.mittelwert) }}</dd></div>
+      <div><dt>Standardabweichung</dt><dd>{{ "%.4f" | format(e.sigma) }}</dd></div>
+      <div><dt>Teilgruppengröße</dt><dd>{{ e.teilgruppen }}</dd></div>
+      <div><dt>Messfolgen</dt><dd>{{ e.messfolgen }}</dd></div>
+      <div><dt>Einzelwerte</dt><dd>{{ e.n }}</dd></div>
+    </dl>
+    {% else %}<p class="sek">{{ e.hinweis }}</p>{% endif %}
+  </div>
+  <div class="spc-karte">{{ cpk_svg(e) }}</div>
+</div>
+{% endfor %}
+{% endif %}
+
+<script>
+(function () {
+  var form = document.getElementById("mess-form");
+  if (!form) return;
+  var MAX = {{ max_abweichung }};
+  var schluessel = "ramex-messung-{{ a.key }}-{{ mp.auftrag }}-{{ mp.uebertragungen }}";
+  var zellen = Array.prototype.slice.call(form.querySelectorAll("input.zelle[name]"));
+  function zahl(s) { s = (s || "").trim().replace(",", "."); return s === "" || isNaN(s) ? null : parseFloat(s); }
+  function faerben(el) {            // bedingte Formatierung wie im Excel: außerhalb USG/OSG rot und fett
+    var z = zahl(el.value), u = zahl(el.dataset.usg), o = zahl(el.dataset.osg);
+    el.classList.toggle("nio", z !== null && ((u !== null && z < u) || (o !== null && z > o)));
+  }
+  function logik(el) {             // Tools.LogikCheck
+    var v = el.value.trim(); if (v === "" || el.dataset.tol !== "1") return;
+    var z = zahl(v), u = zahl(el.dataset.usg), o = zahl(el.dataset.osg), text = null;
+    if (z === null) text = "Die Eingabe ist kein numerischer Wert.";
+    else if (u !== null && o !== null && (z < u || z > o) && (z < u - MAX || z > o + MAX))
+      text = "Der eingegebene Wert hat eine zu große Differenz zum Nennmaß.";
+    if (text && !confirm(text + "\nWert trotzdem übernehmen?")) { el.value = ""; faerben(el); }
+  }
+  function speichern() {
+    try { var d = {}; zellen.forEach(function (el) { if (el.value) d[el.name] = el.value; });
+          localStorage.setItem(schluessel, JSON.stringify(d)); } catch (e) {}
+  }
+  if (/[?&]m=(verworfen|uebertragen)/.test(location.search)) { try { localStorage.removeItem(schluessel); } catch (e) {} }
+  try {                            // nicht übertragene Eingaben nach Neuladen wiederherstellen
+    var gespeichert = JSON.parse(localStorage.getItem(schluessel) || "{}");
+    zellen.forEach(function (el) { if (!el.value && gespeichert[el.name]) el.value = gespeichert[el.name]; });
+  } catch (e) {}
+  zellen.forEach(function (el) {
+    faerben(el);
+    el.addEventListener("input", function () { faerben(el); speichern(); });
+    el.addEventListener("change", function () { logik(el); speichern(); });
+    el.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      var naechste = zellen.filter(function (z) { return z.dataset.spalte === el.dataset.spalte &&
+        parseInt(z.dataset.x, 10) > parseInt(el.dataset.x, 10); })[0];
+      if (naechste) naechste.focus(); else el.blur();
+    });
+  });
+  document.getElementById("leeren").addEventListener("click", function () {
+    if (!confirm("Alle eingegebenen Werte löschen?")) return;
+    zellen.forEach(function (el) { el.value = ""; faerben(el); });
+    try { localStorage.removeItem(schluessel); } catch (e) {}
+  });
+  form.addEventListener("submit", function () {
+    var b = form.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Wird geprüft …";
+  });
+  if (zellen.length && !zellen.some(function (z) { return z.value; })) zellen[0].focus();
+})();
+</script>
+{% endblock %}

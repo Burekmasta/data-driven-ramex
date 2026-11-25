@@ -1,0 +1,37 @@
+{% extends "basis.html" %}
+{% block titel %}Rohrsätze anlegen{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/rohre">Rohrsätze</a></p>
+<h1>Neue Sätze anlegen</h1>
+<p class="sek">Die Satznummern werden automatisch vergeben (nächste freie je Maße und Kavität). Neue Sätze liegen zunächst in der Ramex.</p>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+<form class="gruppe" method="post" action="/rohre/neu" autocomplete="off">
+  <div class="feldliste">
+    <div class="feld"><label for="werkzeugart">Werkzeug</label>
+      <select id="werkzeugart" name="werkzeugart"><option {{ 'selected' if werte.werkzeugart != 'Kern' }}>Rohr</option><option {{ 'selected' if werte.werkzeugart == 'Kern' }}>Kern</option></select></div>
+    <div class="feld"><label for="groesse">Kavität</label>
+      <select id="groesse" name="groesse" required>
+        <option value="">–</option>
+        {% for g in groessen %}<option {{ 'selected' if werte.groesse == g }}>{{ g }}</option>{% endfor %}
+      </select></div>
+    <div class="feld"><label for="masse">Maße</label>
+      <input type="text" id="masse" name="masse" value="{{ werte.masse or '' }}" list="masse-liste" required placeholder="z. B. 15x28x1160"></div>
+    <div class="feld"><label for="anzahl">Anzahl Sätze</label>
+      <input type="number" id="anzahl" name="anzahl" value="{{ werte.anzahl or 1 }}" min="1" max="30" required></div>
+    <div class="feld"><label for="bemerkung">Bemerkung</label>
+      <input type="text" id="bemerkung" name="bemerkung" value="{{ werte.bemerkung or '' }}"></div>
+  </div>
+  <button class="primaer" type="submit">Anlegen</button>
+</form>
+<datalist id="masse-liste"></datalist>
+<script>
+  var VORSCHLAG = {{ vorschlag | tojson }};
+  var VORHANDEN = {{ typen | map(attribute="MASSE") | list | tojson }};
+  function liste() {
+    var g = document.getElementById("groesse").value;
+    var werte = (VORSCHLAG[g] || []).concat(VORHANDEN).filter(function (v, i, a) { return a.indexOf(v) === i; });
+    document.getElementById("masse-liste").innerHTML = werte.map(function (v) { return "<option value=\"" + v + "\">"; }).join("");
+  }
+  document.getElementById("groesse").addEventListener("change", liste); liste();
+</script>
+{% endblock %}

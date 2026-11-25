@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block kopf %}{% endblock %}
+  <title>{% block titel %}Proben{% endblock %} · RAMEX</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-innen">
+      <a class="marke" href="/">RAMEX Proben</a>
+      <a href="/halle" class="{{ 'aktiv' if pfad.startswith('/halle') or pfad.startswith('/anlage') or pfad.startswith('/messung') }}">Halle</a>
+      <a href="/rohre" class="{{ 'aktiv' if pfad.startswith('/rohre') }}">Rohre</a>
+      <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') }}">Suche</a>
+      <a href="/stammdaten" class="{{ 'aktiv' if pfad.startswith('/stammdaten') }}">Stammdaten</a>
+    </div>
+  </nav>
+  <main>
+    {% if meldung %}<p class="meldung {{ meldung[0] }}">{{ meldung[1] }}</p>{% endif %}
+    {% block inhalt %}{% endblock %}
+  </main>
+</body>
+</html>

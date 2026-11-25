@@ -1,0 +1,28 @@
+{% extends "basis.html" %}
+{% block titel %}Rohrtypen{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/rohre">Rohrsätze</a> · <a href="/rohre/auswertung">Auswertung</a></p>
+<h1>Rohrtypen</h1>
+<p class="sek">Kardex-Tablar ist der Vorschlag beim Einlagern. Standzeit = Meter je Einsatz bis zum Sandstrahlen; leer = Erfahrungswert (Median) verwenden.</p>
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Kavität</th><th>Maße</th><th>Art</th><th>Kardex-Tablar</th><th>Standzeit (m)</th><th>Max. Strahlungen</th><th>Aktiv</th><th>Erfahrung (Median/Zyklus)</th><th></th></tr></thead>
+  <tbody>
+  {% for t in typen %}
+    <tr>
+      <td>{{ t.GROESSE }}</td>
+      <td class="mono">{{ t.MASSE }}</td>
+      <td>{{ t.WERKZEUGART }}</td>
+      <td><input class="zelle" form="typ-{{ t.ID }}" name="tablar" value="{{ t.KARDEX_TABLAR or '' }}" aria-label="Tablar"></td>
+      <td><input class="zelle" form="typ-{{ t.ID }}" name="standzeit" value="{{ '%.0f' | format(t.STANDZEIT_METER) if t.STANDZEIT_METER else '' }}" inputmode="numeric" aria-label="Standzeit"></td>
+      <td><input class="zelle" form="typ-{{ t.ID }}" name="max_strahlungen" value="{{ t.MAX_STRAHLUNGEN or '' }}" inputmode="numeric" aria-label="Max. Strahlungen"></td>
+      <td><input type="checkbox" class="schalter" form="typ-{{ t.ID }}" name="aktiv" value="1" {{ 'checked' if t.AKTIV }} aria-label="Aktiv"></td>
+      <td class="mono sek">{% set e = erfahrung.get(t.ID, {}) %}{{ '%.0f m (%d)' | format(e.zyklus_median, e.zyklen) if e.zyklus_median else "–" }}</td>
+      <td><button class="sekundaer" type="submit" form="typ-{{ t.ID }}">Speichern</button></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% for t in typen %}<form id="typ-{{ t.ID }}" method="post" action="/rohre/typen/{{ t.ID }}"></form>{% endfor %}
+{% endblock %}
