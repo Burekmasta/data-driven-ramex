@@ -17,13 +17,13 @@ Werkzeuge (Rohrsätze) mit Standzeit führen – als ein System statt vieler Exc
 
 ## Demo starten
 
-Windows (Anaconda Prompt, nach `02_software\installieren.bat`): `demo-starten.bat` · macOS: `./demo-starten.sh`
+Windows (nach `02_software\installieren.bat`): `demo-starten.bat` · macOS: `./demo-starten.sh`
 
 Danach http://localhost:8765/halle öffnen. Stammdaten-Passwort in der Demo: `demo`.
 
 ## Auf den Firmen-PC und an die Firmendatenbank
 
-Schritt für Schritt in [`02_software/INBETRIEBNAHME.md`](02_software/INBETRIEBNAHME.md): Anaconda-Umgebung,
+Schritt für Schritt in [`02_software/INBETRIEBNAHME.md`](02_software/INBETRIEBNAHME.md): Python-Umgebung (pip),
 ODBC-Treiber, `ramex db-check` (prüft die Datenbanken nur lesend), neue Tabellen anlegen, Access-Daten nach MSSQL
 übernehmen, starten, GitHub.
 

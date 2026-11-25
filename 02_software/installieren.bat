@@ -1,11 +1,22 @@
 @echo off
-rem Legt die Anaconda-Umgebung "ramex" an bzw. aktualisiert sie. Im "Anaconda Prompt" ausfuehren.
+rem Legt die Python-Umgebung .venv an (pip, ohne conda) und installiert RAMEX.
+rem Ausfuehren im "Anaconda Prompt" oder in einer Eingabeaufforderung, in der "python" funktioniert.
 cd /d "%~dp0"
-call conda env list | findstr /b "ramex " >nul
+python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"
 if errorlevel 1 (
-  call conda env create -f environment.yml
-) else (
-  call conda env update -f environment.yml --prune
+  echo FEHLER: Python 3.10 oder neuer wird benoetigt. Version pruefen mit: python --version
+  pause
+  exit /b 1
 )
-call conda run -n ramex python -c "import pyodbc; print('ODBC-Treiber:', pyodbc.drivers())"
+if not exist ".venv\Scripts\python.exe" python -m venv .venv
+".venv\Scripts\python.exe" -m pip install --upgrade pip
+".venv\Scripts\python.exe" -m pip install -e ".[dev,access]"
+if errorlevel 1 (
+  echo FEHLER bei der Installation. Bei Proxy-Problemen: pip config set global.proxy http://proxy:port
+  pause
+  exit /b 1
+)
+".venv\Scripts\python.exe" -c "import pyodbc; print('ODBC-Treiber:', pyodbc.drivers())"
+echo.
+echo Fertig. Demo starten mit ..\demo-starten.bat
 pause

@@ -28,7 +28,7 @@ ist im Firmennetz (WLAN/VPN) und erreicht den Rechner, auf dem RAMEX läuft.
 
 | Was | Wie prüfen | Woher |
 |---|---|---|
-| Anaconda | Startmenü → „Anaconda Prompt“ | ist vorhanden |
+| Python ≥ 3.10 (z. B. aus Anaconda) | `python --version` im Anaconda Prompt | ist vorhanden |
 | ODBC Driver 17 oder 18 for SQL Server | nach Schritt 2 zeigt `installieren.bat` die Treiber an | IT (Admin-Rechte nötig) |
 | Lesezugriff auf die vier Datenbanken | `ramex db-check` (Schritt 4) | IT / DBA |
 | Schreibrechte für die RX_-Tabellen (erst Testdatenbank!) | `ramex db-init` | DBA, alternativ `sql/001_rx_tabellen.sql` an den DBA geben |
@@ -36,14 +36,26 @@ ist im Firmennetz (WLAN/VPN) und erreicht den Rechner, auf dem RAMEX läuft.
 
 ## 2. Installieren
 
-1. Projekt nach z. B. `C:\RAMEX` kopieren (ZIP entpacken oder `git clone`).
-2. **Anaconda Prompt** öffnen, dann:
+1. Projekt nach z. B. `C:\RAMEX` holen (`git clone` oder auf GitHub „Code → Download ZIP“).
+2. **Anaconda Prompt** öffnen (oder jede Eingabeaufforderung, in der `python --version` mindestens 3.10 zeigt):
    ```
    cd C:\RAMEX\02_software
    installieren.bat
    ```
-   Das legt die Umgebung `ramex` (Python 3.12) an. Am Ende werden die gefundenen ODBC-Treiber angezeigt.
+   Das legt im Ordner `02_software\.venv` eine eigene Python-Umgebung an und installiert RAMEX mit **pip** –
+   conda wird dafür nicht gebraucht. Am Ende werden die gefundenen ODBC-Treiber angezeigt.
+   Von Hand geht dasselbe so:
+   ```
+   python -m venv .venv
+   .venv\Scripts\python -m pip install -e ".[dev,access]"
+   ```
 3. Probelauf ohne Firmendatenbank: `C:\RAMEX\demo-starten.bat` → Browser öffnet http://localhost:8765/halle
+
+Alternative mit conda (falls conda im Firmennetz funktioniert): `conda env create -f environment.yml`.
+
+Typische Hürden: Proxy (`pip config set global.proxy http://proxy:port`, Adresse von der IT) und eine zu alte
+Python-Version (`python --version` < 3.10 → neueres Anaconda oder Python von python.org).
+Nach `git pull` mit neuen Abhängigkeiten einfach `installieren.bat` erneut ausführen.
 
 ## 3. Konfigurieren
 
@@ -58,8 +70,8 @@ ist im Firmennetz (WLAN/VPN) und erreicht den Rechner, auf dem RAMEX läuft.
 ## 4. Datenbanken prüfen (nur lesend)
 
 ```
-conda activate ramex
 cd C:\RAMEX\02_software
+.venv\Scripts\activate
 ramex --config ramex.toml db-check
 ```
 

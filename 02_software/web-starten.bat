@@ -1,5 +1,6 @@
 @echo off
 rem Weboberflaeche starten (Konfiguration: ramex.toml im selben Ordner). Beenden mit Strg+C.
 cd /d "%~dp0"
-call conda run --no-capture-output -n ramex ramex --config ramex.toml web
+if not exist ".venv\Scripts\ramex.exe" ( echo Erst installieren.bat ausfuehren. & pause & exit /b 1 )
+".venv\Scripts\ramex.exe" --config ramex.toml web
 pause
