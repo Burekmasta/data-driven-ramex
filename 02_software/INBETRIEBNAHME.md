@@ -28,7 +28,7 @@ ist im Firmennetz (WLAN/VPN) und erreicht den Rechner, auf dem RAMEX läuft.
 
 | Was | Wie prüfen | Woher |
 |---|---|---|
-| Python ≥ 3.10 (z. B. aus Anaconda) | `python --version` im Anaconda Prompt | ist vorhanden |
+| Python ≥ 3.10 | `python --version` bzw. `py -3.12 --version` | Softwarecenter der Firma, sonst python.org-Installer „nur für mich“ (ohne „Install launcher for all users“ – dann ohne Admin-Rechte). `installieren.bat` findet das neueste Python ab 3.10 automatisch. |
 | ODBC Driver 17 oder 18 for SQL Server | nach Schritt 2 zeigt `installieren.bat` die Treiber an | IT (Admin-Rechte nötig) |
 | Lesezugriff auf die vier Datenbanken | `ramex db-check` (Schritt 4) | IT / DBA |
 | Schreibrechte für die RX_-Tabellen (erst Testdatenbank!) | `ramex db-init` | DBA, alternativ `sql/001_rx_tabellen.sql` an den DBA geben |
