@@ -82,6 +82,29 @@ def labels_drucken(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, pid: st
     return gesamt
 
 
+def label_vorschau(repo: Repository, stamm: StammdatenRepo, pid: str) -> list[dict[str, object]]:
+    """Alle Labels der Probe so, wie sie gedruckt werden (je Prüfauftrag × Labels je Prüfung) – als SVG."""
+    from .labels import svg
+    probe = repo.probe(pid)
+    if probe is None:
+        return []
+    a = stamm.anlage(probe.get("ANLAGE") or "")
+    dk = a.drucker.konfig if a and a.drucker else None
+    if dk is None:
+        from .config import Drucker as DruckerKonfig
+        dk = DruckerKonfig()
+    je = a.labels_pro_pruefung if a else 1
+    out = []
+    for p in repo.pruefauftraege(pid):
+        daten = LabelDaten(pid=pid, pruefmethode=p["PRUEFMETHODE"], teilenummer=probe.get("TEILENUMMER") or "",
+                           charge=probe.get("CHARGE") or "", material=probe.get("MATERIAL") or "",
+                           anlage=a.key if a else (probe.get("ANLAGE") or ""),
+                           datum=probe["ERSTELLT_AM"].date() if probe.get("ERSTELLT_AM") else None)
+        bild = svg(daten, dk)
+        out += [{"methode": p["PRUEFMETHODE"], "svg": bild, "nr": i + 1, "von": je} for i in range(min(je, 10))]
+    return out
+
+
 def testdruck(stamm: StammdatenRepo, drucker_id: int) -> None:
     d = stamm.drucker(drucker_id)
     if d is None:

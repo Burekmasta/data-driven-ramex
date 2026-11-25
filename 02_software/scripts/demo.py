@@ -7,6 +7,7 @@ Stammdaten (/stammdaten): Passwort "demo", Benutzername beliebig.
 from __future__ import annotations
 
 import datetime as dt
+import shutil
 import sys
 from pathlib import Path
 
@@ -36,10 +37,16 @@ ACCDB = ROOT.parent / "01_altsysteme" / "04_bestandsfuehrung_rohre" / "Bestandsf
 def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
     DEMO.mkdir(exist_ok=True)
     (DEMO / "demo.db").unlink(missing_ok=True)
+    for alt in ("mails", "labels", "zwick_export", "archiv", "fehler", "wartet", "log"):   # jede Vorführung frisch
+        shutil.rmtree(DEMO / alt, ignore_errors=True)
     repo = conftest.baue_test_repo(DEMO / "demo.db")
     cfg = Konfig(
         db_url="sqlite://", archiv=DEMO / "archiv", fehler=DEMO / "fehler", wartet=DEMO / "wartet",
-        log_ordner=DEMO / "log", mail=Mail(backend="datei", ordner=DEMO / "mails"),
+        log_ordner=DEMO / "log", mail=Mail(backend="datei", ordner=DEMO / "mails", empfaenger={
+            "material_io": ["qs-labor@firma.example"], "material_nio": ["qs-labor@firma.example", "schichtleitung@firma.example"],
+            "moldflon_io": ["qs-labor@firma.example"], "moldflon_nio": ["qs-labor@firma.example"],
+            "schlauch_nio": ["qs-labor@firma.example"], "entwicklung": ["werkstoffentwicklung@firma.example"],
+            "labor": ["werkstoffpruefung@firma.example"], "nachbestellen": ["ramex-lager@firma.example"]}),
         label_ordner=DEMO / "labels", admin_passwort="demo",
     )
     stamm = StammdatenRepo(repo.engine, cfg.label_ordner)
@@ -131,6 +138,6 @@ if __name__ == "__main__":
             print(f"Rohrsätze übernommen: {b['uebernommen']} ({len(b['uebersprungen'])} beschädigte Zeilen übersprungen)")
         except Exception as e:   # Demo läuft auch ohne Rohrdaten weiter
             print(f"Hinweis: Rohrsätze nicht geladen – {e}")
-    print("Demo: http://localhost:8765/halle  –  Stammdaten-Passwort: demo")
+    print("Demo: http://localhost:8765/demo (Leitfaden)  –  Stammdaten-Passwort: demo")
     lk = LeistungskennwerteRepo(repo.engine)   # Demo: dieselbe SQLite-Datei
-    uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre), host="127.0.0.1", port=8765)
+    uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre, demo=True), host="127.0.0.1", port=8765)

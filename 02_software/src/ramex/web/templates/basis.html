@@ -15,6 +15,7 @@
       <a href="/rohre" class="{{ 'aktiv' if pfad.startswith('/rohre') }}">Rohre</a>
       <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') }}">Suche</a>
       <a href="/stammdaten" class="{{ 'aktiv' if pfad.startswith('/stammdaten') }}">Stammdaten</a>
+      {% if demo_modus %}<a href="/demo" class="nav-demo {{ 'aktiv' if pfad.startswith('/demo') }}">Demo</a>{% endif %}
     </div>
   </nav>
   <main>

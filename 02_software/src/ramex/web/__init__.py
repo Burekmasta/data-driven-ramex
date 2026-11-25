@@ -104,7 +104,7 @@ class ProbeAnfrage(BaseModel):
 
 def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                lk: LeistungskennwerteRepo | None = None, mess: "MessService | None" = None,
-               rohre: "RohrRepo | None" = None) -> FastAPI:
+               rohre: "RohrRepo | None" = None, demo: bool = False) -> FastAPI:
     app = FastAPI(title="RAMEX Probenverwaltung", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HIER / "static"), name="static")
     tpl = Jinja2Templates(directory=HIER / "templates")
@@ -120,10 +120,12 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
 
     def seite(request: Request, name: str, **ctx: Any) -> HTMLResponse:
         code = request.query_params.get("m")
-        if code == "rohr_ok":
-            ctx.setdefault("meldung", ("ok", request.query_params.get("t", "Gespeichert.")[:300]))
+        if code in ("rohr_ok", "demo_ok", "demo_err"):
+            ctx.setdefault("meldung", ("err" if code == "demo_err" else "ok",
+                                       request.query_params.get("t", "Gespeichert.")[:300]))
         ctx.setdefault("meldung", MELDUNGEN.get(code) if code else None)
-        return tpl.TemplateResponse(request, name, {"cfg": cfg, "pfad": request.url.path, **ctx})
+        return tpl.TemplateResponse(request, name, {"cfg": cfg, "pfad": request.url.path, "demo_modus": demo,
+                                                    **ctx})
 
     def _teile(a: Any) -> list[dict[str, str]]:
         """Teilenummern für die Auswahlliste: zuerst die des eigenen Bereichs."""
@@ -133,6 +135,9 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                  "verfahren": t["VERFAHREN"] or ""} for t in alle]
 
     app.include_router(admin_router(cfg, stamm, seite))
+    if demo:
+        from .demo import demo_router
+        app.include_router(demo_router(cfg, repo, seite))
     app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre))
     if rohre is not None:
         from .rohre import rohre_router
@@ -226,8 +231,11 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         probe = repo.probe(pid)
         if probe is None:
             raise HTTPException(404, f"Proben-ID {pid} ist nicht registriert")
-        return seite(request, "probe.html", probe=probe, auftraege=repo.pruefauftraege(pid),
-                     drucke=repo.labeldrucke(pid), anlage=stamm.anlage(probe.get("ANLAGE") or ""),
+        from ..proben import label_vorschau
+        from markupsafe import Markup
+        vorschau = [{**v, "svg": Markup(v["svg"])} for v in label_vorschau(repo, stamm, pid)]
+        return seite(request, "probe.html", probe=probe, auftraege=repo.pruefauftraege(pid), vorschau=vorschau,
+                     demo=demo, drucke=repo.labeldrucke(pid), anlage=stamm.anlage(probe.get("ANLAGE") or ""),
                      warnung=None if repo.material_spec(probe.get("MATERIAL") or "", probe.get("VERFAHREN") or "")
                      else "Für dieses Material und Verfahren ist keine Spezifikation hinterlegt. "
                           "Der Transfer im Labor wird abgelehnt, bis die Entwicklung sie angelegt hat.")

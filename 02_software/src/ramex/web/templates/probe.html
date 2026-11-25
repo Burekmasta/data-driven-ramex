@@ -1,7 +1,7 @@
 {% extends "basis.html" %}
 {% block titel %}{{ probe.PROBEID }}{% endblock %}
 {% block inhalt %}
-<p class="sek">{{ anlage.name if anlage else (probe.ANLAGE or "Ohne Anlage") }} · angelegt {{ probe.ERSTELLT_AM | zeit }}{% if probe.ERSTELLT_VON %} von {{ probe.ERSTELLT_VON }}{% endif %}</p>
+<p class="sek">{% if anlage and anlage.pos_x is not none %}<a href="/halle/{{ anlage.bereich_id }}?anlage={{ anlage.key | urlencode }}">Hallenplan</a> · {% endif %}{{ anlage.name if anlage else (probe.ANLAGE or "Ohne Anlage") }} · angelegt {{ probe.ERSTELLT_AM | zeit }}{% if probe.ERSTELLT_VON %} von {{ probe.ERSTELLT_VON }}{% endif %}</p>
 <div class="pid">{{ probe.PROBEID }}</div>
 <p class="status {{ status_klasse(probe.STATUS) }}" style="margin-top:8px">{{ status_text(probe.STATUS) }}</p>
 {% if warnung %}<p class="meldung warn">{{ warnung }}</p>{% endif %}
@@ -14,10 +14,31 @@
   <div><dt>Auftrag</dt><dd>{{ probe.AUFTRAG or "–" }}</dd></div>
 </dl>
 
-<h2>Prüfungen</h2>
+<h2 id="labels">Labels</h2>
+<p class="sek">{{ vorschau | length }} Label{{ 's' if vorschau | length != 1 }} – je Prüfung eins{% if anlage and anlage.labels_pro_pruefung > 1 %} ({{ anlage.labels_pro_pruefung }} Stück){% endif %}, so wie sie aus {{ anlage.drucker.name if anlage and anlage.drucker else "dem Drucker" }} kommen ({{ anlage.drucker.konfig.breite_mm | int if anlage and anlage.drucker else 50 }} × {{ anlage.drucker.konfig.hoehe_mm | int if anlage and anlage.drucker else 30 }} mm). Der QR-Code enthält die Proben-ID und wird im Labor in TestXpert gescannt.</p>
+<div class="labels">
+  {% for l in vorschau %}
+  <figure class="label-karte">
+    {{ l.svg }}
+    <figcaption class="sek">{{ l.methode }}{% if l.von > 1 %} · {{ l.nr }}/{{ l.von }}{% endif %}</figcaption>
+  </figure>
+  {% endfor %}
+</div>
+<form method="post" action="/probe/{{ probe.PROBEID }}/nachdruck" class="leiste">
+  <select name="pruefung" aria-label="Prüfung" style="width:auto;background:var(--bg-alt);border-radius:var(--r-m);padding:0 12px;height:48px">
+    <option value="">Alle Prüfungen</option>
+    {% for a in auftraege %}<option value="{{ a.PRUEFMETHODE }}">{{ a.PRUEFMETHODE }}</option>{% endfor %}
+  </select>
+  <input type="number" name="anzahl" value="{{ anlage.labels_pro_pruefung if anlage else 1 }}" min="1" max="20"
+         aria-label="Anzahl" style="width:72px;background:var(--bg-alt);border-radius:var(--r-m);padding:0 12px;height:48px">
+  <button class="{{ 'primaer' if not drucke else 'sekundaer' }}" type="submit">{{ "Labels drucken" if not drucke else "Nachdrucken" }}</button>
+  {% if drucke %}<span class="sek">Zuletzt gedruckt {{ drucke[-1].ZEITPUNKT | zeit }} an {{ drucke[-1].DRUCKER }}</span>{% endif %}
+</form>
+
+<h2 id="pruefungen">Prüfungen</h2>
 <div class="tabelle-rahmen">
 <table>
-  <thead><tr><th>Prüfung</th><th>Status</th><th>Maschine</th><th>Erledigt</th><th>Befund</th></tr></thead>
+  <thead><tr><th>Prüfung</th><th>Status</th><th>Maschine</th><th>Erledigt</th><th>Befund</th>{% if demo %}<th>Demo: Zwick-Prüfung</th>{% endif %}</tr></thead>
   <tbody>
   {% for a in auftraege %}
     <tr>
@@ -25,24 +46,27 @@
       <td><span class="status {{ status_klasse(a.STATUS) }}">{{ status_text(a.STATUS) }}</span></td>
       <td class="mono">{{ a.MASCHINE or "" }}</td>
       <td>{{ a.ERLEDIGT_AM | zeit }}</td>
-      <td class="sek">{{ a.MELDUNG or "" }}</td>
+      <td class="sek befund-zelle">{{ a.MELDUNG or "" }}</td>
+      {% if demo %}
+      <td>
+        {% if a.STATUS in ("offen", "wartet_auf_werte") %}
+        <form method="post" action="/demo/zwick/{{ probe.PROBEID }}" class="demo-knoepfe">
+          <input type="hidden" name="methode" value="{{ a.PRUEFMETHODE }}">
+          <button class="sekundaer klein" type="submit" name="variante" value="io">i.O. prüfen</button>
+          <button class="sekundaer klein" type="submit" name="variante" value="nio">n.i.O. prüfen</button>
+        </form>
+        {% endif %}
+      </td>
+      {% endif %}
     </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{% if demo %}<p class="sek">Demo: Die Knöpfe erzeugen eine Zwick-Exportdatei mit dieser Proben-ID (wie nach dem Scannen in TestXpert) und schicken sie durch den echten Transfer – Spezifikationsprüfung, Status, Nestsperre, Mail. <a href="/demo/mails">Versendete Mails ansehen</a></p>{% endif %}
 
-<h2>Labels</h2>
-<form method="post" action="/probe/{{ probe.PROBEID }}/nachdruck" class="leiste">
-  <select name="pruefung" aria-label="Prüfung" style="width:auto;background:var(--bg-alt);border-radius:var(--r-m);padding:0 12px">
-    <option value="">Alle Prüfungen</option>
-    {% for a in auftraege %}<option value="{{ a.PRUEFMETHODE }}">{{ a.PRUEFMETHODE }}</option>{% endfor %}
-  </select>
-  <input type="number" name="anzahl" value="{{ anlage.labels_pro_pruefung if anlage else 1 }}" min="1" max="20"
-         aria-label="Anzahl" style="width:72px;background:var(--bg-alt);border-radius:var(--r-m);padding:0 12px">
-  <button class="sekundaer" type="submit">Nachdrucken</button>
-</form>
 {% if drucke %}
+<h2>Druckhistorie</h2>
 <div class="tabelle-rahmen">
 <table>
   <thead><tr><th>Zeitpunkt</th><th>Prüfung</th><th>Anzahl</th><th>Drucker</th><th>Bediener</th></tr></thead>
@@ -54,7 +78,5 @@
   </tbody>
 </table>
 </div>
-{% else %}
-<p class="leer">Für diese Probe wurden noch keine Labels gedruckt.</p>
 {% endif %}
 {% endblock %}

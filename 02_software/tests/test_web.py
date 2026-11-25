@@ -81,3 +81,24 @@ def test_api_mit_schluessel(client, cfg):
     assert client.get(f"/api/proben/{pid}", headers={"X-API-Key": "geheim"}).json()["probe"]["CHARGE"] == "C1"
     assert client.post("/api/proben", json={**body, "anlage": "XX"}, headers={"X-API-Key": "geheim"}).status_code == 422
     assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_demo_ablauf_probe_labels_zwick_mail(cfg, repo, stamm):
+    """Vorführung: Probe anlegen -> Labelvorschau -> simulierte Zwick-Prüfungen -> Status und Mail."""
+    client = TestClient(create_app(cfg, repo, stamm, demo=True))
+    loc = client.post("/anlage/EX1", data={**FORM, "token": "demo1"}, follow_redirects=False).headers["location"]
+    pid = loc.split("/")[-1].split("?")[0]
+    seite = client.get(f"/probe/{pid}")
+    assert seite.text.count('class="label-svg"') == 6          # 3 Prüfungen x 2 Labels je Prüfung (EX1)
+    assert "i.O. prüfen" in seite.text and 'href="/demo"' in seite.text
+    r = client.post(f"/demo/zwick/{pid}", data={"methode": "Flachzug", "variante": "io"})
+    assert "Zwick Flachzug" in r.text and "weitere Prüfungen ausstehend" in r.text
+    r = client.post(f"/demo/zwick/{pid}", data={"methode": "Ringzug", "variante": "nio"})
+    assert "Nest 2" in r.text
+    assert {a["PRUEFMETHODE"]: a["STATUS"] for a in repo.pruefauftraege(pid)}["Ringzug"] == "nio"
+    mails = client.get("/demo/mails")
+    assert "Nicht in Ordnung" in mails.text
+    name = sorted(cfg.mail.ordner.glob("*.eml"))[-1].name
+    assert "Gesperrt" in client.get(f"/demo/mails/{name}").text
+    assert client.get("/demo").status_code == 200
+    assert TestClient(create_app(cfg, repo, stamm)).get("/demo").status_code == 404   # ohne Demo-Modus nicht da

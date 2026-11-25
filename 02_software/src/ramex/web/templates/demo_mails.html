@@ -1,0 +1,17 @@
+{% extends "basis.html" %}
+{% block titel %}Versendete Mails{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/demo">Demo-Leitfaden</a></p>
+<h1>Versendete Mails</h1>
+<p class="sek">In der Demo werden Mails nicht verschickt, sondern hier abgelegt. Im Betrieb gehen sie per SMTP an die Verteiler aus der Konfiguration.</p>
+{% if mails %}
+{% for m in mails %}
+<details class="mail" {{ 'open' if loop.first }}>
+  <summary><span class="mail-betreff">{{ m.betreff }}</span><span class="sek"> · an {{ m.an }} · {{ m.zeit | zeit }}</span></summary>
+  <iframe src="/demo/mails/{{ m.name | urlencode }}" title="{{ m.betreff }}" loading="lazy"></iframe>
+</details>
+{% endfor %}
+{% else %}
+<p class="leer">Noch keine Mails. Eine n.i.O.-Prüfung oder Freigabe erzeugt eine.</p>
+{% endif %}
+{% endblock %}

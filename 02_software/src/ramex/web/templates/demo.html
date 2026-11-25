@@ -1,0 +1,44 @@
+{% extends "basis.html" %}
+{% block titel %}Demo-Leitfaden{% endblock %}
+{% block inhalt %}
+<h1>Demo-Leitfaden</h1>
+<p class="sek">Ablauf für die Vorführung – vom Extruder bis zur Freigabe. Alle Daten sind Beispieldaten; ein Neustart der Demo setzt alles zurück.</p>
+
+<ol class="leitfaden">
+  <li>
+    <h3>Hallenplan – die Startseite</h3>
+    <p>14 Extruder der Insel 4 RAM wie im Excel MAIN_RAM: Farbe = Messintervall (grün i.O., rot fällig/n.i.O., blau neuer Auftrag, grau Stillstand), Zahl = Stunden bis zur nächsten Messung. Rechts „Als Nächstes“, unten die offenen Laborprüfungen.</p>
+    <a class="knopf sekundaer" href="/halle">Hallenplan öffnen</a>
+  </li>
+  <li>
+    <h3>Probe an der Maschine anlegen</h3>
+    <p>EX1 anklicken → „Prüfung starten“. Teilenummer T-FRR ist vorbelegt; sie verlangt Flachzug, Ringzug und Rückstellverhalten. Charge eintragen (z. B. 2611-0500) → „Probe anlegen“. Die Proben-ID wird automatisch vergeben.</p>
+    <a class="knopf sekundaer" href="/anlage/EX1?teil=T-FRR">Formular EX1 öffnen</a>
+  </li>
+  <li>
+    <h3>Labels</h3>
+    <p>Auf der Probenseite: die drei Labels genau so, wie sie aus dem Zebra-Drucker kommen – ein Label je Prüfung, QR-Code mit der Proben-ID.</p>
+  </li>
+  <li>
+    <h3>Laborprüfung (simuliert)</h3>
+    <p>Bei „Flachzug“ auf „i.O. prüfen“: Es entsteht eine Zwick-Exportdatei mit der gescannten Proben-ID, der Transfer prüft gegen die Spezifikation und speichert in die Datenbank. Status: „FL IO“, Ringzug und Rückstellverhalten bleiben offen.</p>
+    <p>Bei „Ringzug“ auf „n.i.O. prüfen“: Nest 2 liegt außerhalb der Toleranz → Nest 2 wird gesperrt, QS bekommt automatisch eine Mail.</p>
+    <a class="knopf sekundaer" href="/demo/mails">Versendete Mails ansehen</a>
+  </li>
+  <li>
+    <h3>Messwerterfassung an der Maschine</h3>
+    <p>EX14 → „Messung erfassen“: Außen Ø, Stundenleistung, Biegeprüfung eintragen. Ein Wert über 7,9 wird rot; beim Übertragen fragt das System nach Prozesssperre und Grund der Erststückprüfung – wie das Excel, nur in einem Schritt.</p>
+    <a class="knopf sekundaer" href="/messung/EX14">Messung EX14 öffnen</a>
+  </li>
+  <li>
+    <h3>Rohrsätze</h3>
+    <p>Bestand aus der echten Access-Datenbank, Standzeit je Satz (Meter seit dem letzten Sandstrahlen gegen den Erfahrungswert), Historie jedes Satzes. Später kommen die Meter automatisch aus PM Quality Live.</p>
+    <a class="knopf sekundaer" href="/rohre?zustand=aktiv">Rohre im Einsatz</a>
+  </li>
+  <li>
+    <h3>Stammdaten</h3>
+    <p>Abteilungen, Bereiche, Anlagen mit Position im Hallenplan, Labeldrucker, Teilenummern – im Browser pflegbar (Passwort in der Demo: <span class="mono">demo</span>).</p>
+    <a class="knopf sekundaer" href="/stammdaten">Stammdaten</a>
+  </li>
+</ol>
+{% endblock %}
