@@ -616,14 +616,57 @@ def importiere_access(repo: RohrRepo, zeilen: Iterable[dict[str, Any]]) -> dict[
     return bericht
 
 
-def lese_accdb(pfad: str) -> list[dict[str, Any]]:
+ACCESS_ODBC_TREIBER = "Microsoft Access Driver (*.mdb, *.accdb)"
+
+
+def access_tabellen(pfad: str, namen: Iterable[str]) -> dict[str, tuple[list[str], list[dict[str, Any]]]]:
+    """Liest Tabellen aus einer .accdb: zuerst mit dem Paket access-parser (plattformunabhängig), sonst unter
+    Windows über den Microsoft-Access-ODBC-Treiber (bei Office meist vorhanden; 64-bit wie Python)."""
+    namen = list(namen)
     try:
         from access_parser import AccessParser
+    except ImportError:
+        AccessParser = None  # type: ignore[assignment,misc]
+    if AccessParser is not None:
+        db = AccessParser(pfad)
+        out: dict[str, tuple[list[str], list[dict[str, Any]]]] = {}
+        for name in namen:
+            if name in db.catalog:
+                t = db.parse_table(name)
+                spalten = list(t)
+                anzahl = len(t[spalten[0]]) if spalten else 0
+                out[name] = (spalten, [{sp: t[sp][i] for sp in spalten} for i in range(anzahl)])
+        return out
+    try:
+        import pyodbc
     except ImportError as e:  # pragma: no cover
-        raise RuntimeError("Für den Import: pip install access-parser") from e
-    t = AccessParser(pfad).parse_table("Tabelle1")
-    spalten = list(t)
-    return [{s: t[s][i] for s in spalten} for i in range(len(t[spalten[0]]))]
+        raise RuntimeError("Für den Access-Import: pip install access-parser oder pyodbc") from e
+    if ACCESS_ODBC_TREIBER not in pyodbc.drivers():
+        raise RuntimeError(
+            "Access-Datei kann nicht gelesen werden: weder das Paket access-parser noch der ODBC-Treiber "
+            f"'{ACCESS_ODBC_TREIBER}' ist vorhanden. Lösung: 'pip install access-parser' (Python bis 3.13) oder die "
+            "'Microsoft Access Database Engine' (64-bit) über die IT installieren lassen.")
+    con = pyodbc.connect(f"DRIVER={{{ACCESS_ODBC_TREIBER}}};DBQ={pfad};", autocommit=True)
+    try:
+        cur = con.cursor()
+        vorhanden = {r.table_name for r in cur.tables(tableType="TABLE")}
+        out = {}
+        for name in namen:
+            if name not in vorhanden:
+                continue
+            cur.execute(f"SELECT * FROM [{name}]")
+            spalten = [d[0] for d in cur.description]
+            out[name] = (spalten, [dict(zip(spalten, r)) for r in cur.fetchall()])
+        return out
+    finally:
+        con.close()
+
+
+def lese_accdb(pfad: str) -> list[dict[str, Any]]:
+    tabellen = access_tabellen(pfad, ["Tabelle1"])
+    if "Tabelle1" not in tabellen:
+        raise RuntimeError("In der Access-Datei fehlt die Tabelle 'Tabelle1'")
+    return tabellen["Tabelle1"][1]
 
 
 def archiviere_access(engine: Engine, pfad: str, tabellen: Iterable[str] = ("Tabelle1", "Protokoll")) -> dict[str, int]:
@@ -631,33 +674,23 @@ def archiviere_access(engine: Engine, pfad: str, tabellen: Iterable[str] = ("Tab
 
     Damit kann die .accdb nach der Übernahme stillgelegt werden, ohne dass Daten verloren gehen. Ein zweiter Lauf
     ersetzt die Archivtabelle vollständig (sie ist nur Ablage, nicht Arbeitsgrundlage)."""
-    try:
-        from access_parser import AccessParser
-    except ImportError as e:  # pragma: no cover
-        raise RuntimeError("Für den Import: pip install access-parser") from e
-    db = AccessParser(pfad)
+
+    def text(v: Any) -> str | None:
+        if v is None:
+            return None
+        if isinstance(v, (bytes, bytearray)):
+            return v.hex()
+        return str(v)
+
     ergebnis: dict[str, int] = {}
-    for name in tabellen:
-        if name not in db.catalog:
-            continue
-        t = db.parse_table(name)
-        spalten = list(t)
-        anzahl = len(t[spalten[0]]) if spalten else 0
+    for name, (spalten, zeilen_roh) in access_tabellen(pfad, tabellen).items():
         md = sa.MetaData()
-        ziel = sa.Table(f"RX_Alt_{name}", md, *[sa.Column(s, sa.UnicodeText) for s in spalten])
+        ziel = sa.Table(f"RX_Alt_{name}", md, *[sa.Column(sp, sa.UnicodeText) for sp in spalten])
         ziel.drop(engine, checkfirst=True)
         ziel.create(engine)
-
-        def text(v: Any) -> str | None:
-            if v is None:
-                return None
-            if isinstance(v, (bytes, bytearray)):
-                return v.hex()
-            return str(v)
-
-        zeilen = [{s: text(t[s][i]) for s in spalten} for i in range(anzahl)]
+        zeilen = [{sp: text(z.get(sp)) for sp in spalten} for z in zeilen_roh]
         if zeilen:
             with engine.begin() as c:
                 c.execute(ziel.insert(), zeilen)
-        ergebnis[f"RX_Alt_{name}"] = anzahl
+        ergebnis[f"RX_Alt_{name}"] = len(zeilen)
     return ergebnis

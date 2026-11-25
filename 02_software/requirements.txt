@@ -8,7 +8,8 @@ fastapi>=0.110
 uvicorn>=0.29
 jinja2>=3.1
 python-multipart>=0.0.9
-access-parser>=0.0.5
+# Access-Import: optional 'pip install access-parser' (nur bis Python 3.13) – sonst wird unter Windows der
+# Microsoft-Access-ODBC-Treiber verwendet (bei Office meist vorhanden).
 tomli>=2.0; python_version < "3.11"
 # Tests
 pytest>=8

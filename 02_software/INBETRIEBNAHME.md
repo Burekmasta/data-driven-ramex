@@ -90,6 +90,10 @@ ramex.bat rohre-import "K:\Kf_Inseln\FI4\03 RAMEX\02 Projekte\2019\RAM-Extrusion
 
 * `db-init` legt alle `RX_`-Tabellen und die Proben-ID-Sequenz an; vorhandene Tabellen bleiben unverändert.
   Wer lieber ein Skript an den DBA gibt: `sql/001_rx_tabellen.sql` (wird aus dem Code erzeugt).
+* Für `rohre-import` muss die Access-Datei lesbar sein: entweder `.venv\Scripts\python -m pip install access-parser`
+  (klappt nur bis Python 3.13) oder der **Microsoft-Access-ODBC-Treiber** (64-bit; bei Office meist vorhanden –
+  prüfen: `installieren.bat` zeigt die ODBC-Treiber an, gesucht ist „Microsoft Access Driver (*.mdb, *.accdb)“).
+  Fehlt beides: „Microsoft Access Database Engine 2016 Redistributable (x64)“ über die IT.
 * `rohre-import` überträgt die **Access-Datenbank nach MSSQL**: bereinigt in `RX_Rohrsatz`/`RX_RohrEreignis` und
   zusätzlich 1:1 als Archiv in `RX_Alt_Tabelle1` / `RX_Alt_Protokoll`. Danach wird die .accdb nicht mehr gebraucht.
   Mehrfaches Ausführen ist unkritisch.

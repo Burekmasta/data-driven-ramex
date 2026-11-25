@@ -3,7 +3,7 @@ rem Legt die Python-Umgebung .venv an und installiert die Bibliotheken aus requi
 rem Sucht automatisch das neueste Python ab 3.10 (Python-Launcher "py", sonst "python").
 cd /d "%~dp0"
 set PY=
-for %%v in (3.13 3.12 3.11 3.10) do (
+for %%v in (3.13 3.12 3.11 3.14 3.10) do (
   if not defined PY ( py -%%v -c "import sys" >nul 2>&1 && set "PY=py -%%v" )
 )
 if not defined PY (

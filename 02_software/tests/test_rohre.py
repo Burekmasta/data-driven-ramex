@@ -109,7 +109,15 @@ def test_import_aus_zeilen(rohre):
     assert rohre.artikel()[0]["BESTAND"] == 7
 
 
-@pytest.mark.skipif(not ACCDB.exists(), reason="Access-Datei nicht vorhanden")
+def _access_lesbar() -> bool:
+    try:
+        import access_parser  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+@pytest.mark.skipif(not ACCDB.exists() or not _access_lesbar(), reason="Access-Datei oder access-parser fehlt")
 def test_import_der_echten_accdb(rohre):
     from ramex.rohre import lese_accdb
     b = importiere_access(rohre, lese_accdb(str(ACCDB)))
@@ -161,3 +169,45 @@ def test_db_check_mit_testschemas(repo, tmp_path):
     assert "FEHLT  [materialdatenbank] Tabelle DSC" not in text
     leer = db_check({"materialdatenbank": sa.create_engine("sqlite://")})
     assert leer.fehler >= 5 and "Tabelle Messungen_Material" in str(leer)
+
+
+def test_access_ueber_odbc_ohne_access_parser(monkeypatch, rohre):
+    """Windows-Weg: ohne access-parser liest der Code die .accdb über den Access-ODBC-Treiber."""
+    import sys
+    import types
+    from ramex import rohre as modul
+
+    monkeypatch.setitem(sys.modules, "access_parser", None)        # Import schlägt fehl
+
+    class Cursor:
+        description = [("ID",), ("Bezeichnung",), ("Zustand",), ("Maße",), ("Werkzeuggröße",), ("Werkzeugart",),
+                       ("Satz",), ("Sand",), ("Meter1",), ("Eingangsdatum",)]
+
+        def tables(self, tableType):
+            return [types.SimpleNamespace(table_name="Tabelle1")]
+
+        def execute(self, sql):
+            assert sql == "SELECT * FROM [Tabelle1]"
+
+        def fetchall(self):
+            return [(1, "15x28x1160R10xS1", "gebraucht", "15x28x1160", "10x", "Rohr", 1, 2, 900,
+                     dt.datetime(2024, 1, 5))]
+
+    class Con:
+        def cursor(self):
+            return Cursor()
+
+        def close(self):
+            pass
+
+    fake = types.SimpleNamespace(drivers=lambda: [modul.ACCESS_ODBC_TREIBER], connect=lambda *a, **k: Con())
+    monkeypatch.setitem(sys.modules, "pyodbc", fake)
+    zeilen = modul.lese_accdb("C:/x.accdb")
+    assert zeilen[0]["Bezeichnung"] == "15x28x1160R10xS1"
+    b = importiere_access(rohre, zeilen)
+    assert b["uebernommen"] == 1 and rohre.saetze()[0]["EINGANG"] == dt.date(2024, 1, 5)
+    assert modul.archiviere_access(rohre.engine, "C:/x.accdb") == {"RX_Alt_Tabelle1": 1}
+
+    fake.drivers = lambda: []
+    with pytest.raises(RuntimeError, match="Access Database Engine"):
+        modul.lese_accdb("C:/x.accdb")

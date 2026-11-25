@@ -126,8 +126,11 @@ if __name__ == "__main__":
     rohre = RohrRepo(repo.engine)
     rohre.init_tabellen()
     if ACCDB.exists():   # echter Bestand aus der Access-Datenbank
-        b = importiere_access(rohre, lese_accdb(str(ACCDB)))
-        print(f"Rohrsätze übernommen: {b['uebernommen']} ({len(b['uebersprungen'])} beschädigte Zeilen übersprungen)")
+        try:
+            b = importiere_access(rohre, lese_accdb(str(ACCDB)))
+            print(f"Rohrsätze übernommen: {b['uebernommen']} ({len(b['uebersprungen'])} beschädigte Zeilen übersprungen)")
+        except Exception as e:   # Demo läuft auch ohne Rohrdaten weiter
+            print(f"Hinweis: Rohrsätze nicht geladen – {e}")
     print("Demo: http://localhost:8765/halle  –  Stammdaten-Passwort: demo")
     lk = LeistungskennwerteRepo(repo.engine)   # Demo: dieselbe SQLite-Datei
     uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre), host="127.0.0.1", port=8765)
