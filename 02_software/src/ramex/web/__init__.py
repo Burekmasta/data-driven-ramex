@@ -112,6 +112,9 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                            status_klasse=lambda s: STATUS_KLASSE.get(s or "", "neutral"))
     tpl.env.filters["zeit"] = lambda d: d.strftime("%d.%m.%Y %H:%M") if d else ""
     tpl.env.filters["zeit_bis"] = zeit_bis
+    # Cache-Kennung: nach einem Update laden Browser/iPads die neue CSS-Datei statt der zwischengespeicherten
+    import hashlib
+    tpl.env.globals["css_version"] = hashlib.sha1((HIER / "static" / "style.css").read_bytes()).hexdigest()[:10]
     einmal = _Einmal()
     druck_lock = threading.Lock()   # Druckaufträge nicht verschränken
 

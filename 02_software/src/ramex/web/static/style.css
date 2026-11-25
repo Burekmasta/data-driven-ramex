@@ -175,7 +175,7 @@ main:has(.halle) { max-width: 1440px; }
 .halle-kopf { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .halle { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; margin-top: 24px; align-items: start; }
 .plan-rahmen { overflow-x: auto; border-radius: var(--r-l); background: var(--bg-alt); position: sticky; top: 76px; }
-.plan { position: relative; width: 100%; min-width: 760px; height: 0; }
+.plan { position: relative; width: 100%; min-width: 640px; height: 0; }
 .maschine {
   position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center;
   border-radius: var(--r-m); border: 2px solid var(--z-blau); background: var(--z-blau-f); color: var(--text);
