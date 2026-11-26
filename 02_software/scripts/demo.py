@@ -128,6 +128,32 @@ def lk_beispieldaten(repo: Repository) -> None:
                       {"m": nr, "s": 1 if nr == "7773" else 0})
 
 
+def kardex_demo(rohre: RohrRepo) -> None:
+    """Tablare aus dem echten Bestand anlegen; für die Vorführung die Sätze auf Fächer verteilen.
+    Im echten Betrieb bestätigt der Werker das Fach beim nächsten Griff ins Tablar."""
+    import sqlalchemy as sa
+    from ramex.kardex import KardexRepo
+    from ramex.rohre import RX_KARDEX_TABLAR, RX_ROHRSATZ, kardex_ort
+    k = KardexRepo(rohre)
+    k.aus_bestand_anlegen()
+    with rohre.engine.begin() as c:
+        c.execute(RX_KARDEX_TABLAR.update().values(GERAET="G8"))   # wie auf dem Foto „G8 T 119“
+        for t in k.tablare():
+            frei = [f["nr"] for f in t["faecher"] if not f["satz"]]
+            # ein Satz je Tablar ab dem dritten bleibt ohne Fach – so lässt sich das Bestätigen zeigen
+            for i, s in enumerate(t["ohne_fach"]):
+                if not frei or (i == len(t["ohne_fach"]) - 1 and i >= 2):
+                    break
+                nr = frei.pop(0)
+                c.execute(RX_ROHRSATZ.update().where(RX_ROHRSATZ.c.ID == s["ID"]).values(
+                    FACH=nr, ORT=kardex_ort(t["NUMMER"], nr)))
+    # Zum Vorführen: ein neuer Satz 15x28x1160 an der Ramex und einer, der ausgebaut zum Sandstrahlen bereitliegt
+    neu = rohre.anlegen(masse="15x28x1160", groesse="10x", anzahl=2, bemerkung="Demo")
+    rohre.aktion(neu[1], "strahlen_einbauen", anlage="EX3", auftrag="4720", material="EPDM70")
+    rohre.aktion(neu[1], "ausbauen", meter=1850)
+    print(f"Kardex: {len(k.tablare())} Tablare")
+
+
 if __name__ == "__main__":
     cfg, repo, stamm = aufbauen()
     mess = messplatz_aufbauen(cfg, repo, stamm)
@@ -137,6 +163,7 @@ if __name__ == "__main__":
         try:
             b = importiere_access(rohre, lese_accdb(str(ACCDB)))
             print(f"Rohrsätze übernommen: {b['uebernommen']} ({len(b['uebersprungen'])} beschädigte Zeilen übersprungen)")
+            kardex_demo(rohre)
         except Exception as e:   # Demo läuft auch ohne Rohrdaten weiter
             print(f"Hinweis: Rohrsätze nicht geladen – {e}")
     print("Demo: http://localhost:8765/demo (Leitfaden)  –  Stammdaten-Passwort: demo")

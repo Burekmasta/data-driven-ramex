@@ -182,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
               f"{len(b['uebersprungen'])} übersprungen, Sand: {b['sand']}")
         for z in b["uebersprungen"]:
             print("  übersprungen:", z)
+        from .kardex import KardexRepo
+        k = KardexRepo(rr).aus_bestand_anlegen()
+        print(f"Kardex: {k['tablare']} Tablare angelegt, {k['zugeordnet']} Sätze zugeordnet (Fach im Browser bestätigen)")
     elif args.befehl == "stammdaten-import":
         print(stamm.importiere_toml(args.datei))
     return 0

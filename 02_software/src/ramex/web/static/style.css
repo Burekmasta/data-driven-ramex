@@ -440,3 +440,106 @@ body:has(.leitstand) .nav a:not(.marke), body:has(.leitstand) .nav .marke { font
   .plan { width: 100%; min-width: 720px; }
   .uhr { display: none; }
 }
+
+/* Kardex – Farben je Satz: Neu/Gebraucht als Kategorie (Palette Platz 1/3), Status-Farben nur für Hinweise */
+:root { --kx-neu: #2a78d6; --kx-gebraucht: #1baf7a; --kx-strahlen: #86868b; --kx-grenze: var(--warn); --kx-tray: #e3e4e8; }
+@media (prefers-color-scheme: dark) { :root { --kx-neu: #3987e5; --kx-gebraucht: #199e70; --kx-strahlen: #8e8e93; --kx-tray: #2c2c2e; } }
+.kx-kopf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.kx-kopf h1 { margin: 0 0 4px; }
+.kx-kopf p { margin: 0; }
+.kx-werkzeug { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.kx-werkzeug input[type=search] { width: 280px; height: 48px; }
+.kx-zahlen > div { display: flex; flex-direction: column; min-width: 120px; padding: 12px 16px; border-radius: var(--r-m); background: var(--bg-alt); }
+.kx-legende { margin: 0 0 24px; font-size: 13px; }
+.kx-punkt { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; flex: none; background: var(--kx-neu); }
+.kx-punkt.f-gebraucht { background: var(--kx-gebraucht); }
+.kx-punkt.f-strahlen { background: var(--kx-strahlen); }
+.kx-punkt.f-grenze { background: var(--kx-grenze); }
+.kx-punkt.frei { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+
+/* Übersicht: Kachel je Tablar mit Mini-Tablar */
+.kx-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+.kx-tablar { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: var(--r-l); background: var(--bg-alt); color: var(--text); transition: transform .2s var(--ease); }
+.kx-tablar:hover { text-decoration: none; transform: translateY(-2px); }
+.kx-tablar:active { transform: scale(.98); }
+.kx-t-kopf { display: flex; align-items: baseline; gap: 8px; }
+.kx-nr { font-size: 24px; font-weight: 700; letter-spacing: -.015em; }
+.kx-geraet { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--text-2); }
+.kx-geraet.gross { font-size: 15px; vertical-align: middle; }
+.kx-belegung { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.kx-belegung b { color: var(--text); }
+.kx-typ { font-size: 13px; color: var(--text-2); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kx-mini { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; padding: 8px; border-radius: var(--r-s); background: var(--kx-tray); }
+.kx-mini-h { display: flex; flex-direction: column; gap: 4px; }
+.kx-mini-f { height: 12px; border-radius: 3px; background: var(--kx-neu); }
+.kx-mini-f.f-gebraucht { background: var(--kx-gebraucht); }
+.kx-mini-f.f-strahlen { background: var(--kx-strahlen); }
+.kx-mini-f.f-grenze { background: var(--kx-grenze); }
+.kx-mini-f.frei { background: transparent; box-shadow: inset 0 0 0 1px var(--text-3); opacity: .6; }
+.kx-t-fuss { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-2); }
+.kx-warn { color: var(--warn); font-weight: 600; }
+.kx-tablar.voll .kx-t-fuss span:first-child { color: var(--text); font-weight: 600; }
+.kx-liste { list-style: none; margin: 0; padding: 0; }
+.kx-liste li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--hairline); font-size: 15px; }
+.kx-liste li form { margin-left: auto; }
+.kx-liste .kx-inline { margin-left: 0; }
+.kx-liste li .kx-inline:first-of-type { margin-left: auto; }
+.leer-zustand { padding: 48px 0; max-width: 640px; }
+
+/* Tablar: Draufsicht wie im Kardex – zwei Hälften, S1 vorne */
+.kx-nav { display: flex; justify-content: space-between; font-size: 15px; margin-bottom: 8px; }
+.kx-blaettern { display: flex; gap: 24px; }
+.kx-tray { margin: 8px 0 32px; padding: 12px 16px 16px; border-radius: var(--r-l); background: var(--kx-tray); display: flex; flex-direction: column; gap: 8px; }
+.kx-richtung { font-size: 12px; text-align: center; letter-spacing: .04em; }
+.kx-haelften { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.kx-haelfte { display: flex; flex-direction: column; gap: 8px; }
+.kx-schild { align-self: center; font-size: 12px; padding: 2px 10px; border-radius: 4px; background: var(--bg); color: var(--text-2); }
+.kx-fach {
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 76px; padding: 10px 14px;
+  border-radius: var(--r-m); background: var(--bg); color: var(--text); font-weight: 400; text-align: left; justify-content: flex-start;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: transform .15s var(--ease), box-shadow .2s var(--ease);
+}
+.kx-fach:hover { box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.kx-fach:active { transform: scale(.985); }
+.kx-fach.frei { background: transparent; box-shadow: inset 0 0 0 2px var(--hairline); border: 0; }
+.kx-fach.frei:hover { box-shadow: inset 0 0 0 2px var(--accent); }
+.kx-fnr { flex: none; width: 40px; height: 32px; border-radius: 6px; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: var(--bg-alt); color: var(--text); }
+.kx-buendel {
+  flex: none; width: 56px; height: 36px; border-radius: 8px; background-color: var(--kx-neu);
+  background-image: repeating-linear-gradient(180deg, rgba(255,255,255,.0) 0 5px, rgba(255,255,255,.28) 5px 6px);
+}
+.kx-fach.f-gebraucht .kx-buendel { background-color: var(--kx-gebraucht); }
+.kx-fach.f-strahlen .kx-buendel { background-color: var(--kx-strahlen); }
+.kx-fach.f-grenze .kx-buendel { background-color: var(--kx-grenze); }
+.kx-finfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kx-fname { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kx-fmeta { font-size: 13px; color: var(--text-2); }
+.kx-frei { font-size: 15px; font-weight: 600; color: var(--text-2); }
+.kx-fach.markiert { animation: kx-puls 1.6s var(--ease) 2; }
+@keyframes kx-puls { 0%, 100% { box-shadow: 0 0 0 0 rgba(0,113,227,0); } 40% { box-shadow: 0 0 0 6px rgba(0,113,227,.45); } }
+@media (prefers-reduced-motion: reduce) { .kx-fach.markiert { animation: none; box-shadow: 0 0 0 4px rgba(0,113,227,.45); } }
+.kx-ohne { margin-top: 8px; }
+.kx-ohne h2 { margin-top: 0; }
+
+/* Dialog je Fach (Bottom-Sheet-Charakter auf dem iPad) */
+.kx-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); border: 0; border-radius: var(--r-l); padding: 24px; background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 16px 48px rgba(0,0,0,.24); }
+.kx-dialog::backdrop { background: rgba(0,0,0,.35); }
+.kx-dialog[open] { animation: kx-auf .25s var(--ease); }
+@keyframes kx-auf { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.kx-d-kopf { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.kx-d-kopf p { margin: 0; }
+.kx-d-kopf h2 { margin: 4px 0 0; font-family: var(--font-mono); font-size: 19px; word-break: break-all; }
+.kx-schliessen { background: var(--bg-alt); color: var(--text); min-height: 40px; padding: 0 16px; font-size: 15px; }
+.kx-dialog h3 { font-size: 15px; margin: 0 0 8px; }
+.kx-d-block { display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-top: 1px solid var(--hairline); }
+.kx-d-block .sek { font-size: 13px; }
+.kx-d-reihe { display: flex; gap: 8px; flex-wrap: wrap; }
+.kx-d-reihe select, .kx-d-reihe input { flex: 1 1 180px; background: var(--bg-alt); border-radius: var(--r-m); padding: 0 12px; height: 48px; border: 0; font: inherit; color: var(--text); }
+button.gross { min-height: 56px; font-size: 19px; }
+.kx-wahl { width: 100%; justify-content: flex-start; gap: 4px 12px; flex-wrap: wrap; text-align: left; font-weight: 400; min-height: 56px; padding: 8px 16px; margin-bottom: 8px; border-radius: var(--r-m); background: var(--bg-alt); color: var(--text); }
+.kx-wahl:hover { background: var(--accent-tint); }
+.kx-wahl .mono { font-weight: 600; }
+.kx-wahl .sek { font-size: 13px; width: 100%; padding-left: 22px; }
+.kx-andere summary { cursor: pointer; padding: 12px 0; color: var(--accent); font-size: 15px; }
+@media (max-width: 700px) { .kx-werkzeug input[type=search] { width: 100%; } }
+@media (prefers-color-scheme: dark) { .kx-dialog { background: #1c1c1e; } .kx-dialog .kx-wahl, .kx-dialog .kx-d-reihe select, .kx-dialog .kx-d-reihe input, .kx-schliessen { background: #2c2c2e; } }

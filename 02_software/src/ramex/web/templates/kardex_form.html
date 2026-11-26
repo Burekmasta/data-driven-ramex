@@ -1,0 +1,22 @@
+{% extends "basis.html" %}
+{% block titel %}{{ "Tablar " ~ t.NUMMER if t.ID else "Tablar anlegen" }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/rohre/kardex">Kardex</a>{% if t.ID %} · <a href="/rohre/kardex/{{ t.ID }}">Tablar {{ t.NUMMER }}</a>{% endif %}</p>
+<h1>{{ "Tablar " ~ t.NUMMER ~ " bearbeiten" if t.ID else "Tablar anlegen" }}</h1>
+<form method="post" action="/rohre/kardex/speichern" class="gruppe">
+  <input type="hidden" name="id" value="{{ t.ID or '' }}">
+  <div class="feldliste">
+    <div class="feld"><label for="f-nr">Tablarnummer</label><input type="text" id="f-nr" name="nummer" value="{{ t.NUMMER or '' }}" required placeholder="z. B. 119" inputmode="numeric"></div>
+    <div class="feld"><label for="f-g">Kardex-Gerät</label><input type="text" id="f-g" name="geraet" value="{{ t.GERAET or '' }}" placeholder="z. B. G8"></div>
+    <div class="feld"><label for="f-f">Anzahl Fächer</label><input id="f-f" name="faecher" type="number" min="1" max="24" value="{{ t.FAECHER or 8 }}" required></div>
+    <div class="feld"><label for="f-t">Rohrtyp</label>
+      <select id="f-t" name="typ_id">
+        <option value="">gemischt / nicht festgelegt</option>
+        {% for typ in typen %}<option value="{{ typ.ID }}" {{ 'selected' if t.TYP_ID | string == typ.ID | string }}>{{ typ.MASSE }} · {{ typ.GROESSE }}{{ ' (' ~ typ.WERKZEUGART ~ ')' if typ.WERKZEUGART != 'Rohr' }}</option>{% endfor %}
+      </select></div>
+    <div class="feld"><label for="f-b">Bemerkung</label><input type="text" id="f-b" name="bemerkung" value="{{ t.BEMERKUNG or '' }}"></div>
+  </div>
+  <p class="sek">Je Fach ein Satz. Links liegen S1 bis zur Hälfte, rechts der Rest, S1 jeweils vorne – wie die Schilder am Tablar. Sätze des gewählten Rohrtyps werden zum Einlagern hier vorgeschlagen.</p>
+  <div class="leiste"><button class="primaer" type="submit">Speichern</button><a href="{{ '/rohre/kardex/' ~ t.ID if t.ID else '/rohre/kardex' }}">Abbrechen</a></div>
+</form>
+{% endblock %}

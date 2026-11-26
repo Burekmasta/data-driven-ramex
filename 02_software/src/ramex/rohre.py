@@ -39,6 +39,16 @@ RX_ROHRTYP = sa.Table(
     sa.UniqueConstraint("MASSE", "GROESSE", "WERKZEUGART", name="UQ_RX_Rohrtyp"),
 )
 
+RX_KARDEX_TABLAR = sa.Table(
+    "RX_KardexTablar", metadata,
+    sa.Column("ID", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("NUMMER", sa.Unicode(20), nullable=False, unique=True),  # Tablarnummer, z. B. 119
+    sa.Column("GERAET", sa.Unicode(20)),                               # Kardex-Gerät, z. B. G8
+    sa.Column("FAECHER", sa.Integer, nullable=False, default=8),       # Fächer S1..Sn, je Fach ein Satz
+    sa.Column("TYP_ID", sa.Integer, sa.ForeignKey("RX_Rohrtyp.ID")),   # Rohrtyp, für den das Tablar gedacht ist
+    sa.Column("BEMERKUNG", sa.Unicode(200)),
+)
+
 RX_ROHRSATZ = sa.Table(
     "RX_Rohrsatz", metadata,
     sa.Column("ID", sa.Integer, primary_key=True, autoincrement=True),
@@ -59,6 +69,8 @@ RX_ROHRSATZ = sa.Table(
     sa.Column("ENTSORGUNGSGRUND", sa.Unicode(60)),
     sa.Column("BEMERKUNG", sa.Unicode(1000)),
     sa.Column("ALT_ID", sa.Integer),                               # ID in Bestandsführung.accdb
+    sa.Column("TABLAR_ID", sa.Integer, sa.ForeignKey("RX_KardexTablar.ID")),   # im Kardex: Tablar …
+    sa.Column("FACH", sa.Integer),                                             # … und Fach (S1 = 1); leer = unbekannt
 )
 
 RX_ROHREREIGNIS = sa.Table(
@@ -87,7 +99,7 @@ RX_LAGERARTIKEL = sa.Table(
     sa.Column("EINHEIT", sa.Unicode(20), nullable=False, default="Stück"),
 )
 
-ROHR_TABELLEN = [RX_ROHRTYP, RX_ROHRSATZ, RX_ROHREREIGNIS, RX_LAGERARTIKEL]
+ROHR_TABELLEN = [RX_ROHRTYP, RX_KARDEX_TABLAR, RX_ROHRSATZ, RX_ROHREREIGNIS, RX_LAGERARTIKEL]
 
 NEU, GEBRAUCHT, AKTIV, STRAHLEN, ENTSORGT = "neu", "gebraucht", "aktiv", "bereit_sandstrahlen", "entsorgt"
 ZUSTAENDE = {NEU: "Neu", GEBRAUCHT: "Gebraucht", AKTIV: "Im Einsatz", STRAHLEN: "Bereit zum Sandstrahlen",
@@ -100,7 +112,12 @@ EREIGNIS_TEXT = {
     "angelegt": "Angelegt", "eingelagert": "Eingelagert", "sandgestrahlt": "Sandgestrahlt", "eingebaut": "Eingebaut",
     "auftrag": "Neuer Fertigungsauftrag", "umgebaut": "In anderen Extruder eingebaut", "ausgebaut": "Ausgebaut",
     "meter": "Meter gemeldet", "entsorgt": "Entsorgt", "korrektur": "Korrektur", "import": "Übernahme aus Access",
+    "entnommen": "Aus dem Kardex entnommen", "umgelagert": "Im Kardex umgelagert",
 }
+
+
+def kardex_ort(nummer: str, fach: int | None) -> str:
+    return f"Kardex Tablar {nummer}" + (f" · S{fach}" if fach else "")
 
 
 class RohrFehler(ValueError):
@@ -153,6 +170,12 @@ class RohrRepo:
 
     def init_tabellen(self) -> None:
         metadata.create_all(self.engine, tables=ROHR_TABELLEN)
+        # Bestehende RX_Rohrsatz-Tabelle (vor Einführung der Kardex-Fächer angelegt) um die Spalten ergänzen
+        vorhanden = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Rohrsatz")}
+        with self.engine.begin() as c:
+            for name, typ in (("TABLAR_ID", "INTEGER"), ("FACH", "INTEGER")):
+                if name not in vorhanden:
+                    c.execute(sa.text(f"ALTER TABLE RX_Rohrsatz ADD {name} {typ} NULL"))
 
     # ------------------------------------------------------------------ Lesen
     def _q(self) -> sa.Select:
@@ -287,6 +310,9 @@ class RohrRepo:
         return dict(r)
 
     def _setzen(self, c: Connection, satz_id: int, **werte: Any) -> None:
+        if "ORT" in werte and not str(werte["ORT"] or "").startswith("Kardex"):
+            werte.setdefault("TABLAR_ID", None)      # verlässt den Kardex: Fach wird frei
+            werte.setdefault("FACH", None)
         c.execute(RX_ROHRSATZ.update().where(RX_ROHRSATZ.c.ID == satz_id).values(**werte))
 
     def _meter_buchen(self, c: Connection, s: dict[str, Any], meter: float) -> dict[str, float]:
@@ -320,8 +346,8 @@ class RohrRepo:
         return ids
 
     def aktion(self, satz_id: int, aktion: str, *, anlage: str = "", auftrag: str = "", material: str = "",
-               meter: Any = None, grund: str = "", tablar: str = "", bemerkung: str | None = None,
-               benutzer: str = "", quelle: str = "manuell") -> str:
+               meter: Any = None, grund: str = "", tablar: str = "", fach: Any = None,
+               bemerkung: str | None = None, benutzer: str = "", quelle: str = "manuell") -> str:
         """Alle Aktionen aus dem Bearbeiten-Dialog. Gibt die Erfolgsmeldung zurück."""
         m = _meter(meter)
         with self.engine.begin() as c:
@@ -400,24 +426,28 @@ class RohrRepo:
             if aktion in ("strahlen_einlagern", "einlagern"):
                 if s["ZUSTAND"] == AKTIV:
                     raise RohrFehler("Das Werkzeug muss zunächst ausgebaut werden!")
-                platz = tablar.strip() or s["KARDEX_TABLAR"] or ""
+                platz = str(tablar or "").strip() or s["KARDEX_TABLAR"] or ""
                 if not platz:
                     raise RohrFehler("Kardex-Tablar angeben (beim Rohrtyp ist keiner hinterlegt)")
-                ort = f"Kardex Tablar {platz}"
+                lage = self._kardex_platz(c, platz, fach, satz_id)
+                ort = kardex_ort(platz, lage.get("FACH"))
                 if aktion == "einlagern":
-                    if s["ORT"] == ort:
+                    if s["ORT"] == ort or (lage.get("TABLAR_ID") and s["TABLAR_ID"] == lage["TABLAR_ID"]
+                                           and s["FACH"] == lage.get("FACH")):
                         raise RohrFehler("Das Werkzeug befindet sich bereits im Kardex!")
-                    self._setzen(c, satz_id, ORT=ort, **bem)
+                    self._setzen(c, satz_id, ORT=ort, **lage, **bem)
                     self._ereignis(c, satz_id, "eingelagert", ort=ort, benutzer=benutzer, bemerkung=bemerkung)
                     return f"{name} im {ort} eingelagert."
                 strahl = (s["SANDSTRAHLUNGEN"] or 0) + 1
                 self._setzen(c, satz_id, SANDSTRAHLUNGEN=strahl, METER_ZYKLUS=0, ORT=ort,
-                             ZUSTAND=GEBRAUCHT if strahl > 1 else NEU, **bem)
+                             ZUSTAND=GEBRAUCHT if strahl > 1 else NEU, **lage, **bem)
                 self._ereignis(c, satz_id, "sandgestrahlt", benutzer=benutzer)
                 self._ereignis(c, satz_id, "eingelagert", ort=ort, benutzer=benutzer, bemerkung=bemerkung)
                 hinweis = ""
                 if s["MAX_STRAHLUNGEN"] and strahl >= s["MAX_STRAHLUNGEN"]:
                     hinweis = f" Achtung: {strahl} Sandstrahlungen – Grenze des Rohrtyps erreicht."
+                if lage:
+                    return f"{name} gestrahlt und in {ort} eingelagert.{hinweis}"
                 return f"{name} gestrahlt. Bitte in {ort} einlagern.{hinweis}"
 
             if aktion == "entsorgen":
@@ -437,6 +467,33 @@ class RohrRepo:
                 self._setzen(c, satz_id, **bem)
                 return "Bemerkung gespeichert."
             raise RohrFehler(f"Unbekannte Aktion {aktion}")
+
+    def _kardex_platz(self, c: Connection, nummer: str, fach: Any, satz_id: int) -> dict[str, Any]:
+        """Tablar + Fach prüfen. Ist das Tablar angelegt, braucht der Satz ein freies Fach (ohne Angabe: das erste
+        freie). Nicht angelegte Tablare (Altdaten) werden wie bisher nur als Ort-Text geführt."""
+        t = c.execute(sa.select(RX_KARDEX_TABLAR).where(RX_KARDEX_TABLAR.c.NUMMER == nummer)).mappings().first()
+        if t is None:
+            if fach not in (None, ""):
+                raise RohrFehler(f"Tablar {nummer} ist nicht angelegt (Kardex → Tablar anlegen)")
+            return {}
+        belegt = {r[0]: r[1] for r in c.execute(sa.select(RX_ROHRSATZ.c.FACH, RX_ROHRSATZ.c.BEZEICHNUNG).where(
+            RX_ROHRSATZ.c.TABLAR_ID == t["ID"], RX_ROHRSATZ.c.FACH.is_not(None), RX_ROHRSATZ.c.ID != satz_id,
+            RX_ROHRSATZ.c.ZUSTAND != ENTSORGT)).all()}
+        if fach in (None, ""):
+            frei = [n for n in range(1, t["FAECHER"] + 1) if n not in belegt]
+            if not frei:
+                raise RohrFehler(f"Tablar {nummer} ist voll ({t['FAECHER']} Fächer belegt)")
+            nr = frei[0]
+        else:
+            try:
+                nr = int(str(fach).upper().lstrip("S"))
+            except ValueError:
+                raise RohrFehler("Fach: S1 bis S8") from None
+            if not 1 <= nr <= t["FAECHER"]:
+                raise RohrFehler(f"Tablar {nummer} hat nur die Fächer S1 bis S{t['FAECHER']}")
+            if nr in belegt:
+                raise RohrFehler(f"Fach S{nr} in Tablar {nummer} ist schon belegt ({belegt[nr]})")
+        return {"TABLAR_ID": t["ID"], "FACH": nr}
 
     def meter_fuer_anlage(self, anlage: str, meter: Any, *, quelle: str = "manuell", benutzer: str = "") -> str:
         """Einstieg für PM Quality Live: produzierte Meter einer Anlage dem eingebauten Satz gutschreiben."""

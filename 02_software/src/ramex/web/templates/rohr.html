@@ -4,7 +4,7 @@
 {% block inhalt %}
 <p class="sek"><a href="/rohre">Rohrsätze</a> · {{ s.WERKZEUGART }} {{ s.GROESSE }} · {{ s.MASSE }}</p>
 <div class="pid">{{ s.BEZEICHNUNG }}</div>
-<p class="status {{ {'aktiv': 'ok', 'bereit_sandstrahlen': 'warn', 'entsorgt': 'err'}.get(s.ZUSTAND, 'neutral') }}" style="margin-top:8px">{{ zustaende[s.ZUSTAND] }} · {{ s.ORT }}</p>
+<p class="status {{ {'aktiv': 'ok', 'bereit_sandstrahlen': 'warn', 'entsorgt': 'err'}.get(s.ZUSTAND, 'neutral') }}" style="margin-top:8px">{{ zustaende[s.ZUSTAND] }} · {% if s.TABLAR_ID %}<a href="/rohre/kardex/{{ s.TABLAR_ID }}{{ '?neu=' ~ s.FACH if s.FACH }}">{{ s.ORT }}</a>{% else %}{{ s.ORT }}{% endif %}</p>
 {% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
 
 <dl class="eckdaten">

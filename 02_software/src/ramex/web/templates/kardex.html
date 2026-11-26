@@ -1,0 +1,121 @@
+{% extends "basis.html" %}
+{% block titel %}Kardex{% endblock %}
+{% macro farblegende() %}
+<div class="legende kx-legende" aria-label="Legende">
+  <span><i class="kx-punkt f-neu"></i>Neu</span>
+  <span><i class="kx-punkt f-gebraucht"></i>Gebraucht</span>
+  <span><i class="kx-punkt f-strahlen"></i>Bereit zum Sandstrahlen</span>
+  <span><i class="kx-punkt f-grenze"></i>Sandstrahl-Grenze erreicht</span>
+  <span><i class="kx-punkt frei"></i>Frei</span>
+</div>
+{% endmacro %}
+{% block inhalt %}
+<p class="sek"><a href="/rohre">Rohrsätze</a></p>
+<div class="kx-kopf">
+  <div>
+    <h1>Kardex</h1>
+    <p class="sek">Tablar antippen, dann das Fach, aus dem du einen Satz nimmst oder in das du einen legst.</p>
+  </div>
+  <div class="kx-werkzeug">
+    <input type="search" id="kx-suche" placeholder="Maß oder Satz suchen" aria-label="Tablare filtern" autocomplete="off">
+    <a class="knopf sekundaer" href="/rohre/kardex/neu">Tablar anlegen</a>
+  </div>
+</div>
+
+<div class="kennzahlen kx-zahlen">
+  <div><span class="zahl">{{ k.tablare }}</span><span class="sek">Tablare</span></div>
+  <div><span class="zahl">{{ k.belegt }}</span><span class="sek">Sätze eingelagert</span></div>
+  <div><span class="zahl">{{ k.frei }}</span><span class="sek">Fächer frei</span></div>
+  <a href="#einlagern"><span class="zahl">{{ einlagern | length }}</span><span class="sek">zum Einlagern</span></a>
+  {% if k.ohne_fach %}<div><span class="zahl">{{ k.ohne_fach }}</span><span class="sek">Fach unbekannt</span></div>{% endif %}
+</div>
+
+{{ farblegende() }}
+
+{% if not tablare %}
+<div class="leer-zustand">
+  <h2>Noch keine Tablare angelegt</h2>
+  <p class="sek">Aus dem Bestand lassen sich die Tablare automatisch anlegen: alle Nummern, die bei den Sätzen als Ort „Kardex Tablar …“ stehen, plus die Standard-Tablare der Rohrtypen – mit je 8 Fächern.</p>
+  <form method="post" action="/rohre/kardex/aus-bestand"><button class="primaer" type="submit">Tablare aus dem Bestand anlegen</button></form>
+</div>
+{% else %}
+<div class="kx-raster" id="kx-raster">
+  {% for t in tablare %}
+  <a class="kx-tablar{% if not t.frei %} voll{% endif %}" href="/rohre/kardex/{{ t.ID }}" data-such="{{ t.suchtext }}">
+    <div class="kx-t-kopf">
+      <span class="kx-nr">T {{ t.NUMMER }}</span>
+      {% if t.GERAET %}<span class="kx-geraet">{{ t.GERAET }}</span>{% endif %}
+      <span class="kx-belegung"><b>{{ t.belegt }}</b>/{{ t.FAECHER }}</span>
+    </div>
+    <div class="kx-typ">{{ t.typ_text }}</div>
+    <div class="kx-mini" aria-label="{{ t.belegt }} von {{ t.FAECHER }} Fächern belegt">
+      {% for haelfte in t.haelften %}
+      <div class="kx-mini-h">
+        {% for n in haelfte %}{% set f = t.faecher[n - 1] %}
+        <span class="kx-mini-f {{ 'f-' ~ f.satz.farbe if f.satz else 'frei' }}" title="S{{ n }}{{ ': ' ~ f.satz.BEZEICHNUNG if f.satz else ' frei' }}"></span>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="kx-t-fuss">
+      {% if t.frei %}<span>{{ t.frei }} frei</span>{% else %}<span>voll</span>{% endif %}
+      {% if t.ohne_fach %}<span class="kx-warn">{{ t.ohne_fach | length }} Fach unbekannt</span>{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+<p class="sek kx-keine" id="kx-keine" hidden>Kein Tablar passt zur Suche.</p>
+{% endif %}
+
+<h2 id="einlagern">Zum Einlagern</h2>
+<p class="sek">Sätze, die neu angeliefert oder ausgebaut an der Ramex liegen. Ein Tipp legt den Satz in das vorgeschlagene freie Fach{% if einlagern %} – Sätze „bereit zum Sandstrahlen“ werden dabei als gestrahlt gebucht{% endif %}.</p>
+{% if einlagern %}
+<ul class="kx-liste">
+  {% for s in einlagern %}
+  <li>
+    <i class="kx-punkt f-{{ s.farbe }}"></i>
+    <a class="mono" href="/rohre/{{ s.ID }}">{{ s.BEZEICHNUNG }}</a>
+    <span class="sek">{{ zustaende[s.ZUSTAND] }} · {{ s.SANDSTRAHLUNGEN }}× gestrahlt</span>
+    {% if s.vorschlag %}
+    <form method="post" action="/rohre/kardex/einlagern">
+      <input type="hidden" name="satz_id" value="{{ s.ID }}">
+      <input type="hidden" name="tablar_id" value="{{ s.vorschlag.tablar_id }}">
+      <input type="hidden" name="fach" value="{{ s.vorschlag.fach }}">
+      <button class="sekundaer klein" type="submit">{{ "Gestrahlt einlagern" if s.ZUSTAND == "bereit_sandstrahlen" else "Einlagern" }} → T {{ s.vorschlag.nummer }} · S{{ s.vorschlag.fach }}</button>
+    </form>
+    {% else %}
+    <span class="sek">Kein freies Fach für diesen Typ – Tablar antippen und Fach wählen</span>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="leer">Nichts zum Einlagern.</p>
+{% endif %}
+
+{% if ohne_tablar %}
+<h2>Im Kardex, Tablar unbekannt</h2>
+<p class="sek">Aus den Altdaten steht nur „Kardex Tablar“ ohne Nummer. Satz öffnen und einlagern, sobald er gefunden ist.</p>
+<ul class="kx-liste">
+  {% for s in ohne_tablar %}
+  <li><i class="kx-punkt f-{{ s.farbe }}"></i><a class="mono" href="/rohre/{{ s.ID }}">{{ s.BEZEICHNUNG }}</a><span class="sek">{{ s.ORT }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<script>
+(function () {
+  var feld = document.getElementById("kx-suche"), karten = document.querySelectorAll(".kx-tablar"),
+      keine = document.getElementById("kx-keine");
+  if (!feld) return;
+  feld.addEventListener("input", function () {
+    var q = feld.value.trim().toLowerCase().replace(/,/g, ","), n = 0;
+    karten.forEach(function (k) {
+      var treffer = !q || k.dataset.such.indexOf(q) >= 0;
+      k.hidden = !treffer; if (treffer) n++;
+    });
+    if (keine) keine.hidden = n > 0;
+  });
+})();
+</script>
+{% endblock %}

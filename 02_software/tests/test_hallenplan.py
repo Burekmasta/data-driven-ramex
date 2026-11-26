@@ -10,7 +10,9 @@ from ramex.web import create_app
 
 from conftest import lk_messung, lk_schema
 
-JETZT = dt.datetime(2026, 11, 25, 12, 30)
+JETZT = dt.datetime(2026, 11, 25, 12, 30)      # feste Zeit für die reinen Logiktests (Stundengrenzen!)
+# Datenbank-Daten für die Webseiten relativ zur echten Uhrzeit – die Seite rechnet mit datetime.now()
+BASIS = dt.datetime.now().replace(second=0, microsecond=0)
 
 
 def test_teilenummer_wie_vba():
@@ -47,11 +49,11 @@ def test_ohne_messung_blau_ohne_timer():
 def lk(repo) -> LeistungskennwerteRepo:
     lk_schema(repo.engine)
     e = repo.engine
-    lk_messung(e, "17469", "A1", "70789518", JETZT - dt.timedelta(hours=30))
-    lk_messung(e, "17469", "A2", "70789518", JETZT - dt.timedelta(hours=3))        # jüngste zählt
-    lk_messung(e, "8169", "B1", "70000001", JETZT - dt.timedelta(hours=2), "NIO")
+    lk_messung(e, "17469", "A1", "70789518", BASIS - dt.timedelta(hours=30))
+    lk_messung(e, "17469", "A2", "70789518", BASIS - dt.timedelta(hours=3))        # jüngste zählt
+    lk_messung(e, "8169", "B1", "70000001", BASIS - dt.timedelta(hours=2), "NIO")
     lk_messung(e, "8169", "B1", "70000001", None)    # leeres Datum: ORDER BY sortiert es nach vorn
-    lk_messung(e, "7772", "C1", "70000002", JETZT, abteilung="Andere Insel")         # andere Abteilung
+    lk_messung(e, "7772", "C1", "70000002", BASIS, abteilung="Andere Insel")         # andere Abteilung
     with e.begin() as c:
         c.execute(sa.text("INSERT INTO RAMEX (Maschine, Stillstand) VALUES ('17469', 0), ('8169', 0), ('7772', 1)"))
     return LeistungskennwerteRepo(e)
@@ -61,8 +63,8 @@ def test_letzte_messung_je_maschine(lk):
     m = lk.letzte_messungen("Insel 4 RAM")
     assert set(m) == {"17469", "8169"}
     assert m["17469"].auftrag == "A2"
-    assert m["8169"].datum == JETZT - dt.timedelta(hours=2) and m["8169"].nio == "NIO"
-    h = hallenstatus(lk, "Insel 4 RAM", ["17469", "8169", "7772"], {"70789518": 8.0}, JETZT)
+    assert m["8169"].datum == BASIS - dt.timedelta(hours=2) and m["8169"].nio == "NIO"
+    h = hallenstatus(lk, "Insel 4 RAM", ["17469", "8169", "7772"], {"70789518": 8.0}, BASIS)
     assert h.status["17469"].zustand is Zustand.IO and h.status["17469"].rest_h == 5
     assert h.status["7772"].zustand is Zustand.STILLSTAND
 

@@ -9,6 +9,7 @@
   </div>
   <div class="leiste" style="margin:0">
     <a class="knopf primaer" href="/rohre/neu">Sätze anlegen</a>
+    <a class="knopf sekundaer" href="/rohre/kardex">Kardex</a>
     <a class="knopf sekundaer" href="/rohre/auswertung">Auswertung</a>
   </div>
 </div>
@@ -50,7 +51,7 @@
     <tr>
       <td class="mono"><a href="/rohre/{{ s.ID }}">{{ s.BEZEICHNUNG }}</a></td>
       <td><span class="status {{ {'aktiv': 'ok', 'bereit_sandstrahlen': 'warn', 'entsorgt': 'err'}.get(s.ZUSTAND, 'neutral') }}">{{ zustaende[s.ZUSTAND] }}</span></td>
-      <td>{{ s.ORT }}</td>
+      <td>{% if s.TABLAR_ID %}<a href="/rohre/kardex/{{ s.TABLAR_ID }}{{ '?neu=' ~ s.FACH if s.FACH }}">{{ s.ORT }}</a>{% else %}{{ s.ORT }}{% endif %}</td>
       <td class="mono">{{ s.SANDSTRAHLUNGEN }}</td>
       <td>{{ standzeit(s.standzeit) }}</td>
       <td class="mono">{{ '%.0f' | format(s.METER_GESAMT or 0) }}</td>

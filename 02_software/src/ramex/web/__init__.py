@@ -125,8 +125,8 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
 
     def seite(request: Request, name: str, **ctx: Any) -> HTMLResponse:
         code = request.query_params.get("m")
-        if code in ("rohr_ok", "demo_ok", "demo_err"):
-            ctx.setdefault("meldung", ("err" if code == "demo_err" else "ok",
+        if code in ("rohr_ok", "rohr_err", "demo_ok", "demo_err"):
+            ctx.setdefault("meldung", ("err" if code.endswith("_err") else "ok",
                                        request.query_params.get("t", "Gespeichert.")[:300]))
         ctx.setdefault("meldung", MELDUNGEN.get(code) if code else None)
         return tpl.TemplateResponse(request, name, {"cfg": cfg, "pfad": request.url.path, "demo_modus": demo,
@@ -146,7 +146,9 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
                                     prozess=prozess))
     if rohre is not None:
+        from .kardex import kardex_router
         from .rohre import rohre_router
+        app.include_router(kardex_router(cfg, rohre, stamm, seite))   # vor /rohre/{satz_id}
         from ..benachrichtigung import Mailer
         app.include_router(rohre_router(cfg, rohre, stamm, Mailer(cfg.mail), seite))
     if mess is not None:

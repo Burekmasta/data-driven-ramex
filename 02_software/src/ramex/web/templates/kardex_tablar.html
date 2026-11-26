@@ -1,0 +1,184 @@
+{% extends "basis.html" %}
+{% from "_makros.html" import standzeit %}
+{% block titel %}Tablar {{ t.NUMMER }}{% endblock %}
+{% macro einlage_knopf(s, fach, was="einlagern") %}
+<form method="post" action="/rohre/kardex/{{ t.ID }}/fach/{{ fach }}">
+  <input type="hidden" name="was" value="{{ was }}"><input type="hidden" name="satz_id" value="{{ s.ID }}">
+  <button class="kx-wahl" type="submit">
+    <i class="kx-punkt f-{{ s.farbe }}"></i>
+    <span class="mono">{{ s.BEZEICHNUNG }}</span>
+    <span class="sek">{% if was == "zuordnen" %}liegt hier – Fach S{{ fach }} bestätigen{% elif s.ZUSTAND == "bereit_sandstrahlen" %}gestrahlt einlagern{% else %}{{ zustaende[s.ZUSTAND] }} · {{ s.SANDSTRAHLUNGEN }}× gestrahlt{% endif %}</span>
+  </button>
+</form>
+{% endmacro %}
+{% block inhalt %}
+<div class="kx-nav">
+  <a href="/rohre/kardex">Kardex</a>
+  <span class="kx-blaettern">
+    {% if vorher %}<a href="/rohre/kardex/{{ vorher.ID }}" aria-label="Tablar {{ vorher.NUMMER }}">‹ T {{ vorher.NUMMER }}</a>{% endif %}
+    {% if nachher %}<a href="/rohre/kardex/{{ nachher.ID }}" aria-label="Tablar {{ nachher.NUMMER }}">T {{ nachher.NUMMER }} ›</a>{% endif %}
+  </span>
+</div>
+
+<div class="kx-kopf">
+  <div>
+    <h1>Tablar {{ t.NUMMER }}{% if t.GERAET %} <span class="kx-geraet gross">{{ t.GERAET }}</span>{% endif %}</h1>
+    <p class="sek">{{ t.typ_text }} · <b>{{ t.belegt }}</b> von {{ t.FAECHER }} Fächern belegt{% if t.BEMERKUNG %} · {{ t.BEMERKUNG }}{% endif %}</p>
+  </div>
+  <a class="sek" href="/rohre/kardex/{{ t.ID }}/bearbeiten">Tablar bearbeiten</a>
+</div>
+
+<div class="legende kx-legende">
+  <span><i class="kx-punkt f-neu"></i>Neu</span>
+  <span><i class="kx-punkt f-gebraucht"></i>Gebraucht</span>
+  <span><i class="kx-punkt f-strahlen"></i>Bereit zum Sandstrahlen</span>
+  <span><i class="kx-punkt f-grenze"></i>Sandstrahl-Grenze erreicht</span>
+  <span><i class="kx-punkt frei"></i>Frei</span>
+</div>
+
+<div class="kx-tray" aria-label="Tablar {{ t.NUMMER }}, hinten oben, vorne unten">
+  <span class="kx-richtung sek">hinten</span>
+  <div class="kx-haelften">
+    {% for haelfte in t.haelften %}
+    <div class="kx-haelfte">
+      {% for n in haelfte %}{% set s = t.faecher[n - 1].satz %}
+      <button type="button" class="kx-fach {{ 'f-' ~ s.farbe if s else 'frei' }}{% if neu == n | string %} markiert{% endif %}"
+              data-dialog="fach-{{ n }}" aria-haspopup="dialog">
+        <span class="kx-fnr">S{{ n }}</span>
+        {% if s %}
+        <span class="kx-buendel" aria-hidden="true"></span>
+        <span class="kx-finfo">
+          <span class="kx-fname mono">{{ s.BEZEICHNUNG }}</span>
+          <span class="kx-fmeta">{{ zustaende[s.ZUSTAND] }} · {{ s.SANDSTRAHLUNGEN }}× gestrahlt · {{ "{:,.0f}".format(s.METER_GESAMT or 0).replace(",", ".") }} m</span>
+        </span>
+        {% else %}
+        <span class="kx-finfo"><span class="kx-frei">Frei</span><span class="kx-fmeta">antippen zum Einlagern</span></span>
+        {% endif %}
+      </button>
+      {% endfor %}
+      <div class="kx-schild mono">{{ t.MASSE or "" }} S{{ haelfte[-1] }}–{{ haelfte[0] }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <span class="kx-richtung sek">vorne · T {{ t.NUMMER }}</span>
+</div>
+
+{% if t.ohne_fach %}
+<section class="kx-ohne">
+  <h2>Fach unbekannt <span class="sek">{{ t.ohne_fach | length }}</span></h2>
+  <p class="sek">Diese Sätze liegen laut Altdaten in Tablar {{ t.NUMMER }}, das Fach ist aber nicht bekannt. Freies Fach antippen und „Fach bestätigen“ wählen – oder den Satz unten direkt zuordnen.</p>
+  <ul class="kx-liste">
+    {% for s in t.ohne_fach %}
+    <li><i class="kx-punkt f-{{ s.farbe }}"></i><a class="mono" href="/rohre/{{ s.ID }}">{{ s.BEZEICHNUNG }}</a>
+      <span class="sek">{{ zustaende[s.ZUSTAND] }}</span>
+      {% set frei = t.faecher | rejectattr("satz") | map(attribute="nr") | list %}
+      {% if frei %}
+      <form method="post" action="/rohre/kardex/{{ t.ID }}/fach/{{ frei[0] }}" class="kx-inline">
+        <input type="hidden" name="was" value="zuordnen"><input type="hidden" name="satz_id" value="{{ s.ID }}">
+        <button class="sekundaer klein" type="submit">liegt in S{{ frei[0] }}</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/rohre/kardex/{{ t.ID }}/fach/0" class="kx-inline">
+        <input type="hidden" name="was" value="entnehmen"><input type="hidden" name="satz_id" value="{{ s.ID }}">
+        <button class="sekundaer klein" type="submit">nicht da – entnommen</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{# ----------------------------------------------------------------- Dialoge je Fach #}
+{% for f in t.faecher %}{% set n = f.nr %}{% set s = f.satz %}
+<dialog class="kx-dialog" id="fach-{{ n }}" aria-labelledby="fach-{{ n }}-titel">
+  <div class="kx-d-kopf">
+    <div>
+      <p class="sek">Tablar {{ t.NUMMER }} · Fach S{{ n }}</p>
+      <h2 id="fach-{{ n }}-titel">{{ s.BEZEICHNUNG if s else "Frei" }}</h2>
+    </div>
+    <button type="button" class="kx-schliessen" data-schliessen aria-label="Schließen">Schließen</button>
+  </div>
+  {% if s %}
+  <dl class="werte">
+    <div><dt>Zustand</dt><dd><i class="kx-punkt f-{{ s.farbe }}"></i>{{ zustaende[s.ZUSTAND] }}</dd></div>
+    <div><dt>Sandgestrahlt</dt><dd>{{ s.SANDSTRAHLUNGEN }}×{% if s.MAX_STRAHLUNGEN %} von {{ s.MAX_STRAHLUNGEN }}{% endif %}</dd></div>
+    <div><dt>Meter gesamt</dt><dd>{{ "{:,.0f}".format(s.METER_GESAMT or 0).replace(",", ".") }} m</dd></div>
+    <div><dt>Standzeit</dt><dd>{{ standzeit(s.standzeit) }}</dd></div>
+  </dl>
+  <form method="post" action="/rohre/kardex/{{ t.ID }}/fach/{{ n }}" class="kx-d-block">
+    <input type="hidden" name="was" value="entnehmen"><input type="hidden" name="satz_id" value="{{ s.ID }}">
+    <button class="primaer gross" type="submit">Entnehmen</button>
+    <span class="sek">Fach S{{ n }} wird frei, der Satz liegt dann an der Ramex.</span>
+  </form>
+  {% set moegliche = aktionen_fuer(s) %}
+  <form method="post" action="/rohre/kardex/{{ t.ID }}/fach/{{ n }}" class="kx-d-block">
+    <input type="hidden" name="satz_id" value="{{ s.ID }}">
+    <h3>Direkt einbauen</h3>
+    <div class="kx-d-reihe">
+      <select name="anlage" aria-label="Extruder" required>
+        <option value="">Extruder wählen</option>
+        {% for a in anlagen %}<option value="{{ a.key }}">{{ a.key }} – {{ a.name }}</option>{% endfor %}
+      </select>
+      <input name="auftrag" placeholder="Auftrag (optional)" aria-label="Auftrag">
+    </div>
+    <div class="kx-d-reihe">
+      {% if "einbauen" in moegliche %}<button class="sekundaer" type="submit" name="was" value="einbauen">Einbauen</button>{% endif %}
+      <button class="sekundaer" type="submit" name="was" value="strahlen_einbauen">Sandstrahlen &amp; einbauen</button>
+    </div>
+  </form>
+  <form method="post" action="/rohre/kardex/{{ t.ID }}/fach/{{ n }}" class="kx-d-block">
+    <input type="hidden" name="was" value="umlagern"><input type="hidden" name="satz_id" value="{{ s.ID }}">
+    <h3>Umlagern</h3>
+    <div class="kx-d-reihe">
+      <select name="ziel" aria-label="Ziel-Fach" required>
+        <option value="">Freies Fach wählen</option>
+        {% for x, frei in ziele if frei %}
+        <optgroup label="T {{ x.NUMMER }} · {{ x.typ_text }}">
+          {% for nr in frei %}<option value="{{ x.ID }}:{{ nr }}">T {{ x.NUMMER }} · S{{ nr }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+      <button class="sekundaer" type="submit">Umlagern</button>
+    </div>
+  </form>
+  <p><a href="/rohre/{{ s.ID }}">Satzdetails und Historie</a></p>
+  {% else %}
+  {% if t.ohne_fach %}
+  <h3>Liegt einer dieser Sätze hier?</h3>
+  {% for s2 in t.ohne_fach %}{{ einlage_knopf(s2, n, "zuordnen") }}{% endfor %}
+  {% endif %}
+  <h3>Einlagern{% if passend %} – passender Rohrtyp{% endif %}</h3>
+  {% if passend %}
+    {% for s2 in passend %}{{ einlage_knopf(s2, n) }}{% endfor %}
+  {% else %}
+    <p class="sek">Kein Satz {% if t.MASSE %}{{ t.MASSE }} · {{ t.GROESSE }} {% endif %}liegt zum Einlagern an der Ramex.</p>
+  {% endif %}
+  {% if andere %}
+  <details class="kx-andere">
+    <summary>Andere Rohrtypen ({{ andere | length }})</summary>
+    {% for s2 in andere %}{{ einlage_knopf(s2, n) }}{% endfor %}
+  </details>
+  {% endif %}
+  {% endif %}
+</dialog>
+{% endfor %}
+
+<script>
+(function () {
+  document.querySelectorAll("[data-dialog]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var d = document.getElementById(b.dataset.dialog);
+      if (d && d.showModal) d.showModal();
+    });
+  });
+  document.querySelectorAll("dialog").forEach(function (d) {
+    d.addEventListener("click", function (e) { if (e.target === d) d.close(); });   // Tipp neben den Dialog
+    d.querySelectorAll("[data-schliessen]").forEach(function (x) { x.addEventListener("click", function () { d.close(); }); });
+  });
+  if (location.search.indexOf("m=") >= 0) {
+    var u = new URL(location.href); u.searchParams.delete("m"); u.searchParams.delete("t"); u.searchParams.delete("neu");
+    history.replaceState(null, "", u);
+  }
+})();
+</script>
+{% endblock %}
