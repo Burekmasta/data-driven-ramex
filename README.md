@@ -14,6 +14,7 @@ Werkzeuge (Rohrsätze) mit Standzeit führen – als ein System statt vieler Exc
 | `01_altsysteme/04_bestandsfuehrung_rohre/` | Bestandsführung der Rohrsätze (Access-Datenbank + Excel-Oberfläche) |
 | `01_altsysteme/_archiv/` | Original-Downloads |
 | `02_software/` | Das neue Python-System (Code, Tests, SQL-Skript, Beispielkonfiguration) – Details in `02_software/README.md` |
+| `03_migration/` | Welche Excel-Datei / welches VBA-Modul durch welchen Python-Code ersetzt wird – Übersicht in [`03_migration/README.md`](03_migration/README.md), kommentierter und bereinigter VBA-Code in `03_migration/vba/` |
 
 ## Demo starten
 
