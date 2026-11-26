@@ -75,6 +75,7 @@ class Konfig:
     spc_db_url: str = ""             # EKTB_SPC_Teilenummer
     ram_eg_empfaenger: list[str] = field(default_factory=list)   # Mail bei Eingriffsgrenzen RAM-Ex
     hallenplan_aktualisierung_s: int = 30
+    prozessdaten_quelle: str = ""    # "" = keine Kurven, "simulation" = Vorschau, später PM Quality Live
     messwerterfassung_pfad: str = r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"
 
 
@@ -130,6 +131,7 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
         spc_db_url=os.environ.get("RAMEX_SPC_DB_URL", roh.get("messwerterfassung", {}).get("spc_url", "")),
         ram_eg_empfaenger=list(roh.get("messwerterfassung", {}).get("ram_eg_empfaenger", [])),
         lk_db_url=os.environ.get("RAMEX_LK_DB_URL", roh.get("hallenplan", {}).get("url", "")),
+        prozessdaten_quelle=roh.get("prozessdaten", {}).get("quelle", ""),
         hallenplan_aktualisierung_s=int(roh.get("hallenplan", {}).get("aktualisierung_sekunden", 30)),
         messwerterfassung_pfad=roh.get("hallenplan", {}).get(
             "messwerterfassung_pfad", r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"),

@@ -72,14 +72,18 @@ def test_ohne_datenbank_trotzdem_plan():
     assert h.fehler and h.status == {}
 
 
-@pytest.fixture
-def client(cfg, repo, stamm, lk):
+def anlagen_mit_position(stamm) -> None:
     b = stamm.bereiche()[0]
     stamm.speichere_bereich(b["ID"], name=b["NAME"], abteilung_id=b["ABTEILUNG_ID"], drucker_id=b["DRUCKER_ID"],
                             lk_abteilung="Insel 4 RAM")
     for key, nr, x, y in (("EX1", "17469", 885, 157), ("EX2", "8169", 664, 158), ("EX4", "7772", 466, 306)):
         stamm.speichere_anlage(key, name=f"Extruder {key}", bereich_id=b["ID"], pruefungen=["Flachzug"],
                                maschinennr=nr, pos_x=x, pos_y=y)
+
+
+@pytest.fixture
+def client(cfg, repo, stamm, lk):
+    anlagen_mit_position(stamm)
     return TestClient(create_app(cfg, repo, stamm, lk))
 
 

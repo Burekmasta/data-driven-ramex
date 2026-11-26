@@ -41,6 +41,12 @@ aktualisierung_sekunden = 30
 # Pfad zur Messwerterfassung je Maschine (wird im Detailfenster zum Kopieren angezeigt)
 messwerterfassung_pfad = 'K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm'
 
+[prozessdaten]
+# Druck und Temperaturzonen 1–4 im Hallenplan und in der Extruder-Detailansicht.
+# ""           = keine Kurven
+# "simulation" = erfundene, aber plausible Kurven (Vorschau, bis PM Quality Live angebunden ist)
+quelle = ""
+
 [messwerterfassung]
 # Ersetzt die Maschinen-Exceldateien K:\Messwerterfassung\<Insel>\<MaschNr>.xlsm
 # Eigener Datenbank-Benutzer mit Passwort über die Umgebung setzen, nicht hier eintragen.

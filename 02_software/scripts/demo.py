@@ -29,6 +29,7 @@ from ramex.rohre import RohrRepo, importiere_access, lese_accdb  # noqa: E402
 from ramex.messplatz import Entscheidung, MessService  # noqa: E402
 from ramex.messwerterfassung import RX_MESSAUFTRAG, LkMessRepo, MesswerteRepo, SpcRepo  # noqa: E402
 from ramex.web import create_app  # noqa: E402
+from ramex.prozessdaten import Simulation  # noqa: E402
 
 DEMO = ROOT / "demo"
 ACCDB = ROOT.parent / "01_altsysteme" / "04_bestandsfuehrung_rohre" / "Bestandsfuehrung_Rohre.accdb"
@@ -140,4 +141,7 @@ if __name__ == "__main__":
             print(f"Hinweis: Rohrsätze nicht geladen – {e}")
     print("Demo: http://localhost:8765/demo (Leitfaden)  –  Stammdaten-Passwort: demo")
     lk = LeistungskennwerteRepo(repo.engine)   # Demo: dieselbe SQLite-Datei
-    uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre, demo=True), host="127.0.0.1", port=8765)
+    # Prozesskurven bis zur Anbindung von PM Quality Live simuliert; ein paar Maschinen in anderen Zuständen
+    prozess = Simulation({"7773": "steht", "17645": "aufheizen", "18753": "abkuehlen", "7772": "bereit"})
+    uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre, demo=True, prozess=prozess),
+                host="127.0.0.1", port=8765)

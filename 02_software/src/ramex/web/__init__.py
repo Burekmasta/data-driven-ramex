@@ -104,7 +104,11 @@ class ProbeAnfrage(BaseModel):
 
 def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                lk: LeistungskennwerteRepo | None = None, mess: "MessService | None" = None,
-               rohre: "RohrRepo | None" = None, demo: bool = False) -> FastAPI:
+               rohre: "RohrRepo | None" = None, demo: bool = False, prozess: Any = None) -> FastAPI:
+    """prozess: Quelle für Druck/Temperaturen (ramex.prozessdaten); ohne Angabe aus [prozessdaten] quelle."""
+    if prozess is None and cfg.prozessdaten_quelle:
+        from ..prozessdaten import quelle_aus_konfig
+        prozess = quelle_aus_konfig(cfg.prozessdaten_quelle)
     app = FastAPI(title="RAMEX Probenverwaltung", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HIER / "static"), name="static")
     tpl = Jinja2Templates(directory=HIER / "templates")
@@ -138,7 +142,8 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     if demo:
         from .demo import demo_router
         app.include_router(demo_router(cfg, repo, seite))
-    app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre))
+    app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
+                                    prozess=prozess))
     if rohre is not None:
         from .rohre import rohre_router
         from ..benachrichtigung import Mailer

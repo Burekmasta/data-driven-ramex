@@ -312,3 +312,108 @@ button.klein { min-height: 36px; padding: 0 14px; font-size: 14px; }
 .mail summary { cursor: pointer; }
 .mail-betreff { font-weight: 600; }
 .mail iframe { width: 100%; height: 360px; border: 0; border-radius: var(--r-m); background: #fff; margin-top: 12px; }
+
+/* Prozesskurven – Druck neutral, Temperaturzonen in fester Reihenfolge (validierte Palette, eigene Dunkel-Stufen) */
+:root {
+  --s-druck: #1d1d1f; --s-t1: #2a78d6; --s-t2: #eb6834; --s-t3: #1baf7a; --s-t4: #eda100;
+  --b-laeuft: var(--ok); --b-aufheizen: var(--warn); --b-abkuehlen: #2a78d6; --b-bereit: var(--text-2); --b-steht: var(--text-3);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --s-druck: #f5f5f7; --s-t1: #3987e5; --s-t2: #d95926; --s-t3: #199e70; --s-t4: #c98500; --b-abkuehlen: #3987e5; }
+}
+.strich { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 8px; vertical-align: middle; background: var(--text-3); }
+.strich.s-druck { background: var(--s-druck); } .strich.s-t1 { background: var(--s-t1); }
+.strich.s-t2 { background: var(--s-t2); } .strich.s-t3 { background: var(--s-t3); } .strich.s-t4 { background: var(--s-t4); }
+
+.kurve { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--font); }
+.kurve .linie { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.kurve.klein .linie { stroke-width: 1.5; }
+.kurve .druck { stroke: var(--s-druck); stroke-width: 1.5; }
+.kurve .t1 { stroke: var(--s-t1); } .kurve .t2 { stroke: var(--s-t2); } .kurve .t3 { stroke: var(--s-t3); } .kurve .t4 { stroke: var(--s-t4); }
+.kurve .raster { stroke: var(--hairline); stroke-width: 1; }
+.kurve .raster.basis { stroke: var(--text-3); stroke-opacity: .5; }
+.kurve .tick { stroke: var(--text-3); }
+.kurve .achse { fill: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kurve .feldtitel { fill: var(--text-2); font-size: 13px; font-weight: 600; }
+.kurve .direkt { fill: var(--text); font-size: 12px; }
+.kurve .zukunft { fill: var(--text-3); fill-opacity: .08; }
+.kurve .jetzt { stroke: var(--text-2); stroke-width: 1; }
+.kurve .fadenkreuz { stroke: var(--text); stroke-width: 1; stroke-opacity: .5; pointer-events: none; }
+.kurve .marker line { stroke-width: 1.5; stroke-opacity: .7; }
+.kurve .marker.messung_io line, .kurve .marker.messung_io circle { stroke: var(--ok); fill: var(--ok); }
+.kurve .marker.messung_nio line, .kurve .marker.messung_nio circle { stroke: var(--err); fill: var(--err); }
+.kurve .marker.probe line { stroke: var(--text-3); stroke-dasharray: 2 3; }
+.kurve .marker.probe rect { fill: var(--text-2); }
+.kurve .marker.faellig line { stroke: var(--accent); stroke-dasharray: 5 4; stroke-opacity: 1; }
+.kurve .marker.faellig path { fill: var(--accent); }
+.kurve .marker circle, .kurve .marker rect, .kurve .marker path { stroke: var(--bg); stroke-width: 2; }
+.kurve .faellig-text { fill: var(--accent); font-weight: 600; }
+
+.b-punkt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--b-steht); }
+.b-laeuft { background: var(--b-laeuft); } .b-aufheizen { background: var(--b-aufheizen); }
+.b-abkuehlen { background: var(--b-abkuehlen); } .b-bereit { background: var(--b-bereit); }
+.b-steht { background: transparent; box-shadow: inset 0 0 0 1.5px var(--b-steht); } .b-unbekannt { background: var(--hairline); }
+.m-betrieb { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.betrieb { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.betrieb.gross { font-size: 15px; font-weight: 600; color: var(--text); }
+
+.prozess-kopf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 32px; margin-top: 48px; }
+.prozess-kopf h2 { margin: 0 0 8px; }
+.prozess-kopf p { max-width: 720px; margin: 0; }
+.kurven-legende { margin: 0; }
+.kurven-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-top: 24px; }
+.kurven-karte { display: block; padding: 16px; border-radius: var(--r-l); background: var(--bg-alt); color: var(--text); transition: transform .2s var(--ease); }
+.kurven-karte:hover { text-decoration: none; transform: translateY(-1px); }
+.kk-kopf { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; }
+.kk-key { font-weight: 600; }
+.kk-mess { margin-left: auto; font-size: 13px; color: var(--text-2); }
+.kk-mess .punkt { width: 8px; height: 8px; margin-right: 6px; }
+.kk-werte { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--text-2); }
+
+/* Extruder-Detailseite */
+main:has(.ex-kurve) { max-width: 1280px; }
+.ex-kopf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.ex-kopf h1 { margin: 0; }
+.ex-kopf p { margin: 4px 0 0; }
+.ex-status { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+.ex-status .status-zeile { margin: 0; }
+.aktionen-leiste { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 24px 0 0; padding: 16px 0; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
+.aktionen-leiste form { margin: 0; }
+.kurve-werkzeug { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin: 32px 0 16px; }
+.kurve-werkzeug h2 { margin: 0; }
+.segment { display: inline-flex; background: var(--bg-alt); border-radius: var(--r-m); padding: 3px; }
+.segment a { padding: 8px 16px; border-radius: 9px; font-size: 15px; color: var(--text); min-height: 38px; display: inline-flex; align-items: center; }
+.segment a:hover { text-decoration: none; }
+.segment a[aria-current] { background: var(--bg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+@media (prefers-color-scheme: dark) { .segment a[aria-current] { background: #3a3a3c; } }
+.kanaele { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.kanal { display: flex; flex-direction: column; gap: 2px; }
+.kanal-name { font-size: 13px; color: var(--text-2); }
+.kanal-wert { font-size: 28px; font-weight: 600; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
+.kanal-wert .sek { font-size: 15px; font-weight: 400; letter-spacing: 0; }
+.kurve-rahmen { position: relative; padding: 16px 8px 8px; border-radius: var(--r-l); background: var(--bg-alt); touch-action: pan-y; }
+.kurve-tooltip {
+  position: absolute; z-index: 2; min-width: 180px; padding: 10px 12px; border-radius: var(--r-m); pointer-events: none;
+  background: var(--bg); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.12); font-size: 13px;
+}
+.kurve-tooltip div { display: flex; align-items: center; gap: 0; padding: 2px 0; }
+.kurve-tooltip b { margin-left: auto; padding-left: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kurve-tooltip .tt-zeit { color: var(--text-2); margin-bottom: 4px; }
+.mk { display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px; border-radius: 50%; }
+.mk-io { background: var(--ok); } .mk-nio { background: var(--err); }
+.mk-probe { background: var(--text-2); border-radius: 2px; }
+.mk-faellig { background: var(--accent); border-radius: 1px; transform: rotate(45deg) scale(.85); }
+.ereignisse { list-style: none; margin: 16px 0 0; padding: 0; font-size: 13px; color: var(--text-2); columns: 2 360px; column-gap: 32px; }
+.ereignisse li { padding: 4px 0; break-inside: avoid; }
+.tabelle-ansicht { margin-top: 16px; }
+.tabelle-ansicht summary { cursor: pointer; }
+td.zahl, th.zahl { text-align: right; }
+.ex-spalten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 32px; }
+.ex-spalten h3 { font-size: 15px; margin: 24px 0 8px; }
+.ex-spalten section > h3:first-child { margin-top: 0; }
+@media (max-width: 900px) {
+  .ex-spalten { grid-template-columns: 1fr; }
+  .kanaele { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.legende-betrieb { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.m-nr .b-punkt { margin-right: 4px; }

@@ -1,0 +1,200 @@
+{% extends "basis.html" %}
+{% from "_makros.html" import standzeit %}
+{% block titel %}{{ detail.anlage.key }}{% endblock %}
+{% block inhalt %}
+{% set a = detail.anlage %}{% set st = detail.status %}{% set p = detail.prozess %}
+<p class="sek"><a href="/halle/{{ bereich.id }}">Hallenplan</a> · {{ bereich.name }}</p>
+<div class="ex-kopf">
+  <div>
+    <h1>{{ a.key }} <span class="sek mono">{{ a.maschinennr }}</span></h1>
+    <p class="sek">{{ a.name }}</p>
+  </div>
+  <div class="ex-status">
+    {% if p %}<span class="betrieb gross"><i class="b-punkt b-{{ p.betrieb.value }}"></i>{{ p.betrieb.text }}</span>{% endif %}
+    <span class="status-zeile z-{{ detail.zustand }}"><span class="punkt"></span>{{ st.zustand.text if st else "Kein Messstatus" }}</span>
+  </div>
+</div>
+
+<div class="aktionen-leiste">
+  {% if messung_aktiv %}<a class="knopf primaer" href="/messung/{{ a.key }}">Messung erfassen</a>{% endif %}
+  <a class="knopf {{ 'sekundaer' if messung_aktiv else 'primaer' }}" href="/anlage/{{ a.key }}{% if st and st.messung and st.messung.teilenummer %}?teil={{ st.messung.teilenummer | urlencode }}{% endif %}">Prüfung starten</a>
+  {% if lk_aktiv and a.maschinennr %}
+  <form method="post" action="/halle/{{ bereich.id }}/stillstand">
+    <input type="hidden" name="anlage" value="{{ a.key }}">
+    <input type="hidden" name="wert" value="{{ '0' if st and st.stillstand else '1' }}">
+    <button class="sekundaer" type="submit">{{ "Stillstand aufheben" if st and st.stillstand else "Stillstand melden" }}</button>
+  </form>
+  {% endif %}
+  <span class="sek">„Prüfung starten“ legt die Probe an und druckt die Labels{% if a.drucker %} auf {{ a.drucker.name }}{% endif %}.</span>
+</div>
+
+{% if prozess_aktiv %}
+<section class="ex-kurve" aria-labelledby="kurve-titel">
+  <div class="kurve-werkzeug">
+    <h2 id="kurve-titel">Prozessverlauf</h2>
+    <nav class="segment" aria-label="Zeitraum">
+      {% for z, text in zeitraeume.items() %}
+      <a href="?anlage={{ a.key | urlencode }}&zeitraum={{ z }}" {% if z == zeitraum %}aria-current="true"{% endif %}>{{ text }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+  {% if detail.kurve %}
+  <div class="kanaele" aria-label="Aktuelle Werte">
+    {% for k, info in kanaele.items() %}
+    <div class="kanal">
+      <span class="kanal-name"><i class="strich s-{{ k }}"></i>{{ info.name }}</span>
+      <span class="kanal-wert">{% if p and p.aktuell[k] is not none %}{{ "%.0f" | format(p.aktuell[k]) }}{% else %}–{% endif %}<span class="sek"> {{ info.einheit }}</span></span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="kurve-rahmen" id="kurve">
+    {{ detail.kurve.svg }}
+    <div class="kurve-tooltip" hidden></div>
+  </div>
+  <div class="legende">
+    <span><i class="mk mk-io"></i>Messung i.O.</span>
+    <span><i class="mk mk-nio"></i>Messung n.i.O.</span>
+    <span><i class="mk mk-probe"></i>Probe angelegt</span>
+    <span><i class="mk mk-faellig"></i>Nächste Messung fällig</span>
+    <span class="sek">Quelle: {{ quelle }}{% if quelle == "Simulation" %} – wird durch PM Quality Live ersetzt{% endif %} · Druck als Spitzenwert je Bildpunkt</span>
+  </div>
+  {% if detail.kurve.marker %}
+  <ul class="ereignisse">
+    {% for m in detail.kurve.marker | sort(attribute="zeit", reverse=true) %}
+    <li><i class="mk mk-{{ m.art.replace('messung_', '') }}"></i>{{ m.text }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <details class="tabelle-ansicht">
+    <summary class="sek">Werte als Tabelle</summary>
+    {% set d = detail.kurve.daten %}{% set schritt = [1, (d.t | length) // 40] | max %}
+    <div class="tabelle-rahmen">
+    <table>
+      <thead><tr><th>Zeit</th>{% for k, info in kanaele.items() %}<th class="zahl">{{ info.name }} ({{ info.einheit }})</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for i in range((d.t | length) - 1, -1, -schritt) %}
+        <tr><td class="mono" data-zeit="{{ d.t[i] }}"></td>{% for k in kanaele %}<td class="zahl mono">{{ "%.0f" | format(d[k][i]) if d[k][i] is not none else "–" }}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </details>
+  <script type="application/json" id="kurve-daten">{{ detail.kurve.daten | tojson }}</script>
+  {% else %}
+  <p class="meldung warn">Prozessdaten konnten nicht geladen werden{% if detail.kurve_fehler %}: {{ detail.kurve_fehler }}{% endif %}.</p>
+  {% endif %}
+</section>
+{% else %}
+<p class="sek">Prozesskurven sind nicht eingerichtet (<span class="mono">[prozessdaten] quelle</span> in ramex.toml).</p>
+{% endif %}
+
+<div class="ex-spalten">
+  <section>
+    <h3>Messintervall</h3>
+    <dl class="werte">
+      {% if st and st.messung %}
+      <div><dt>Teilenummer</dt><dd class="mono">{{ st.messung.teilenummer or "–" }}</dd></div>
+      <div><dt>Auftrag</dt><dd class="mono">{{ st.messung.auftrag or "–" }}</dd></div>
+      <div><dt>Letzte Messung</dt><dd>{{ st.messung.datum | zeit }}</dd></div>
+      <div><dt>Intervall</dt><dd>{{ st.intervall_h | round(1) | replace(".0", "") }} h</dd></div>
+      <div><dt>Nächste Messung</dt><dd>{{ st.faellig_um | zeit }}<br><span class="sek">{{ st.faellig_um | zeit_bis }}</span></dd></div>
+      {% elif st %}
+      <div><dt>Messung</dt><dd>Noch keine Messung zum aktuellen Auftrag</dd></div>
+      {% else %}
+      <div><dt>Messung</dt><dd class="sek">Kein Status verfügbar</dd></div>
+      {% endif %}
+    </dl>
+    <h3>Messverlauf</h3>
+    {% if detail.verlauf %}
+    <ul class="liste">
+      {% for m in detail.verlauf %}
+      <li><span class="status {{ 'err' if m.nio | upper == 'NIO' else 'ok' }}">{{ m.datum | zeit }}</span>
+        <span class="sek mono">{{ m.teilenummer }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="sek">Keine Messungen gefunden.</p>{% endif %}
+  </section>
+
+  <section>
+    <h3>Laborprüfungen offen</h3>
+    {% if detail.pruefauftraege %}
+    <ul class="liste">
+      {% for pa in detail.pruefauftraege %}
+      <li><a class="mono" href="/probe/{{ pa.PROBEID }}">{{ pa.PROBEID }}</a> {{ pa.PRUEFMETHODE }}
+        <span class="sek">Ch. {{ pa.CHARGE or "–" }}{% if pa.STATUS == "wartet_auf_werte" %} · Werte fehlen{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="sek">Keine.</p>{% endif %}
+    <h3>Letzte Proben</h3>
+    {% if detail.proben %}
+    <ul class="liste">
+      {% for pr in detail.proben %}
+      <li><a class="mono" href="/probe/{{ pr.PROBEID }}">{{ pr.PROBEID }}</a>
+        <span class="status {{ status_klasse(pr.STATUS) }}">{{ status_text(pr.STATUS) }}</span>
+        <span class="sek">{{ pr.ERSTELLT_AM | zeit }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="sek">Noch keine Proben.</p>{% endif %}
+  </section>
+
+  <section>
+    {% if detail.rohre_aktiv %}
+    <h3>Rohrsatz</h3>
+    {% if detail.rohrsatz %}{% set r = detail.rohrsatz %}
+    <p><a class="mono" href="/rohre/{{ r.ID }}">{{ r.BEZEICHNUNG }}</a> <span class="sek">seit {{ r.EINGEBAUT_AM | zeit }}</span></p>
+    <p>{{ standzeit(r.standzeit, true) }} <span class="sek">{{ '%.0f' | format(r.METER_ZYKLUS or 0) }} m seit Sandstrahlen · {{ r.SANDSTRAHLUNGEN }}× gestrahlt</span></p>
+    {% else %}<p class="sek">Kein Rohrsatz eingebaut. <a href="/rohre?zustand=gebraucht">Einsatzbereite Sätze</a></p>{% endif %}
+    {% endif %}
+    {% if not messung_aktiv %}
+    <h3>Messwerterfassung</h3>
+    <p class="sek">Die Erfassung läuft weiter in der Excel-Datei der Maschine:</p>
+    <p class="pfad mono">{{ detail.messwerterfassung }}</p>
+    {% endif %}
+  </section>
+</div>
+
+<script>
+(function () {
+  if (location.search.indexOf("m=") >= 0) {
+    var u = new URL(location.href); u.searchParams.delete("m"); history.replaceState(null, "", u);
+  }
+  function hhmm(ms) {
+    var d = new Date(ms), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return p(d.getDate()) + "." + p(d.getMonth() + 1) + ". " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  document.querySelectorAll("td[data-zeit]").forEach(function (td) { td.textContent = hhmm(+td.dataset.zeit); });
+
+  var rahmen = document.getElementById("kurve"), quelle = document.getElementById("kurve-daten");
+  if (rahmen && quelle) {
+    var d = JSON.parse(quelle.textContent), svg = rahmen.querySelector("svg"),
+        tip = rahmen.querySelector(".kurve-tooltip"), linie = svg.querySelector(".fadenkreuz"),
+        von = +svg.dataset.von, bis = +svg.dataset.bis, links = +svg.dataset.links,
+        pb = +svg.dataset.plotbreite, breite = +svg.dataset.breite,
+        namen = [["druck", "Druck", "bar"], ["t1", "Zone 1", "°C"], ["t2", "Zone 2", "°C"], ["t3", "Zone 3", "°C"], ["t4", "Zone 4", "°C"]];
+    function zeige(ev) {
+      var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * breite;
+      var t = von + (vx - links) / pb * (bis - von);
+      if (vx < links || !d.t.length || t > d.t[d.t.length - 1] + 60000) { verstecke(); return; }
+      var lo = 0, hi = d.t.length - 1;
+      while (hi - lo > 1) { var mi = (lo + hi) >> 1; if (d.t[mi] < t) lo = mi; else hi = mi; }
+      var i = Math.abs(d.t[lo] - t) < Math.abs(d.t[hi] - t) ? lo : hi;
+      var x = links + (d.t[i] - von) / (bis - von) * pb;
+      linie.setAttribute("x1", x); linie.setAttribute("x2", x); linie.setAttribute("visibility", "visible");
+      var h = "<div class='tt-zeit'>" + hhmm(d.t[i]) + "</div>";
+      namen.forEach(function (n) {
+        var w = d[n[0]][i];
+        h += "<div><i class='strich s-" + n[0] + "'></i>" + n[1] + "<b>" + (w == null ? "–" : Math.round(w) + " " + n[2]) + "</b></div>";
+      });
+      tip.innerHTML = h; tip.hidden = false;
+      var px = x / breite * r.width, rr = rahmen.getBoundingClientRect();
+      var links_px = px + 16 + tip.offsetWidth > rr.width ? px - 16 - tip.offsetWidth : px + 16;
+      tip.style.left = links_px + "px"; tip.style.top = "56px";
+    }
+    function verstecke() { tip.hidden = true; linie.setAttribute("visibility", "hidden"); }
+    svg.addEventListener("pointermove", zeige);
+    svg.addEventListener("pointerleave", verstecke);
+  }
+  setTimeout(function () { location.reload(); }, {{ intervall_s * 1000 }});
+})();
+</script>
+{% endblock %}

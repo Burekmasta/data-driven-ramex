@@ -12,13 +12,22 @@ from fastapi.responses import RedirectResponse
 
 from ..config import Konfig
 from ..db import Repository
-from ..hallenplan import LeistungskennwerteRepo, Zustand, hallenstatus
+from markupsafe import Markup
+
+from ..hallenplan import LeistungskennwerteRepo, MaschinenStatus, Zustand, hallenstatus
+from ..kurven import Marker, diagramm, tooltip_daten
+from ..prozessdaten import (KANAL_INFO, KANAELE, Betrieb, Prozessdatenquelle, aktuelle_werte, betrieb,
+                           verdichten)
 from ..stammdaten import AnlageInfo, StammdatenRepo
 
 log = logging.getLogger(__name__)
 
 KACHEL_B, KACHEL_H = 143, 62        # Größe der Maschinen-Formen im Excel (Pixel)
 RAND = 24
+UEBERSICHT_H = 8                     # Kurven im Hallenplan: letzte 8 h …
+UEBERSICHT_ZUKUNFT_H = 2             # … plus 2 h Vorschau auf fällige Messungen
+ZEITRAEUME = {"2h": (2, 30), "8h": (8, 30), "24h": (24, 60), "7d": (168, 120)}   # Stunden, Abtastung in s
+ZEITRAUM_TEXT = {"2h": "2 h", "8h": "8 h", "24h": "24 h", "7d": "7 Tage"}
 
 
 def offene_gruppiert(zeilen: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -31,8 +40,49 @@ def offene_gruppiert(zeilen: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: LeistungskennwerteRepo | None,
-                 seite: Callable[..., Any], messung_aktiv: bool = False, rohre: Any = None) -> APIRouter:
+                 seite: Callable[..., Any], messung_aktiv: bool = False, rohre: Any = None,
+                 prozess: Prozessdatenquelle | None = None) -> APIRouter:
     r = APIRouter()
+
+    def messungen(a: AnlageInfo, anzahl: int) -> list[Any]:
+        if lk is None or not a.lk_abteilung or not a.maschinennr:
+            return []
+        try:
+            return lk.verlauf(a.lk_abteilung, a.maschinennr, anzahl=anzahl)
+        except Exception as e:
+            log.warning("Verlauf %s: %s", a.maschinennr, e)
+            return []
+
+    def marker(a: AnlageInfo, st: MaschinenStatus | None, verlauf: list[Any], proben: list[dict[str, Any]],
+               jetzt: dt.datetime) -> list[Marker]:
+        out = [Marker(m.datum, "messung_nio" if (m.nio or "").upper() == "NIO" else "messung_io",
+                      f"Messung {m.datum:%d.%m. %H:%M} · {m.teilenummer} · "
+                      f"{'n.i.O.' if (m.nio or '').upper() == 'NIO' else 'i.O.'}")
+               for m in verlauf if m.datum]
+        out += [Marker(p["ERSTELLT_AM"], "probe", f"Probe {p['PROBEID']} · {p['ERSTELLT_AM']:%d.%m. %H:%M}")
+                for p in proben if p.get("ERSTELLT_AM")]
+        if st and st.faellig_um and st.zustand is not Zustand.STILLSTAND:
+            out.append(Marker(st.faellig_um, "faellig", f"Nächste Messung fällig {st.faellig_um:%d.%m. %H:%M} "
+                                                        f"({zeit_bis(st.faellig_um, jetzt)})"))
+        elif st and st.zustand is Zustand.KEINE_DATEN:
+            out.append(Marker(jetzt, "faellig", "Neuer Auftrag: Messung jetzt fällig"))
+        return out
+
+    def prozess_kurz(a: AnlageInfo, st: MaschinenStatus | None, jetzt: dt.datetime) -> dict[str, Any] | None:
+        """Kompakte Kurve für die Übersicht im Hallenplan."""
+        if prozess is None or not a.maschinennr:
+            return None
+        von, bis = jetzt - dt.timedelta(hours=UEBERSICHT_H), jetzt + dt.timedelta(hours=UEBERSICHT_ZUKUNFT_H)
+        try:
+            v = prozess.verlauf(a.maschinennr, von, jetzt, schritt_s=60)
+        except Exception as e:
+            log.warning("Prozessdaten %s: %s", a.maschinennr, e)
+            return {"betrieb": Betrieb.UNBEKANNT, "aktuell": {}, "svg": None}
+        b = betrieb(v, jetzt)
+        mk = marker(a, st, messungen(a, 5), [], jetzt)
+        return {"betrieb": b, "aktuell": aktuelle_werte(v),
+                "svg": Markup(diagramm(verdichten(v, UEBERSICHT_H * 6), von, bis, jetzt, mk, kompakt=True,
+                                       titel=f"{a.key}: Druck und Temperaturen, letzte {UEBERSICHT_H} h"))}
 
     def plan_bereiche() -> list[dict[str, Any]]:
         anlagen = [a for a in stamm.anlagen(nur_aktiv=True) if a.pos_x is not None]
@@ -54,10 +104,11 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         breite = max(a.pos_x for a in anlagen) + KACHEL_B + RAND - x0
         hoehe = max(a.pos_y for a in anlagen) + KACHEL_H + RAND - y0
         kacheln = []
+        jetzt = dt.datetime.now()
         for a in anlagen:
             st = hs.status.get(a.maschinennr)
             kacheln.append({
-                "anlage": a, "status": st,
+                "anlage": a, "status": st, "prozess": prozess_kurz(a, st, jetzt),
                 "zustand": st.zustand.value if st else ("unbekannt" if hs.fehler else Zustand.KEINE_DATEN.value),
                 "offen": len(offen.get(a.key, [])), "rohr": eingebaut.get(a.key),
                 "links": (a.pos_x - x0) / breite * 100, "oben": (a.pos_y - y0) / hoehe * 100,
@@ -79,7 +130,8 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         keys = {a.key for a in anlagen}
         alle_offen = [p for p in repo.offene_pruefauftraege() if not p["ANLAGE"] or p["ANLAGE"] in keys]
         return {"offene": offene_gruppiert(alle_offen), "bereich": bereich, "kacheln": kacheln, "aufgaben": aufgaben, "fehler": hs.fehler,
-                "stand": hs.stand, "verhaeltnis": hoehe / breite * 100, "offen": offen}
+                "stand": hs.stand, "verhaeltnis": hoehe / breite * 100, "offen": offen,
+                "kurven": sorted(kacheln, key=lambda k: _sortierschluessel(k["anlage"].key))}
 
     @r.get("/halle")
     def halle_start(request: Request):
@@ -90,29 +142,42 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                      offene=offene_gruppiert(repo.offene_pruefauftraege()))
 
     @r.get("/halle/{bereich_id}")
-    def halle(request: Request, bereich_id: int, anlage: str = ""):
+    def halle(request: Request, bereich_id: int, anlage: str = "", zeitraum: str = "8h"):
         bereich = next((b for b in plan_bereiche() if b["id"] == bereich_id), None)
         if bereich is None:
             raise HTTPException(404, "Für diesen Bereich ist kein Hallenplan angelegt (Anlagen ohne Position)")
         d = daten(bereich)
-        detail = None
-        if anlage:
-            k = next((k for k in d["kacheln"] if k["anlage"].key == anlage), None)
-            if k is not None:
-                a: AnlageInfo = k["anlage"]
-                verlauf = []
-                if lk is not None and a.lk_abteilung and a.maschinennr:
-                    try:
-                        verlauf = lk.verlauf(a.lk_abteilung, a.maschinennr)
-                    except Exception as e:
-                        log.warning("Verlauf %s: %s", a.maschinennr, e)
-                pfad = cfg.messwerterfassung_pfad.format(lk_abteilung=a.lk_abteilung, maschinennr=a.maschinennr,
-                                                         key=a.key)
-                detail = {**k, "verlauf": verlauf, "rohrsatz": rohre.eingebaut_in(a.key) if rohre else None,
-                          "rohre_aktiv": rohre is not None, "pruefauftraege": d["offen"].get(a.key, []),
-                          "proben": repo.suche_proben(anlage=a.key, limit=5), "messwerterfassung": pfad}
-        return seite(request, "halle.html", **d, detail=detail, intervall_s=cfg.hallenplan_aktualisierung_s,
-                     lk_aktiv=lk is not None, messung_aktiv=messung_aktiv)
+        k = next((k for k in d["kacheln"] if k["anlage"].key == anlage), None) if anlage else None
+        if k is None:
+            return seite(request, "halle.html", **d, intervall_s=cfg.hallenplan_aktualisierung_s,
+                         prozess_aktiv=prozess is not None)
+        a: AnlageInfo = k["anlage"]
+        zeitraum = zeitraum if zeitraum in ZEITRAEUME else "8h"
+        jetzt = dt.datetime.now()
+        verlauf = messungen(a, 50)
+        proben = repo.suche_proben(anlage=a.key, limit=50)
+        detail = {**k, "verlauf": verlauf[:10], "rohrsatz": rohre.eingebaut_in(a.key) if rohre else None,
+                  "rohre_aktiv": rohre is not None, "pruefauftraege": d["offen"].get(a.key, []),
+                  "proben": proben[:5],
+                  "messwerterfassung": cfg.messwerterfassung_pfad.format(
+                      lk_abteilung=a.lk_abteilung, maschinennr=a.maschinennr, key=a.key)}
+        if prozess is not None and a.maschinennr:
+            stunden, schritt = ZEITRAEUME[zeitraum]
+            von = jetzt - dt.timedelta(hours=stunden)
+            bis = jetzt + dt.timedelta(hours=min(stunden / 4, 12))
+            try:
+                v = verdichten(prozess.verlauf(a.maschinennr, von, jetzt, schritt_s=schritt), 500)
+                mk = marker(a, k["status"], verlauf, proben, jetzt)
+                detail["kurve"] = {
+                    "svg": Markup(diagramm(v, von, bis, jetzt, mk, titel=f"{a.key}: Druck und Temperaturzonen")),
+                    "daten": tooltip_daten(v), "marker": [m for m in mk if von <= m.zeit <= bis or m.art == "faellig"]}
+            except Exception as e:
+                log.warning("Prozessdaten %s: %s", a.maschinennr, e)
+                detail["kurve_fehler"] = str(e)
+        return seite(request, "extruder.html", bereich=bereich, detail=detail, zeitraum=zeitraum,
+                     zeitraeume=ZEITRAUM_TEXT, kanaele=KANAL_INFO, prozess_aktiv=prozess is not None,
+                     intervall_s=cfg.hallenplan_aktualisierung_s, lk_aktiv=lk is not None,
+                     messung_aktiv=messung_aktiv, quelle=prozess.name if prozess else "")
 
     @r.post("/halle/{bereich_id}/stillstand")
     def stillstand(request: Request, bereich_id: int, anlage: str = Form(...), wert: str = Form(...)):
@@ -138,9 +203,31 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
             {"key": k["anlage"].key, "maschinennr": k["anlage"].maschinennr, "zustand": k["zustand"],
              "rest_h": k["status"].rest_h if k["status"] else None,
              "teilenummer": k["status"].messung.teilenummer if k["status"] and k["status"].messung else None,
-             "offene_pruefungen": k["offen"]} for k in d["kacheln"]]}
+             "offene_pruefungen": k["offen"],
+             "betrieb": k["prozess"]["betrieb"].value if k["prozess"] else None,
+             "prozess": k["prozess"]["aktuell"] if k["prozess"] else None} for k in d["kacheln"]]}
+
+    @r.get("/api/prozess/{key}")
+    def api_prozess(key: str, stunden: float = 8, schritt_s: int = 60):
+        """Rohverlauf einer Anlage (z. B. für eigene Auswertungen); maximal 7 Tage."""
+        a = stamm.anlage(key)
+        if a is None or prozess is None or not a.maschinennr:
+            raise HTTPException(404, "Anlage unbekannt oder keine Prozessdatenquelle eingerichtet")
+        bis = dt.datetime.now()
+        v = prozess.verlauf(a.maschinennr, bis - dt.timedelta(hours=min(max(stunden, 0.1), 168)), bis,
+                            schritt_s=max(10, schritt_s))
+        return {"anlage": a.key, "maschinennr": a.maschinennr, "quelle": prozess.name,
+                "betrieb": betrieb(v, bis).value, "einheiten": {k: KANAL_INFO[k].einheit for k in KANAELE},
+                "zeiten": [t.isoformat(timespec="seconds") for t in v.zeiten], "werte": v.werte}
 
     return r
+
+
+def _sortierschluessel(key: str) -> tuple[str, int, str]:
+    """EX2 vor EX10: Ziffern als Zahl sortieren."""
+    kopf = key.rstrip("0123456789")
+    rest = key[len(kopf):]
+    return (kopf, int(rest) if rest else -1, key)
 
 
 def zeit_bis(ziel: dt.datetime | None, jetzt: dt.datetime | None = None) -> str:

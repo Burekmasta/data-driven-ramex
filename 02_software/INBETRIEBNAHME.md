@@ -65,6 +65,9 @@ Nach `git pull` mit neuen Bibliotheken einfach `installieren.bat` erneut ausfüh
 
 * **Zuerst die Testdatenbank** eintragen (`[datenbank] url = …EKTB_Materialdatenbank_TEST…`).
 * `[hallenplan] url`, `[messwerterfassung] messwerte_url` / `spc_url` → die bestehenden Datenbanken (lesen).
+* `[prozessdaten] quelle`: leer = keine Druck-/Temperaturkurven, `"simulation"` = Vorschau mit erfundenen
+  Kurven. PM Quality Live wird als eigene Quelle ergänzt (`src/ramex/prozessdaten.py`, Methode `verlauf()`),
+  sobald Schnittstelle und Kanalnamen je Maschine feststehen.
 * Treiber in der URL an Schritt 2 anpassen (`ODBC+Driver+17+for+SQL+Server` oder `…18…`).
 * Passwörter **nie** in die Datei, sondern als Umgebungsvariable: `RAMEX_ADMIN_PASSWORT`, `RAMEX_SMTP_PASSWORT`,
   `RAMEX_API_KEY` (`setx RAMEX_ADMIN_PASSWORT "…"`, danach neues Fenster öffnen).
