@@ -171,31 +171,6 @@ a.knopf:hover { text-decoration: none; filter: brightness(1.05); }
     --z-grau: #8e8e93;  --z-grau-f: rgba(142,142,147,.22);
   }
 }
-main:has(.halle) { max-width: 1440px; }
-.halle-kopf { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-.halle { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; margin-top: 24px; align-items: start; }
-.plan-rahmen { overflow-x: auto; border-radius: var(--r-l); background: var(--bg-alt); position: sticky; top: 76px; }
-.plan { position: relative; width: 100%; min-width: 640px; height: 0; }
-.maschine {
-  position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center;
-  border-radius: var(--r-m); border: 2px solid var(--z-blau); background: var(--z-blau-f); color: var(--text);
-  transition: transform .2s var(--ease), box-shadow .2s var(--ease); line-height: 1.15;
-}
-.maschine:hover { text-decoration: none; transform: translateY(-1px); }
-.maschine.gewaehlt { box-shadow: 0 0 0 4px rgba(0,113,227,.45); }
-.m-key { font-weight: 600; font-size: 15px; }
-.m-nr { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.m-timer {
-  position: absolute; bottom: -11px; left: 50%; transform: translateX(-50%);
-  font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap;
-  background: var(--bg); border: 1px solid var(--hairline); font-variant-numeric: tabular-nums;
-}
-.m-labor, .m-labor-legende {
-  position: absolute; top: -8px; right: -8px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
-  background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: inline-flex;
-  align-items: center; justify-content: center;
-}
-.m-labor-legende { position: static; margin-right: 8px; }
 .z-io { border-color: var(--z-gruen); background: var(--z-gruen-f); }
 .z-nio, .z-faellig { border-color: var(--z-rot); background: var(--z-rot-f); }
 .z-stillstand { border-color: var(--z-grau); background: var(--z-grau-f); }
@@ -229,9 +204,6 @@ main:has(.halle) { max-width: 1440px; }
 .a-key { font-weight: 600; width: 48px; flex: none; }
 .a-text { flex: 1; }
 .a-timer { color: var(--text-2); }
-@media (max-width: 1000px) {
-  .halle { grid-template-columns: 1fr; }
-}
 
 /* Messwerterfassung */
 .mess-kopf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
@@ -282,9 +254,6 @@ pre.befund { font-family: var(--font-mono); font-size: 13px; white-space: pre-wr
 .standzeit .fuellung { display: block; height: 100%; background: var(--ok); }
 .standzeit .fuellung.warn { background: var(--warn); }
 .standzeit .fuellung.err { background: var(--err); }
-.m-rohr { position: absolute; top: -6px; left: -6px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--bg); }
-.m-rohr.warn { background: var(--warn); }
-.m-rohr.err { background: var(--err); }
 .zahl-klein { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 80px; }
 .zahl-klein.err { color: var(--err); }
 details.korrektur { margin-top: 48px; }
@@ -353,22 +322,9 @@ button.klein { min-height: 36px; padding: 0 14px; font-size: 14px; }
 .b-laeuft { background: var(--b-laeuft); } .b-aufheizen { background: var(--b-aufheizen); }
 .b-abkuehlen { background: var(--b-abkuehlen); } .b-bereit { background: var(--b-bereit); }
 .b-steht { background: transparent; box-shadow: inset 0 0 0 1.5px var(--b-steht); } .b-unbekannt { background: var(--hairline); }
-.m-betrieb { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .betrieb { font-size: 13px; color: var(--text-2); white-space: nowrap; }
 .betrieb.gross { font-size: 15px; font-weight: 600; color: var(--text); }
 
-.prozess-kopf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 32px; margin-top: 48px; }
-.prozess-kopf h2 { margin: 0 0 8px; }
-.prozess-kopf p { max-width: 720px; margin: 0; }
-.kurven-legende { margin: 0; }
-.kurven-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-top: 24px; }
-.kurven-karte { display: block; padding: 16px; border-radius: var(--r-l); background: var(--bg-alt); color: var(--text); transition: transform .2s var(--ease); }
-.kurven-karte:hover { text-decoration: none; transform: translateY(-1px); }
-.kk-kopf { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; }
-.kk-key { font-weight: 600; }
-.kk-mess { margin-left: auto; font-size: 13px; color: var(--text-2); }
-.kk-mess .punkt { width: 8px; height: 8px; margin-right: 6px; }
-.kk-werte { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--text-2); }
 
 /* Extruder-Detailseite */
 main:has(.ex-kurve) { max-width: 1280px; }
@@ -415,5 +371,72 @@ td.zahl, th.zahl { text-align: right; }
   .ex-spalten { grid-template-columns: 1fr; }
   .kanaele { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.legende-betrieb { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
-.m-nr .b-punkt { margin-right: 4px; }
+
+/* Hallenplan als Leitstand: füllt genau den Bildschirm (85-Zoll-Monitor), Schrift wächst mit der Bildschirmbreite */
+body:has(.leitstand) { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+body:has(.leitstand) main { flex: 1; min-height: 0; max-width: none; width: 100%; padding: 1.25em 1.5em 1.5em; font-size: clamp(13px, .8vw, 34px); display: flex; flex-direction: column; }
+body:has(.leitstand) .nav a:not(.marke), body:has(.leitstand) .nav .marke { font-size: clamp(15px, .8vw, 30px); }
+.leitstand { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1em; }
+.ls-kopf { display: flex; align-items: flex-end; gap: 1em 2.5em; flex-wrap: wrap; }
+.ls-kopf h1 { font-size: 1.9em; margin: 0; }
+.ls-kopf p { margin: .2em 0 0; font-size: .9em; }
+.ls-legende { margin: 0 0 .2em; font-size: .95em; gap: .4em 1.4em; flex: 1; }
+.ls-legende .trenner { width: 1px; height: 1.1em; background: var(--hairline); }
+.uhr { font-size: 2.4em; font-weight: 600; letter-spacing: -.02em; line-height: 1; margin-left: auto; }
+.strich.s-faellig { background: none; border-top: 2px dashed var(--accent); height: 0; }
+.ls-haupt { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 21%, 900px); gap: 1.5em; }
+.plan-flaeche { min-height: 0; container-type: size; display: grid; place-items: center; border-radius: var(--r-l); background: var(--bg-alt); }
+.plan { position: relative; width: min(100cqw, 100cqh * var(--r)); aspect-ratio: var(--r); }
+
+.maschine {
+  position: absolute; container-type: size; overflow: hidden;
+  border-radius: clamp(8px, 1.4cqh, 28px); border: 2px solid var(--z-blau); background: var(--z-blau-f);
+  color: var(--text); line-height: 1.15; transition: transform .2s var(--ease);
+}
+.maschine:hover { text-decoration: none; transform: translateY(-1px); }
+.maschine.z-io { border-color: var(--z-gruen); background: var(--z-gruen-f); }
+.maschine.z-nio, .maschine.z-faellig { border-color: var(--z-rot); background: var(--z-rot-f); }
+.maschine.z-stillstand { border-color: var(--z-grau); background: var(--z-grau-f); }
+.maschine.z-unbekannt { border-color: var(--hairline); background: var(--bg); }
+.m-innen { height: 100%; display: flex; flex-direction: column; padding: 6cqh 5cqw 5cqh; }
+.m-kopf { display: flex; align-items: baseline; gap: 0 5cqw; white-space: nowrap; min-width: 0; }
+.m-key { font-size: 13cqh; font-weight: 700; letter-spacing: -.01em; }
+.m-betrieb, .m-nr { font-size: 9cqh; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.m-betrieb .b-punkt { width: .75em; height: .75em; margin-right: .35em; vertical-align: 0; }
+.m-labor, .m-rohr { margin-left: auto; font-size: 8.5cqh; font-weight: 600; padding: .1em .55em; border-radius: 999px; background: var(--accent); color: #fff; }
+.m-labor + .m-rohr, .m-rohr + .m-labor { margin-left: 0; }
+.m-rohr { background: var(--warn); } .m-rohr.err { background: var(--err); }
+.m-kurve { flex: 1; min-height: 0; margin: 3cqh 0; }
+.m-kurve .kurve { width: 100%; height: 100%; }
+.kurve.klein .linie, .kurve.klein line { vector-effect: non-scaling-stroke; }
+.kurve.klein .linie { stroke-width: 1.5; }
+.m-fuss { display: flex; flex-direction: column; gap: .15em; white-space: nowrap; }
+.m-faellig { font-size: 10cqh; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.m-werte { font-size: 8cqh; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.z-nio .m-faellig, .z-faellig .m-faellig { color: var(--z-rot); }
+.z-keine_daten .m-faellig { color: var(--accent); }
+
+.ls-seite { min-height: 0; overflow: hidden; font-size: 1.15em; display: flex; flex-direction: column; gap: 1.5em; }
+.ls-block h2 { font-size: 1.3em; margin: 0 0 .4em; }
+.ls-seite .aufgaben { margin: 0; }
+.ls-seite .aufgaben a { padding: .55em 0; font-size: 1em; gap: .6em; }
+.ls-seite .a-key { width: 3.2em; }
+.ls-seite .punkt { width: .7em; height: .7em; margin-right: 0; }
+.ls-seite .sek { font-size: .9em; }
+.ls-seite .mehr { margin: .5em 0 0; }
+.labor { list-style: none; margin: 0; padding: 0; }
+.labor a { display: flex; flex-direction: column; gap: .3em; padding: .55em 0; border-bottom: 1px solid var(--hairline); color: var(--text); }
+.labor a:hover { text-decoration: none; background: var(--bg-alt); }
+.l-kopf { display: flex; justify-content: space-between; gap: 1em; }
+.labor .status { font-size: .85em; }
+
+/* Kleine Bildschirme (iPad hochkant): normal scrollen, Plan in voller Breite */
+@media (max-width: 1100px), (max-height: 600px) {
+  body:has(.leitstand) { height: auto; display: block; overflow: auto; }
+  body:has(.leitstand) main { font-size: 15px; }
+  .ls-seite { font-size: 1em; }
+  .ls-haupt { grid-template-columns: 1fr; }
+  .plan-flaeche { container-type: normal; overflow-x: auto; }
+  .plan { width: 100%; min-width: 720px; }
+  .uhr { display: none; }
+}

@@ -112,7 +112,9 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
         return y0_t + m.h_temp - (w - t_lo) / (t_hi - t_lo) * m.h_temp
 
     xs = [x(t) for t in v.zeiten]
-    o: list[str] = [f'<svg class="kurve{" klein" if kompakt else ""}" viewBox="0 0 {m.breite} {m.hoehe}" '
+    # klein: füllt die Kachel in beliebigem Seitenverhältnis (keine Schrift im Bild, Striche skalieren nicht mit)
+    dehnen = 'preserveAspectRatio="none" ' if kompakt else ""
+    o: list[str] = [f'<svg class="kurve{" klein" if kompakt else ""}" viewBox="0 0 {m.breite} {m.hoehe}" {dehnen}'
                     f'role="img" aria-label="{escape(titel or "Prozessverlauf")}" '
                     f'data-von="{int(von.timestamp() * 1000)}" data-bis="{int(bis.timestamp() * 1000)}" '
                     f'data-links="{m.links}" data-plotbreite="{pb}" data-breite="{m.breite}">']

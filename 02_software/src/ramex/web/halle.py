@@ -23,11 +23,33 @@ from ..stammdaten import AnlageInfo, StammdatenRepo
 log = logging.getLogger(__name__)
 
 KACHEL_B, KACHEL_H = 143, 62        # Größe der Maschinen-Formen im Excel (Pixel)
-RAND = 24
+RAND = 12
+LUECKE = 14                          # Abstand zwischen vergrößerten Kacheln (Excel-Pixel)
 UEBERSICHT_H = 8                     # Kurven im Hallenplan: letzte 8 h …
 UEBERSICHT_ZUKUNFT_H = 2             # … plus 2 h Vorschau auf fällige Messungen
 ZEITRAEUME = {"2h": (2, 30), "8h": (8, 30), "24h": (24, 60), "7d": (168, 120)}   # Stunden, Abtastung in s
 ZEITRAUM_TEXT = {"2h": "2 h", "8h": "8 h", "24h": "24 h", "7d": "7 Tage"}
+
+
+def kachel_geometrie(positionen: dict[str, tuple[int, int]]) -> dict[str, Any]:
+    """Kacheln so groß wie möglich machen, ohne dass sich Nachbarn überlappen – die Anordnung bleibt wie im
+    Excel (Mittelpunkt der Excel-Form). Breite aus dem kleinsten Abstand in einer Reihe, Höhe aus dem
+    kleinsten Abstand übereinander. Ergebnis in Prozent der Planfläche plus Seitenverhältnis."""
+    mitte = {k: (x + KACHEL_B / 2, y + KACHEL_H / 2) for k, (x, y) in positionen.items()}
+    pkte = list(mitte.values())
+    paare = [(a, b) for i, a in enumerate(pkte) for b in pkte[i + 1:]]
+    dx = [abs(a[0] - b[0]) for a, b in paare if abs(a[1] - b[1]) < KACHEL_H]
+    w = max(KACHEL_B, min(dx, default=KACHEL_B * 2) - LUECKE)
+    dy = [abs(a[1] - b[1]) for a, b in paare if abs(a[0] - b[0]) < w]
+    h = max(KACHEL_H, min(dy, default=KACHEL_H * 2) - LUECKE)
+    w, h = min(w, h * 1.8), min(h, w)          # nicht absurd lang oder hoch bei nur einer Reihe/Spalte
+    x0 = min(x for x, _ in pkte) - w / 2 - RAND
+    y0 = min(y for _, y in pkte) - h / 2 - RAND
+    breite = max(x for x, _ in pkte) + w / 2 + RAND - x0
+    hoehe = max(y for _, y in pkte) + h / 2 + RAND - y0
+    return {"verhaeltnis": breite / hoehe, "kacheln": {
+        k: {"links": (cx - w / 2 - x0) / breite * 100, "oben": (cy - h / 2 - y0) / hoehe * 100,
+            "breite": w / breite * 100, "hoehe": h / hoehe * 100} for k, (cx, cy) in mitte.items()}}
 
 
 def offene_gruppiert(zeilen: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -99,10 +121,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         offen: dict[str, list[dict[str, Any]]] = {}
         for p in repo.offene_pruefauftraege():
             offen.setdefault(p["ANLAGE"] or "", []).append(p)
-        x0 = min(a.pos_x for a in anlagen) - RAND
-        y0 = min(a.pos_y for a in anlagen) - RAND
-        breite = max(a.pos_x for a in anlagen) + KACHEL_B + RAND - x0
-        hoehe = max(a.pos_y for a in anlagen) + KACHEL_H + RAND - y0
+        geo = kachel_geometrie({a.key: (a.pos_x, a.pos_y) for a in anlagen})
         kacheln = []
         jetzt = dt.datetime.now()
         for a in anlagen:
@@ -111,8 +130,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                 "anlage": a, "status": st, "prozess": prozess_kurz(a, st, jetzt),
                 "zustand": st.zustand.value if st else ("unbekannt" if hs.fehler else Zustand.KEINE_DATEN.value),
                 "offen": len(offen.get(a.key, [])), "rohr": eingebaut.get(a.key),
-                "links": (a.pos_x - x0) / breite * 100, "oben": (a.pos_y - y0) / hoehe * 100,
-                "breite": KACHEL_B / breite * 100, "hoehe": KACHEL_H / hoehe * 100,
+                **geo["kacheln"][a.key],
             })
         # "Was muss ich wann machen": nach Restzeit sortiert, Stillstand ans Ende
         def dringlichkeit(k: dict[str, Any]) -> tuple[int, float]:
@@ -126,12 +144,12 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
             if st.zustand is Zustand.FAELLIG:
                 return (1, st.rest_h or 0)
             return (2, st.rest_h if st.rest_h is not None else 0)
-        aufgaben = sorted(kacheln, key=dringlichkeit)
+        aufgaben = [k for k in sorted(kacheln, key=dringlichkeit) if dringlichkeit(k)[0] < 3]
         keys = {a.key for a in anlagen}
         alle_offen = [p for p in repo.offene_pruefauftraege() if not p["ANLAGE"] or p["ANLAGE"] in keys]
         return {"offene": offene_gruppiert(alle_offen), "bereich": bereich, "kacheln": kacheln, "aufgaben": aufgaben, "fehler": hs.fehler,
-                "stand": hs.stand, "verhaeltnis": hoehe / breite * 100, "offen": offen,
-                "kurven": sorted(kacheln, key=lambda k: _sortierschluessel(k["anlage"].key))}
+                "stand": hs.stand, "verhaeltnis": geo["verhaeltnis"], "offen": offen,
+                "jetzt": jetzt}
 
     @r.get("/halle")
     def halle_start(request: Request):
@@ -228,6 +246,17 @@ def _sortierschluessel(key: str) -> tuple[str, int, str]:
     kopf = key.rstrip("0123456789")
     rest = key[len(kopf):]
     return (kopf, int(rest) if rest else -1, key)
+
+
+def faellig_kurz(ziel: dt.datetime | None, jetzt: dt.datetime | None = None) -> str:
+    """Kurzform für die Kacheln im Hallenplan: 'Messung in 1 h 29 min' / 'überfällig seit 22 h'."""
+    if ziel is None:
+        return ""
+    minuten = int(((ziel - (jetzt or dt.datetime.now())).total_seconds()) // 60)
+    h, m = divmod(abs(minuten), 60)
+    if minuten >= 0:
+        return f"Messung in {h} h {m:02d} min" if h else f"Messung in {m} min"
+    return f"überfällig seit {h} h" if h else f"überfällig seit {m} min"
 
 
 def zeit_bis(ziel: dt.datetime | None, jetzt: dt.datetime | None = None) -> str:

@@ -80,7 +80,8 @@ def test_hallenplan_und_detail_mit_kurven(cfg, repo, stamm, lk):  # noqa: F811
     c = TestClient(create_app(cfg, repo, stamm, lk, prozess=Simulation({"7772": "steht"})))
     bid = stamm.bereiche()[0]["ID"]
     plan = c.get(f"/halle/{bid}").text
-    assert "Prozess · letzte 8 h" in plan and plan.count('class="kurve klein"') == 3 and "b-steht" in plan
+    assert 'id="leitstand"' in plan and plan.count('class="kurve klein"') == 3 and "b-steht" in plan
+    assert "Kurven: letzte 8 h" in plan and 'preserveAspectRatio="none"' in plan
     d = c.get(f"/halle/{bid}?anlage=EX1&zeitraum=24h").text
     assert 'class="kurve"' in d and 'id="kurve-daten"' in d and 'aria-current="true">24 h' in d
     assert "Prüfung starten" in d and "Werte als Tabelle" in d
@@ -93,6 +94,21 @@ def test_ohne_quelle_keine_kurven(cfg, repo, stamm, lk):  # noqa: F811
     anlagen_mit_position(stamm)
     c = TestClient(create_app(cfg, repo, stamm, lk))
     bid = stamm.bereiche()[0]["ID"]
-    assert "Prozess · letzte 8 h" not in c.get(f"/halle/{bid}").text
+    plan = c.get(f"/halle/{bid}").text
+    assert 'id="leitstand"' in plan and "kurve klein" not in plan and "Laborprüfungen offen" in plan
     assert "Prozesskurven sind nicht eingerichtet" in c.get(f"/halle/{bid}?anlage=EX1").text
     assert c.get("/api/prozess/EX1").status_code == 404
+
+
+def test_kacheln_wachsen_ohne_ueberlappung():
+    from ramex.web.halle import kachel_geometrie
+    pos = {"A": (100, 100), "B": (300, 100), "C": (100, 250), "D": (180, 440)}
+    g = kachel_geometrie(pos)["kacheln"]
+    assert g["A"]["breite"] > 0 and g["A"]["hoehe"] > 0
+    for a in g:
+        for b in g:
+            if a < b:
+                ka, kb = g[a], g[b]
+                ueber_x = ka["links"] < kb["links"] + kb["breite"] and kb["links"] < ka["links"] + ka["breite"]
+                ueber_y = ka["oben"] < kb["oben"] + kb["hoehe"] and kb["oben"] < ka["oben"] + ka["hoehe"]
+                assert not (ueber_x and ueber_y), (a, b)

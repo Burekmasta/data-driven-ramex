@@ -1,111 +1,124 @@
 {% extends "basis.html" %}
+{% block titel %}{{ bereich.name }}{% endblock %}
 {% macro naechste(k) %}{% set st = k.status %}{% if not st %}kein Status
 {% elif st.zustand.value == "stillstand" %}Stillstand
 {% elif st.zustand.value == "keine_daten" %}Neuer FA – messen
 {% elif st.zustand.value == "nio" %}n.i.O. – nachmessen
-{% elif st.zustand.value == "faellig" %}Messung fällig
-{% else %}Messung {{ st.faellig_um | zeit_bis }}{% endif %}{% endmacro %}
-{% block titel %}{{ bereich.name }}{% endblock %}
+{% else %}{{ st.faellig_um | faellig_kurz }}{% endif %}{% endmacro %}
 {% block inhalt %}
-<div class="halle-kopf">
-  <div>
-    <h1>{{ bereich.name }}</h1>
-    <p class="sek">{{ bereich.abteilung }} · Stand {{ stand.strftime("%H:%M:%S") }} · aktualisiert sich alle {{ intervall_s }} s</p>
-  </div>
-</div>
-{% if fehler %}<p class="meldung warn">{{ fehler }}. Der Plan zeigt nur Stammdaten und offene Laborprüfungen.</p>{% endif %}
-
-<div class="halle">
-  <div class="plan-rahmen">
-    <div class="plan" style="padding-bottom: {{ verhaeltnis }}%">
-      {% for k in kacheln %}
-      {% set a = k.anlage %}
-      <a class="maschine z-{{ k.zustand }}"
-         href="?anlage={{ a.key | urlencode }}"
-         style="left: {{ k.links }}%; top: {{ k.oben }}%; width: {{ k.breite }}%; height: {{ k.hoehe }}%"
-         title="{{ a.name }} · {{ k.prozess.betrieb.text ~ ' · ' if k.prozess }}{{ k.status.zustand.text if k.status else 'kein Status' }}">
-        <span class="m-key">{{ a.key }}</span>
-        <span class="m-nr">{% if k.prozess %}<i class="b-punkt b-{{ k.prozess.betrieb.value }}"></i>{% endif %}{{ a.maschinennr }}</span>
-        {% if k.status and k.status.timer_text %}<span class="m-timer">{{ k.status.timer_text }}</span>{% endif %}
-        {% if k.rohr and k.rohr.standzeit.stufe in ('warn', 'err') %}<span class="m-rohr {{ k.rohr.standzeit.stufe }}" title="Rohrsatz {{ k.rohr.BEZEICHNUNG }}: Standzeit {{ '%.0f' | format(k.rohr.standzeit.prozent) }} %"></span>{% endif %}
-        {% if k.offen %}<span class="m-labor" title="{{ k.offen }} offene Laborprüfung(en)">{{ k.offen }}</span>{% endif %}
-      </a>
-      {% endfor %}
+{# Leitstand: füllt genau den Bildschirm (85-Zoll-Monitor), kein Scrollen. Kleine Bildschirme scrollen normal. #}
+<div class="leitstand" id="leitstand">
+  <header class="ls-kopf">
+    <div>
+      <h1>{{ bereich.name }}</h1>
+      <p class="sek">{{ bereich.abteilung }} · Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Kurven: letzte 8 h, grau die nächsten 2 h{% endif %}</p>
     </div>
-  </div>
+    <div class="legende ls-legende" aria-label="Legende">
+      <span><span class="punkt z-keine_daten"></span>Neuer FA</span>
+      <span><span class="punkt z-io"></span>i.O.</span>
+      <span><span class="punkt z-nio"></span>n.i.O. / fällig</span>
+      <span><span class="punkt z-stillstand"></span>Stillstand</span>
+      {% if prozess_aktiv %}
+      <span class="trenner"></span>
+      <span><i class="strich s-druck"></i>Druck</span>
+      {% for z in (1, 2, 3, 4) %}<span><i class="strich s-t{{ z }}"></i>Zone {{ z }}</span>{% endfor %}
+      <span><i class="strich s-faellig"></i>nächste Messung</span>
+      {% endif %}
+    </div>
+    <div class="uhr mono" id="uhr">{{ jetzt.strftime("%H:%M") }}</div>
+  </header>
+  {% if fehler %}<p class="meldung warn">{{ fehler }}. Der Plan zeigt nur Stammdaten und offene Laborprüfungen.</p>{% endif %}
 
-  <aside class="seitenleiste">
-    <h2 style="margin-top:0">Als Nächstes</h2>
-    <p class="sek">Sortiert nach Dringlichkeit. Maschine anklicken für Details, Labels und Prüfung.</p>
-    <ul class="aufgaben">
-      {% for k in aufgaben %}{% set st = k.status %}
-      <li>
-        <a href="?anlage={{ k.anlage.key | urlencode }}">
-          <span class="punkt z-{{ k.zustand }}"></span>
-          <span class="a-key">{{ k.anlage.key }}</span>
-          <span class="a-text">
-            {{ naechste(k) }}{% if k.prozess %}<span class="sek"> · {{ k.prozess.betrieb.text }}</span>{% endif %}
-            {% if k.offen %}<span class="sek"> · {{ k.offen }} Labor</span>{% endif %}
-          </span>
-          {% if st and st.timer_text %}<span class="a-timer mono">{{ st.timer_text }}</span>{% endif %}
+  <div class="ls-haupt">
+    <div class="plan-flaeche">
+      <div class="plan" style="--r: {{ '%.4f' | format(verhaeltnis) }}">
+        {% for k in kacheln %}{% set a = k.anlage %}{% set p = k.prozess %}
+        <a class="maschine z-{{ k.zustand }}" href="?anlage={{ a.key | urlencode }}"
+           style="left: {{ k.links }}%; top: {{ k.oben }}%; width: {{ k.breite }}%; height: {{ k.hoehe }}%"
+           title="{{ a.name }} · {{ p.betrieb.text ~ ' · ' if p }}{{ k.status.zustand.text if k.status else 'kein Status' }}">
+          <div class="m-innen">
+          <div class="m-kopf">
+            <span class="m-key">{{ a.key }}</span>
+            {% if p %}<span class="m-betrieb"><i class="b-punkt b-{{ p.betrieb.value }}"></i>{{ p.betrieb.text }}</span>{% else %}<span class="m-nr mono">{{ a.maschinennr }}</span>{% endif %}
+            {% if k.rohr and k.rohr.standzeit.stufe in ('warn', 'err') %}<span class="m-rohr {{ k.rohr.standzeit.stufe }}" title="Rohrsatz {{ k.rohr.BEZEICHNUNG }}: Standzeit {{ '%.0f' | format(k.rohr.standzeit.prozent) }} %">Rohr</span>{% endif %}
+            {% if k.offen %}<span class="m-labor" title="{{ k.offen }} offene Laborprüfung(en)">{{ k.offen }} Labor</span>{% endif %}
+          </div>
+          {% if p and p.svg %}<div class="m-kurve">{{ p.svg }}</div>{% else %}<div class="m-kurve leer"></div>{% endif %}
+          <div class="m-fuss">
+            <span class="m-faellig">{{ naechste(k) }}</span>
+            {% if p and p.aktuell.t1 is not none %}
+            {% set temps = [p.aktuell.t1, p.aktuell.t2, p.aktuell.t3, p.aktuell.t4] %}
+            <span class="m-werte mono" title="Zone 1–4: {% for t in temps %}{{ '%.0f' | format(t) }}{{ ' / ' if not loop.last }}{% endfor %} °C">{{ "%.0f" | format(p.aktuell.druck or 0) }} bar · {{ "%.0f" | format(temps | min) }}–{{ "%.0f" | format(temps | max) }} °C</span>
+            {% endif %}
+          </div>
+          </div>
         </a>
-      </li>
-      {% endfor %}
-    </ul>
-  </aside>
-</div>
-
-<div class="legende">
-  <span><span class="punkt z-keine_daten"></span>Neuer FA, Messung fällig</span>
-  <span><span class="punkt z-io"></span>Messwerte i.O.</span>
-  <span><span class="punkt z-nio"></span>Messwerte n.i.O. oder Messung fällig</span>
-  <span><span class="punkt z-stillstand"></span>Maschinenstillstand</span>
-  <span><span class="m-labor-legende">1</span>offene Laborprüfungen</span>
-  {% if prozess_aktiv %}<span class="legende-betrieb">Punkt vor der Nummer:
-    <span><i class="b-punkt b-laeuft"></i>läuft</span> <span><i class="b-punkt b-aufheizen"></i>heizt auf</span>
-    <span><i class="b-punkt b-abkuehlen"></i>kühlt ab</span> <span><i class="b-punkt b-bereit"></i>warm, ohne Druck</span>
-    <span><i class="b-punkt b-steht"></i>steht</span></span>{% endif %}
-  <span class="sek">Zahl in der Kachel: Stunden bis zur nächsten Messung (negativ = überfällig)</span>
-</div>
-
-{% if prozess_aktiv %}
-<div class="prozess-kopf" id="prozess">
-  <div>
-    <h2>Prozess · letzte 8 h</h2>
-    <p class="sek">Oben Druck, unten die Temperaturzonen 1–4. Grau hinterlegt sind die nächsten 2 h. Senkrechte Linien: Messungen (grün i.O., rot n.i.O.), blau gestrichelt die nächste fällige Messung.</p>
-  </div>
-  <div class="legende kurven-legende" aria-label="Legende">
-    <span><i class="strich s-druck"></i>Druck</span>
-    {% for z in (1, 2, 3, 4) %}<span><i class="strich s-t{{ z }}"></i>Zone {{ z }}</span>{% endfor %}
-  </div>
-</div>
-<div class="kurven-raster">
-  {% for k in kurven %}{% set p = k.prozess %}
-  <a class="kurven-karte" href="?anlage={{ k.anlage.key | urlencode }}">
-    <div class="kk-kopf">
-      <span class="kk-key">{{ k.anlage.key }}</span>
-      {% if p %}<span class="betrieb"><i class="b-punkt b-{{ p.betrieb.value }}"></i>{{ p.betrieb.text }}</span>{% endif %}
-      <span class="kk-mess"><span class="punkt z-{{ k.zustand }}"></span>{{ naechste(k) }}</span>
+        {% endfor %}
+      </div>
     </div>
-    {% if p and p.svg %}{{ p.svg }}{% else %}<p class="sek">Keine Prozessdaten.</p>{% endif %}
-    {% if p and p.aktuell.t1 is not none %}
-    <div class="kk-werte mono">
-      <span>{{ "%.0f" | format(p.aktuell.druck or 0) }} bar</span>
-      <span>{% for z in ("t1", "t2", "t3", "t4") %}{{ "%.0f" | format(p.aktuell[z]) }}{{ " · " if not loop.last }}{% endfor %} °C</span>
-    </div>
-    {% endif %}
-  </a>
-  {% endfor %}
-</div>
-{% endif %}
 
-{% include "_offen.html" %}
+    <aside class="ls-seite">
+      <section class="ls-block">
+        <h2>Als Nächstes</h2>
+        {% set max_aufgaben = 9 %}
+        <ul class="aufgaben">
+          {% for k in aufgaben[:max_aufgaben] %}{% set st = k.status %}
+          <li>
+            <a href="?anlage={{ k.anlage.key | urlencode }}">
+              <span class="punkt z-{{ k.zustand }}"></span>
+              <span class="a-key">{{ k.anlage.key }}</span>
+              <span class="a-text">{{ naechste(k) }}{% if k.prozess %}<span class="sek"> · {{ k.prozess.betrieb.text }}</span>{% endif %}</span>
+            </a>
+          </li>
+          {% else %}
+          <li class="sek">Nichts fällig.</li>
+          {% endfor %}
+        </ul>
+        {% if aufgaben | length > max_aufgaben %}<p class="sek mehr">und {{ aufgaben | length - max_aufgaben }} weitere später</p>{% endif %}
+      </section>
+
+      <section class="ls-block" id="offen">
+        <h2>Laborprüfungen offen <span class="sek">{{ offene | length }}</span></h2>
+        {% set max_offen = 7 %}
+        {% if offene %}
+        <ul class="labor">
+          {% for g in offene[:max_offen] %}
+          <li>
+            <a href="/probe/{{ g.PROBEID }}">
+              <span class="l-kopf"><span class="mono">{{ g.PROBEID }}</span><span class="sek">{{ g.ANLAGE or "–" }} · seit {{ g.ANGELEGT_AM | zeit_bis | replace("seit ", "") | replace(" überfällig", "") }}</span></span>
+              <span class="pruefungen">{% for m, s in g.pruefungen %}<span class="status {{ status_klasse(s) }}">{{ m }}{% if s == 'wartet_auf_werte' %} (Werte fehlen){% endif %}</span>{% endfor %}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if offene | length > max_offen %}<p class="sek mehr"><a href="/proben">und {{ offene | length - max_offen }} weitere</a></p>{% endif %}
+        {% else %}
+        <p class="sek">Keine offenen Prüfungen.</p>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+</div>
 
 <script>
-  // Hinweis-Parameter aus der Adresse entfernen, damit er beim Aktualisieren nicht erneut erscheint
+(function () {
   if (location.search.indexOf("m=") >= 0) {
     var u = new URL(location.href); u.searchParams.delete("m"); history.replaceState(null, "", u);
   }
-  setTimeout(function () { location.reload(); }, {{ intervall_s * 1000 }});
+  function uhr() {
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; }, el = document.getElementById("uhr");
+    if (el) el.textContent = p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  setInterval(uhr, 1000); uhr();
+  // Aktualisieren ohne Neuladen der Seite: kein Flackern auf dem Hallenmonitor; bei Fehler einfach später erneut
+  setInterval(function () {
+    fetch(location.href, { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (html) {
+      if (!html) return;
+      var neu = new DOMParser().parseFromString(html, "text/html").getElementById("leitstand");
+      var alt = document.getElementById("leitstand");
+      if (neu && alt) { alt.replaceWith(neu); uhr(); }
+    }).catch(function () {});
+  }, {{ intervall_s * 1000 }});
+})();
 </script>
 {% endblock %}
