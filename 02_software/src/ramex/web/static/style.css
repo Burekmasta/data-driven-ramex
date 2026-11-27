@@ -439,6 +439,7 @@ body:has(.leitstand) .nav a:not(.marke), body:has(.leitstand) .nav .marke { font
   .plan-flaeche { container-type: normal; overflow-x: auto; }
   .plan { width: 100%; min-width: 720px; }
   .uhr { display: none; }
+  .ls-legende { flex-basis: 100%; }
 }
 
 /* Kardex – Farben je Satz: Neu/Gebraucht als Kategorie (Palette Platz 1/3), Status-Farben nur für Hinweise */
