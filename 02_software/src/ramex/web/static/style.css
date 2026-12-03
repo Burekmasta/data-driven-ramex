@@ -375,7 +375,6 @@ td.zahl, th.zahl { text-align: right; }
 /* Hallenplan als Leitstand: füllt genau den Bildschirm (85-Zoll-Monitor), Schrift wächst mit der Bildschirmbreite */
 body:has(.leitstand) { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 body:has(.leitstand) main { flex: 1; min-height: 0; max-width: none; width: 100%; padding: 1.25em 1.5em 1.5em; font-size: clamp(13px, .8vw, 34px); display: flex; flex-direction: column; }
-body:has(.leitstand) .nav a:not(.marke), body:has(.leitstand) .nav .marke { font-size: clamp(15px, .8vw, 30px); }
 .leitstand { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1em; }
 .ls-kopf { display: flex; align-items: flex-end; gap: 1em 2.5em; flex-wrap: wrap; }
 .ls-kopf h1 { font-size: 1.9em; margin: 0; }
@@ -637,9 +636,15 @@ button.gross { min-height: 56px; font-size: 19px; }
 .nav .logo { margin-left: auto; display: flex; align-items: center; height: 100%; padding-left: 16px; }
 .nav .logo img { height: 26px; width: auto; display: block; opacity: .9; }
 @media (prefers-color-scheme: dark) { .nav .logo img { filter: brightness(0) invert(1); opacity: .72; } }
-body:has(.leitstand) .nav .logo img { height: clamp(26px, 1.5vw, 60px); }
-body:has(.leitstand) .nav-innen { height: clamp(52px, 2.8vw, 112px); max-width: none; padding: 0 1.5em; font-size: clamp(13px, .8vw, 34px); }
-@media (max-width: 640px) { .nav .logo img { height: 18px; } .nav .logo { padding-left: 0; } }
+/* Navigation auf jeder Seite gleich: volle Breite, Logo ganz rechts. Erst auf sehr großen Bildschirmen
+   (85-Zoll-Monitor, 4K) wächst sie mit – dann auf allen Seiten gleich, damit beim Wechseln nichts springt. */
+.nav-innen { max-width: none; padding: 0 24px; }
+@media (min-width: 2400px) {
+  .nav-innen { height: 2.8vw; padding: 0 1.5vw; gap: 1.6vw; }
+  .nav .marke, .nav a:not(.marke) { font-size: .8vw; }
+  .nav .logo img { height: 1.5vw; }
+}
+@media (max-width: 640px) { .nav-innen { padding: 0 16px; } .nav .logo img { height: 18px; } .nav .logo { padding-left: 0; } }
 @media (max-width: 480px) { .nav .logo { display: none; } }
 
 /* Extruder-Detail v2 */
