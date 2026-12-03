@@ -127,7 +127,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
 
     def seite(request: Request, name: str, **ctx: Any) -> HTMLResponse:
         code = request.query_params.get("m")
-        if code in ("rohr_ok", "rohr_err", "demo_ok", "demo_err"):
+        if code in ("rohr_ok", "rohr_err", "demo_ok", "demo_err", "plan_ok"):
             ctx.setdefault("meldung", ("err" if code.endswith("_err") else "ok",
                                        request.query_params.get("t", "Gespeichert.")[:300]))
         ctx.setdefault("meldung", MELDUNGEN.get(code) if code else None)
@@ -146,6 +146,10 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     if demo:
         from .demo import demo_router
         app.include_router(demo_router(cfg, repo, seite))
+    try:
+        stamm.init_tabellen()      # ergänzt neue Spalten (SAP_NR, BEMERKUNG); ohne DDL-Rechte läuft RAMEX ohne sie
+    except Exception as e:
+        log.warning("Neue Spalten in RX_Anlage nicht angelegt (%s) – bitte ramex db-init ausführen", e)
     from ..betrieb import StillstandRepo
     still = StillstandRepo(repo.engine)
     try:

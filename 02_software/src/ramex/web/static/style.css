@@ -697,3 +697,47 @@ td.nio { color: var(--err); font-weight: 600; }
 .chip:hover { box-shadow: inset 0 0 0 1px var(--text-3); }
 @media (prefers-color-scheme: dark) { .chip, .grund-chips input[type=text] { background: #2c2c2e; box-shadow: none; } }
 @media (max-width: 480px) { .nav-innen { overflow-x: auto; scrollbar-width: none; } .nav-innen::-webkit-scrollbar { display: none; } }
+
+/* Hallenplan-Editor (Stammdaten): Plan mit Punktraster, Kacheln ziehen, Auswahl rechts bearbeiten */
+main:has(.he) { max-width: 1440px; }
+.he-kopf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.he-kopf h1 { margin: 0 0 4px; }
+.he-kopf p { margin: 0; }
+.he-pfad { margin-bottom: 8px !important; }
+.he-leiste { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin: 24px 0 16px; }
+.he-leiste #he-status { margin-right: auto; }
+.he-haupt { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 32px; align-items: start; }
+.he-flaeche {
+  position: relative; border-radius: var(--r-l); background-color: var(--bg-alt); overflow: hidden;
+  background-image: radial-gradient(circle, var(--hairline) 1px, transparent 1.5px);
+  background-size: var(--raster) var(--raster); background-position: calc(var(--raster) / -2) calc(var(--raster) / -2);
+}
+.he-kachel {
+  position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0;
+  min-height: 0; padding: 0 calc(var(--k) * 12px); border-radius: calc(var(--k) * 10px); font-weight: 400;
+  background: var(--bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--hairline);
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; text-align: left;
+  transition: box-shadow .15s var(--ease);
+}
+.he-kachel b { font-size: calc(var(--k) * 22px); font-weight: 600; letter-spacing: -.01em; line-height: 1.1; }
+.he-kachel span { font-size: calc(var(--k) * 14px); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.he-kachel:hover { box-shadow: inset 0 0 0 1px var(--text-3); }
+.he-kachel.gewaehlt { box-shadow: inset 0 0 0 2px var(--accent); }
+.he-kachel.kollision { box-shadow: inset 0 0 0 2px var(--err); }
+.he-kachel.inaktiv { opacity: .5; }
+.he-kachel.zieht { cursor: grabbing; z-index: 2; box-shadow: inset 0 0 0 2px var(--accent), var(--shadow, 0 8px 24px rgba(0,0,0,.12)); }
+@media (prefers-color-scheme: dark) { .he-kachel { background: #2c2c2e; } }
+.he-seite h2 { font-size: 17px; margin: 0 0 12px; }
+.he-seite section + section { margin-top: 32px; }
+.he-seite .feld { grid-template-columns: 112px 1fr; }
+.he-auswahl-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.he-auswahl-kopf h2 { font-family: var(--font-mono); }
+.he-pos { font-size: 13px; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+.he-ohne { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.he-chip {
+  min-height: 44px; padding: 0 16px; border-radius: var(--r-m); font-size: 15px; font-weight: 600;
+  background: var(--bg-alt); color: var(--text); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.he-chip.gewaehlt { box-shadow: inset 0 0 0 2px var(--accent); }
+.he-links { display: flex; gap: 24px; margin: 32px 0 8px; font-size: 15px; }
+@media (max-width: 960px) { .he-haupt { grid-template-columns: 1fr; } }

@@ -1,0 +1,265 @@
+{% extends "basis.html" %}
+{% block titel %}Hallenplan bearbeiten{% endblock %}
+{% block inhalt %}
+{# Hallenplan-Editor für den Prozessingenieur: Maschinen ziehen (Maus oder Finger), antippen zum Bearbeiten.
+   Alles bleibt im Browser, bis „Speichern“ gedrückt wird; der Server übernimmt dann alle Änderungen auf einmal. #}
+<div class="he">
+  <header class="he-kopf">
+    <div>
+      <p class="sek he-pfad"><a href="/stammdaten">Stammdaten</a></p>
+      <h1>Hallenplan bearbeiten</h1>
+      <p class="sek">Maschine ziehen zum Verschieben, antippen zum Bearbeiten. Pfeiltasten verschieben fein.</p>
+    </div>
+    {% if bereiche | length > 1 %}
+    <nav class="segment" aria-label="Bereich">
+      {% for b in bereiche %}<a href="?bereich={{ b.ID }}" {% if b.ID == bereich_id %}aria-current="page"{% endif %}>{{ b.NAME }}</a>{% endfor %}
+    </nav>
+    {% endif %}
+  </header>
+
+  {% if fehler %}<p class="meldung err">{{ fehler }} Nichts wurde gespeichert.</p>{% endif %}
+
+  <form method="post" action="/stammdaten/hallenplan/{{ bereich_id }}" id="he-form" class="he-leiste">
+    <input type="hidden" name="daten" id="he-daten">
+    <span id="he-status" class="sek">Keine Änderungen</span>
+    <button type="button" class="sekundaer" id="he-verwerfen" disabled>Verwerfen</button>
+    <button type="submit" class="primaer" id="he-speichern" disabled>Speichern</button>
+  </form>
+
+  <div class="he-haupt">
+    <div class="he-flaeche" id="he-flaeche" aria-label="Hallenplan"></div>
+
+    <aside class="he-seite">
+      <section id="he-auswahl" hidden>
+        <div class="he-auswahl-kopf">
+          <h2 id="he-titel"></h2>
+          <a id="he-mehr" class="sek" href="#">Alle Einstellungen</a>
+        </div>
+        <div class="feldliste">
+          <div class="feld"><label for="he-key">Kürzel</label><input type="text" id="he-key" data-feld="key" maxlength="30" autocomplete="off" autocapitalize="characters"></div>
+          <div class="feld"><label for="he-name">Name</label><input type="text" id="he-name" data-feld="name" maxlength="100" autocomplete="off"></div>
+          <div class="feld"><label for="he-maschinennr">Maschinennr.</label><input type="text" id="he-maschinennr" data-feld="maschinennr" maxlength="30" autocomplete="off" inputmode="numeric"></div>
+          <div class="feld"><label for="he-sap">SAP-Nr.</label><input type="text" id="he-sap" data-feld="sap_nr" maxlength="30" autocomplete="off"></div>
+          <div class="feld"><label for="he-bemerkung">Bemerkung</label><input type="text" id="he-bemerkung" data-feld="bemerkung" maxlength="200" autocomplete="off"></div>
+          <div class="feld"><label for="he-aktiv">Aktiv</label><input type="checkbox" class="schalter" id="he-aktiv" data-feld="aktiv"></div>
+        </div>
+        <p class="hinweis" id="he-umbenennen-hinweis" hidden>Neues Kürzel: Proben, Stillstände und Rohrsätze ziehen mit. Schon gedruckte Labels behalten das alte Kürzel.</p>
+        <p class="sek he-pos" id="he-pos"></p>
+        <button type="button" class="sekundaer" id="he-entfernen">Aus dem Plan nehmen</button>
+      </section>
+      <section id="he-leer">
+        <p class="sek">Maschine im Plan antippen, um Kürzel, Name, Maschinen- und SAP-Nummer zu ändern.</p>
+      </section>
+
+      <section>
+        <h2>Nicht im Plan</h2>
+        <div id="he-ohne" class="he-ohne"></div>
+        <p class="sek" id="he-ohne-hinweis">In den Plan ziehen oder antippen.</p>
+      </section>
+
+      <p class="he-links">
+        <a href="/stammdaten/anlage/neu?bereich={{ bereich_id }}">Neue Anlage</a>
+        <a href="/halle/{{ bereich_id }}">Hallenplan ansehen</a>
+      </p>
+      <p class="hinweis">Im Hallenplan werden die Kacheln so groß, wie der Abstand zu den Nachbarn erlaubt. Rot umrandete Maschinen liegen übereinander.</p>
+    </aside>
+  </div>
+</div>
+
+<script id="he-anlagen" type="application/json">{{ anlagen | tojson }}</script>
+<script>
+(function () {
+  var KB = {{ kachel[0] }}, KH = {{ kachel[1] }}, RASTER = 10;
+  var start = JSON.parse(document.getElementById("he-anlagen").textContent);
+  var daten = kopie(start);
+  var mitFehler = {{ "true" if fehler else "false" }};
+  var flaeche = document.getElementById("he-flaeche");
+  var gewaehlt = null, skala = 1, W = 900, H = 500, OX = 0, OY = 0, zug = null, schmutzig = mitFehler;
+
+  function kopie(x) { return JSON.parse(JSON.stringify(x)); }
+  function rund(v) { return Math.max(0, Math.round(v / RASTER) * RASTER); }
+  function imPlan(a) { return a.x !== null && a.x !== undefined && a.y !== null && a.y !== undefined; }
+
+  // Sichtbarer Ausschnitt: von den Maschinen mit etwas Rand, damit der Plan die Fläche füllt (auch auf dem iPad)
+  function ausdehnung() {
+    var nx = Infinity, ny = Infinity, mx = 0, my = 0;
+    daten.forEach(function (a) {
+      if (!imPlan(a)) return;
+      nx = Math.min(nx, a.x); ny = Math.min(ny, a.y); mx = Math.max(mx, a.x + KB); my = Math.max(my, a.y + KH);
+    });
+    if (nx === Infinity) { nx = 0; ny = 0; }
+    OX = Math.max(0, Math.floor((nx - KB * 0.75) / 50) * 50); OY = Math.max(0, Math.floor((ny - KH * 1.5) / 50) * 50);
+    W = Math.max(mx + KB * 1.25 - OX, 700); H = Math.max(my + KH * 2.5 - OY, 360);
+  }
+  function setzen(el, a) {
+    el.style.left = (a.x - OX) * skala + "px"; el.style.top = (a.y - OY) * skala + "px";
+    el.style.width = KB * skala + "px"; el.style.height = KH * skala + "px";
+  }
+  function kollisionen() {
+    var k = {};
+    daten.forEach(function (a, i) {
+      if (!imPlan(a)) return;
+      daten.forEach(function (b, j) {
+        if (j <= i || !imPlan(b)) return;
+        if (Math.abs(a.x - b.x) < KB && Math.abs(a.y - b.y) < KH) { k[i] = true; k[j] = true; }
+      });
+    });
+    return k;
+  }
+  function kollisionAnzeigen() {
+    var k = kollisionen();
+    flaeche.querySelectorAll(".he-kachel").forEach(function (el) { el.classList.toggle("kollision", !!k[+el.dataset.i]); });
+  }
+  function freierPlatz() {
+    for (var y = RASTER * 2; y < H + KH * 4; y += KH + RASTER * 3) {
+      for (var x = RASTER * 2; x + KB < W; x += KB + RASTER * 3) {
+        var frei = daten.every(function (b) { return !imPlan(b) || Math.abs(b.x - x) >= KB + RASTER || Math.abs(b.y - y) >= KH + RASTER; });
+        if (frei) return [x, y];
+      }
+    }
+    return [RASTER * 2, H];
+  }
+
+  function zeichnen() {
+    ausdehnung();
+    skala = flaeche.clientWidth / W;
+    flaeche.style.height = Math.round(H * skala) + "px";
+    flaeche.style.setProperty("--k", skala);
+    flaeche.style.setProperty("--raster", RASTER * 5 * skala + "px");
+    flaeche.style.backgroundPosition = (-OX % 50) * skala + "px " + (-OY % 50) * skala + "px";
+    flaeche.innerHTML = "";
+    daten.forEach(function (a, i) {
+      if (!imPlan(a)) return;
+      var el = document.createElement("button");
+      el.type = "button"; el.className = "he-kachel" + (i === gewaehlt ? " gewaehlt" : "") + (a.aktiv ? "" : " inaktiv");
+      el.dataset.i = i;
+      var b = document.createElement("b"); b.textContent = a.key;
+      var s = document.createElement("span"); s.textContent = a.name;
+      el.appendChild(b); el.appendChild(s); setzen(el, a);
+      flaeche.appendChild(el);
+    });
+    kollisionAnzeigen();
+    var ohne = document.getElementById("he-ohne"); ohne.innerHTML = "";
+    daten.forEach(function (a, i) {
+      if (imPlan(a)) return;
+      var el = document.createElement("button");
+      el.type = "button"; el.className = "he-chip" + (i === gewaehlt ? " gewaehlt" : ""); el.dataset.i = i;
+      el.textContent = a.key; el.title = a.name;
+      ohne.appendChild(el);
+    });
+    document.getElementById("he-ohne-hinweis").textContent =
+      ohne.children.length ? "In den Plan ziehen oder antippen." : "Alle Maschinen dieses Bereichs sind im Plan.";
+  }
+
+  function auswahlZeigen() {
+    var a = gewaehlt === null ? null : daten[gewaehlt];
+    document.getElementById("he-auswahl").hidden = !a;
+    document.getElementById("he-leer").hidden = !!a;
+    if (!a) return;
+    document.getElementById("he-titel").textContent = a.key + (a.alt !== a.key ? " (bisher " + a.alt + ")" : "");
+    document.getElementById("he-mehr").href = "/stammdaten/anlage/" + encodeURIComponent(a.alt);
+    document.querySelectorAll("#he-auswahl [data-feld]").forEach(function (f) {
+      if (f.type === "checkbox") f.checked = !!a[f.dataset.feld];
+      else if (document.activeElement !== f) f.value = a[f.dataset.feld] || "";
+    });
+    document.getElementById("he-umbenennen-hinweis").hidden = a.alt === a.key;
+    document.getElementById("he-pos").textContent = imPlan(a) ? "Position " + a.x + " / " + a.y : "Nicht im Plan";
+    document.getElementById("he-entfernen").hidden = !imPlan(a);
+  }
+
+  function geaendert() {
+    schmutzig = mitFehler || JSON.stringify(daten) !== JSON.stringify(start);
+    var n = daten.filter(function (a, i) { return JSON.stringify(a) !== JSON.stringify(start[i]); }).length;
+    document.getElementById("he-status").textContent = schmutzig ? (n === 1 ? "1 Maschine geändert" : n + " Maschinen geändert") : "Keine Änderungen";
+    document.getElementById("he-speichern").disabled = !schmutzig;
+    document.getElementById("he-verwerfen").disabled = !schmutzig;
+  }
+  function waehlen(i) {
+    var f = document.activeElement;                   // Feld der vorigen Maschine nicht stehen lassen
+    if (i !== gewaehlt && f && f.closest && f.closest("#he-auswahl")) f.blur();
+    gewaehlt = i; zeichnen(); auswahlZeigen();
+  }
+
+  // Ziehen: gleiche Logik für Maus, Stift und Finger (Pointer Events)
+  function startZug(e, i, ausListe) {
+    var a = daten[i], r = flaeche.getBoundingClientRect();
+    zug = { i: i, sx: e.clientX, sy: e.clientY, bewegt: false, ausListe: ausListe, el: null,
+            dx: ausListe ? KB / 2 : (e.clientX - r.left) / skala + OX - a.x,
+            dy: ausListe ? KH / 2 : (e.clientY - r.top) / skala + OY - a.y };
+    if (!ausListe) { zug.el = e.target.closest(".he-kachel"); }
+    e.preventDefault();
+  }
+  flaeche.addEventListener("pointerdown", function (e) {
+    var el = e.target.closest(".he-kachel"); if (el) startZug(e, +el.dataset.i, false);
+  });
+  document.getElementById("he-ohne").addEventListener("pointerdown", function (e) {
+    var el = e.target.closest(".he-chip"); if (el) startZug(e, +el.dataset.i, true);
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (!zug) return;
+    if (!zug.bewegt && Math.abs(e.clientX - zug.sx) + Math.abs(e.clientY - zug.sy) < 5) return;
+    var r = flaeche.getBoundingClientRect(), a = daten[zug.i];
+    a.x = rund((e.clientX - r.left) / skala + OX - zug.dx); a.y = rund((e.clientY - r.top) / skala + OY - zug.dy);
+    if (!zug.el) {                              // aus der Liste: erst jetzt eine Kachel erzeugen
+      zug.el = document.createElement("button"); zug.el.type = "button"; zug.el.className = "he-kachel";
+      zug.el.dataset.i = zug.i; zug.el.innerHTML = "<b></b><span></span>";
+      zug.el.firstChild.textContent = a.key; zug.el.lastChild.textContent = a.name;
+      flaeche.appendChild(zug.el);
+    }
+    zug.bewegt = true; zug.el.classList.add("zieht"); setzen(zug.el, a);
+    zug.innen = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    kollisionAnzeigen();
+    e.preventDefault();
+  }, { passive: false });
+  function endeZug() {
+    if (!zug) return;
+    var z = zug, a = daten[z.i]; zug = null;
+    if (z.ausListe && z.bewegt && !z.innen) { a.x = null; a.y = null; }    // außerhalb losgelassen
+    if (z.ausListe && !z.bewegt) { var p = freierPlatz(); a.x = p[0]; a.y = p[1]; }   // angetippt
+    waehlen(z.i); geaendert();
+    if (!z.bewegt && window.innerWidth < 960) {          // iPad hochkant: Felder liegen unter dem Plan
+      document.getElementById("he-auswahl").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+  document.addEventListener("pointerup", endeZug);
+  document.addEventListener("pointercancel", endeZug);
+
+  document.addEventListener("keydown", function (e) {
+    if (gewaehlt === null || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    var a = daten[gewaehlt], d = RASTER * (e.shiftKey ? 5 : 1);
+    if (!imPlan(a)) return;
+    var v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
+    if (e.key === "Escape") { waehlen(null); return; }
+    if (!v) return;
+    a.x = Math.max(0, a.x + v[0]); a.y = Math.max(0, a.y + v[1]);
+    e.preventDefault(); zeichnen(); auswahlZeigen(); geaendert();
+    var el = flaeche.querySelector('[data-i="' + gewaehlt + '"]'); if (el) el.focus();
+  });
+
+  document.querySelectorAll("#he-auswahl [data-feld]").forEach(function (f) {
+    f.addEventListener(f.type === "checkbox" ? "change" : "input", function () {
+      var a = daten[gewaehlt]; if (!a) return;
+      if (f.type === "checkbox") a[f.dataset.feld] = f.checked;
+      else a[f.dataset.feld] = f.dataset.feld === "key" ? f.value.toUpperCase().replace(/\s/g, "") : f.value;
+      if (f.dataset.feld === "key" && f.value !== a.key) { var p = f.selectionStart; f.value = a.key; f.setSelectionRange(p, p); }
+      var el = flaeche.querySelector('[data-i="' + gewaehlt + '"]');
+      if (el) { el.firstChild.textContent = a.key; el.lastChild.textContent = a.name; el.classList.toggle("inaktiv", !a.aktiv); }
+      auswahlZeigen(); geaendert();
+    });
+  });
+  document.getElementById("he-entfernen").addEventListener("click", function () {
+    var a = daten[gewaehlt]; a.x = null; a.y = null; zeichnen(); auswahlZeigen(); geaendert();
+  });
+  document.getElementById("he-verwerfen").addEventListener("click", function () {
+    daten = kopie(start); mitFehler = false; gewaehlt = null; zeichnen(); auswahlZeigen(); geaendert();
+  });
+  document.getElementById("he-form").addEventListener("submit", function () {
+    document.getElementById("he-daten").value = JSON.stringify(daten); schmutzig = false;
+  });
+  window.addEventListener("beforeunload", function (e) { if (schmutzig) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("resize", function () { if (!zug) zeichnen(); });
+
+  zeichnen(); auswahlZeigen(); geaendert();
+})();
+</script>
+{% endblock %}

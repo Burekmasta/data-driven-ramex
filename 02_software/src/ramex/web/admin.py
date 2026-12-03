@@ -215,12 +215,15 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
         if isinstance(pruef, str):
             pruef = pruef.split(",")
         return [
-            _feld("key", "Kürzel", w.get("KEY"), pflicht=True, nur_lesen=not neu,
-                  hinweis="Kurz und dauerhaft, z. B. EX3. Steht auf jedem Label und in der Adresse /anlage/EX3."),
+            _feld("key", "Kürzel", w.get("KEY"), pflicht=True,
+                  hinweis="Kurz, z. B. EX3. Steht im Hallenplan und auf jedem Label. Beim Umbenennen ziehen Proben, "
+                          "Stillstände und Rohrsätze mit; schon gedruckte Labels behalten das alte Kürzel."),
             _feld("name", "Name", w.get("NAME"), pflicht=True),
             _feld("bereich_id", "Bereich", w.get("BEREICH_ID"), "select", pflicht=True, optionen=bereich_optionen()),
             _feld("maschinennr", "Maschinennummer", w.get("MASCHINENNR"),
                   hinweis="Wie in der Messwerterfassung (ZeitArchiv.Maschine), z. B. 17469."),
+            _feld("sap_nr", "SAP-Nummer", w.get("SAP_NR"), hinweis="Equipment- bzw. Anlagennummer in SAP."),
+            _feld("bemerkung", "Bemerkung", w.get("BEMERKUNG"), hinweis="z. B. Typ, Baujahr, Besonderheiten."),
             _feld("pruefungen", "Prüfungen", pruef, "checkboxes",
                   optionen=[(m, m) for m in pp.PRUEFMETHODEN],
                   hinweis="Standardprüfungen. Ringzug/Rückstellverhalten kommen automatisch dazu, "
@@ -229,7 +232,7 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
             _feld("drucker_id", "Eigener Drucker", w.get("DRUCKER_ID"), "select",
                   optionen=drucker_optionen("Drucker des Bereichs verwenden")),
             _feld("pos_x", "Hallenplan X", w.get("POS_X"), "number",
-                  hinweis="Position im Hallenplan in Pixeln (wie im Excel MAIN_RAM). Leer = nicht im Plan."),
+                  hinweis="Einfacher per Drag and Drop unter Stammdaten → Hallenplan bearbeiten. Leer = nicht im Plan."),
             _feld("pos_y", "Hallenplan Y", w.get("POS_Y"), "number"),
             _feld("mw_kommentar_esp", "Grund der ESP abfragen", w.get("MW_KOMMENTAR_ESP", True), "checkbox",
                   hinweis="Messwerterfassung: vor jeder Übertragung den Grund der Erststückprüfung wählen."),
@@ -267,6 +270,8 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
         neu = key == "neu"
         schluessel = f.get("key", "") if neu else key
         try:
+            if not neu and str(f.get("key", key)).strip().upper() != key:
+                schluessel = stamm.umbenennen(key, f.get("key", ""))
             stamm.speichere_anlage(schluessel, name=f.get("name", ""), bereich_id=f.get("bereich_id"),
                                    pruefungen=f.getlist("pruefungen"), labels_pro_pruefung=f.get("labels_pro_pruefung", 1),
                                    maschinennr=f.get("maschinennr", ""), drucker_id=f.get("drucker_id"),
@@ -274,9 +279,10 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
                                    mw_kommentar_esp=bool(f.get("mw_kommentar_esp")),
                                    mw_zeitstempel=f.get("mw_zeitstempel", "1"),
                                    mw_gemeinsame_zeit=bool(f.get("mw_gemeinsame_zeit")),
-                                   mw_lk_senden=bool(f.get("mw_lk_senden")), mw_insel=f.get("mw_insel", ""))
+                                   mw_lk_senden=bool(f.get("mw_lk_senden")), mw_insel=f.get("mw_insel", ""),
+                                   sap_nr=f.get("sap_nr", ""), bemerkung=f.get("bemerkung", ""))
         except StammdatenFehler as e:
-            w = {"KEY": schluessel, "NAME": f.get("name"), "BEREICH_ID": f.get("bereich_id"),
+            w = {"KEY": f.get("key", schluessel), "SAP_NR": f.get("sap_nr"), "BEMERKUNG": f.get("bemerkung"), "NAME": f.get("name"), "BEREICH_ID": f.get("bereich_id"),
                  "MASCHINENNR": f.get("maschinennr"), "PRUEFUNGEN": f.getlist("pruefungen"),
                  "LABELS_PRO_PRUEFUNG": f.get("labels_pro_pruefung"), "DRUCKER_ID": f.get("drucker_id"),
                  "POS_X": f.get("pos_x"), "POS_Y": f.get("pos_y"), "AKTIV": bool(f.get("aktiv")),
@@ -286,6 +292,46 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
             return formular(request, titel="Anlage", aktion=f"/stammdaten/anlage/{quote(key)}",
                             felder=anlage_felder(w, neu), fehler=str(e))
         return zurueck("/stammdaten")
+
+    # ------------------------------------------------------------------ Hallenplan (Drag and Drop)
+    def editor(request: Request, bereich_id: int | None, *, fehler: str | None = None,
+               entwurf: list[dict[str, Any]] | None = None):
+        from .halle import KACHEL_B, KACHEL_H
+        bereiche = [b for b in stamm.bereiche() if b["AKTIV"]] or stamm.bereiche()
+        if not bereiche:
+            return RedirectResponse("/stammdaten/bereich/neu", status_code=303)
+        if bereich_id is None or bereich_id not in {b["ID"] for b in bereiche}:
+            mit_plan = [a.bereich_id for a in stamm.anlagen() if a.pos_x is not None]
+            bereich_id = mit_plan[0] if mit_plan else bereiche[0]["ID"]
+        anlagen = entwurf if entwurf is not None else [
+            {"alt": a.key, "key": a.key, "name": a.name, "maschinennr": a.maschinennr, "sap_nr": a.sap_nr,
+             "bemerkung": a.bemerkung, "aktiv": a.aktiv, "x": a.pos_x, "y": a.pos_y}
+            for a in sorted(stamm.anlagen(), key=lambda a: (len(a.key), a.key)) if a.bereich_id == bereich_id]
+        return seite(request, "hallenplan_editor.html", bereiche=bereiche, bereich_id=bereich_id, anlagen=anlagen,
+                     kachel=(KACHEL_B, KACHEL_H), fehler=fehler)
+
+    @r.get("/hallenplan")
+    def hallenplan_bearbeiten(request: Request, bereich: int | None = None):
+        return editor(request, bereich)
+
+    @r.post("/hallenplan/{bereich_id}")
+    async def hallenplan_speichern(request: Request, bereich_id: int):
+        import json
+        f = await request.form()
+        try:
+            eintraege = json.loads(f.get("daten") or "[]")
+            if not isinstance(eintraege, list):
+                raise ValueError
+        except ValueError:
+            return editor(request, bereich_id, fehler="Die Änderungen kamen unvollständig an. Bitte erneut speichern.")
+        try:
+            z = stamm.hallenplan_speichern(bereich_id, eintraege)
+        except StammdatenFehler as e:
+            return editor(request, bereich_id, fehler=str(e), entwurf=eintraege)
+        teile = [f"{n} {t}" for t, n in (("verschoben", z["verschoben"]), ("umbenannt", z["umbenannt"]),
+                                         ("geändert", z["geaendert"])) if n]
+        return RedirectResponse(f"/stammdaten/hallenplan?bereich={bereich_id}&m=plan_ok&t="
+                                + quote("Hallenplan gespeichert: " + (", ".join(teile) or "keine Änderung") + "."), status_code=303)
 
     # ------------------------------------------------------------------ Drucker
     def drucker_felder(w: dict[str, Any]) -> list[dict[str, Any]]:

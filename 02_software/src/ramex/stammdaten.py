@@ -69,10 +69,13 @@ RX_ANLAGE = sa.Table(
     sa.Column("NAME", sa.Unicode(100), nullable=False),
     sa.Column("BEREICH_ID", sa.Integer, sa.ForeignKey("RX_Bereich.ID"), nullable=False),
     sa.Column("MASCHINENNR", sa.Unicode(30)),
+    sa.Column("SAP_NR", sa.Unicode(30)),                            # Equipment-/Anlagennummer in SAP
+    sa.Column("BEMERKUNG", sa.Unicode(200)),                        # z. B. Typ, Baujahr, Besonderheiten
     sa.Column("PRUEFUNGEN", sa.Unicode(200), nullable=False),      # kommagetrennt
     sa.Column("LABELS_PRO_PRUEFUNG", sa.Integer, nullable=False, default=1),
     sa.Column("DRUCKER_ID", sa.Integer, sa.ForeignKey("RX_Drucker.ID")),
-    # Position im Hallenplan (Pixel wie im Excel MAIN_RAM); leer = nicht im Plan
+    # Position im Hallenplan (linke obere Ecke in Pixeln wie im Excel MAIN_RAM); leer = nicht im Plan.
+    # Pflege per Drag and Drop unter /stammdaten/hallenplan.
     sa.Column("POS_X", sa.Integer),
     sa.Column("POS_Y", sa.Integer),
     # Messwerterfassung an der Maschine (früher Excel Blatt "Data", Menü "Einstellungen")
@@ -97,6 +100,8 @@ RX_TEIL = sa.Table(
 )
 
 STAMM_TABELLEN = [RX_ABTEILUNG, RX_DRUCKER, RX_BEREICH, RX_ANLAGE, RX_TEIL]
+# Tabellen mit Spalte ANLAGE = Kürzel; beim Umbenennen werden sie mitgezogen
+VERWEISE_AUF_ANLAGE = ("RX_Probe", "RX_StillstandGrund", "RX_Messauftrag", "RX_Rohrsatz", "RX_RohrEreignis")
 DRUCKER_ARTEN = ("netzwerk", "datei")
 _KEY = re.compile(r"^[A-Za-z0-9_-]{1,30}$")
 
@@ -134,6 +139,8 @@ class AnlageInfo:
     mw_gemeinsame_zeit: bool = False
     mw_lk_senden: bool = True
     mw_insel: str = ""
+    sap_nr: str = ""
+    bemerkung: str = ""
 
 
 @dataclass
@@ -191,9 +198,31 @@ class StammdatenRepo:
     def __init__(self, engine: Engine, label_ordner: Path = Path("labels")):
         self.engine = engine
         self.label_ordner = label_ordner
+        self._fehlende: set[str] | None = None    # später ergänzte Spalten, die in dieser DB (noch) fehlen
 
     def init_tabellen(self) -> None:
         metadata.create_all(self.engine, tables=STAMM_TABELLEN)
+        # später ergänzte Spalten in bestehenden Datenbanken nachziehen (nur hinzufügen, nie ändern)
+        vorhanden = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Anlage")}
+        with self.engine.begin() as c:
+            for name, typ in (("SAP_NR", "NVARCHAR(30)"), ("BEMERKUNG", "NVARCHAR(200)")):
+                if name not in vorhanden:
+                    c.execute(sa.text(f"ALTER TABLE RX_Anlage ADD {name} {typ} NULL"))
+        self._fehlende = None
+
+    def fehlende_spalten(self) -> set[str]:
+        """Neue Spalten, die in einer alten Datenbank noch fehlen (ohne db-init). RAMEX läuft dann ohne sie weiter."""
+        if self._fehlende is None:
+            try:
+                da = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Anlage")}
+            except Exception:
+                da = set()
+            self._fehlende = {n for n in ("SAP_NR", "BEMERKUNG") if da and n not in da}
+        return self._fehlende
+
+    def _ohne_fehlende(self, werte: dict[str, Any]) -> dict[str, Any]:
+        f = self.fehlende_spalten()
+        return {k: v for k, v in werte.items() if k not in f}
 
     # ------------------------------------------------------------------ Lesen
     def _alle(self, q: sa.Select) -> list[dict[str, Any]]:
@@ -263,10 +292,11 @@ class StammdatenRepo:
             pos_x=a["POS_X"], pos_y=a["POS_Y"], lk_abteilung=a["LK_ABTEILUNG"] or "",
             mw_kommentar_esp=bool(a["MW_KOMMENTAR_ESP"]), mw_zeitstempel=int(a["MW_ZEITSTEMPEL"] or 0),
             mw_gemeinsame_zeit=bool(a["MW_GEMEINSAME_ZEIT"]), mw_lk_senden=bool(a["MW_LK_SENDEN"]),
-            mw_insel=a["MW_INSEL"] or "")
+            mw_insel=a["MW_INSEL"] or "", sap_nr=a.get("SAP_NR") or "", bemerkung=a.get("BEMERKUNG") or "")
 
     def _anlagen_query(self) -> sa.Select:
-        return (sa.select(RX_ANLAGE, RX_BEREICH.c.NAME.label("BEREICH"),
+        spalten = [c for c in RX_ANLAGE.c if c.name not in self.fehlende_spalten()]
+        return (sa.select(*spalten, RX_BEREICH.c.NAME.label("BEREICH"),
                           RX_BEREICH.c.DRUCKER_ID.label("BEREICH_DRUCKER_ID"), RX_ABTEILUNG.c.NAME.label("ABTEILUNG"),
                           RX_BEREICH.c.LK_ABTEILUNG,
                           (RX_BEREICH.c.AKTIV & RX_ABTEILUNG.c.AKTIV).label("ELTERN_AKTIV"))
@@ -342,7 +372,8 @@ class StammdatenRepo:
                          labels_pro_pruefung: Any = 1, maschinennr: str = "", drucker_id: Any = None,
                          pos_x: Any = None, pos_y: Any = None, aktiv: bool = True, neu: bool = False,
                          mw_kommentar_esp: bool = True, mw_zeitstempel: Any = 1, mw_gemeinsame_zeit: bool = False,
-                         mw_lk_senden: bool = True, mw_insel: str = "") -> str:
+                         mw_lk_senden: bool = True, mw_insel: str = "", sap_nr: str | None = None,
+                         bemerkung: str | None = None) -> str:
         key = _text(key).upper()
         if not _KEY.match(key):
             raise StammdatenFehler("Kürzel: 1–30 Zeichen, nur Buchstaben, Ziffern, - und _")
@@ -364,7 +395,80 @@ class StammdatenRepo:
                  "MW_ZEITSTEMPEL": _zeitstempel(mw_zeitstempel)}
         if (werte["POS_X"] is None) != (werte["POS_Y"] is None):
             raise StammdatenFehler("Position im Hallenplan: X und Y angeben oder beide leer lassen")
-        return self._speichern(RX_ANLAGE, key, werte)[0]
+        if sap_nr is not None:              # None = unverändert lassen (z. B. TOML-Import ohne Angabe)
+            werte["SAP_NR"] = _text(sap_nr)
+        if bemerkung is not None:
+            werte["BEMERKUNG"] = _text(bemerkung)[:200]
+        return self._speichern(RX_ANLAGE, key, self._ohne_fehlende(werte))[0]
+
+    # ------------------------------------------------------------------ Hallenplan bearbeiten
+    def umbenennen(self, alt: str, neu: str, c: sa.Connection | None = None) -> str:
+        """Kürzel ändern. Die Vorgeschichte (Proben, Stillstände, Rohrsätze, Messaufträge) zieht mit, damit
+        die Maschine ihre Historie behält. Schon gedruckte Labels tragen weiter das alte Kürzel."""
+        neu = _text(neu).upper()
+        if neu == alt:
+            return alt
+        if not _KEY.match(neu):
+            raise StammdatenFehler(f"Kürzel „{neu}“: 1–30 Zeichen, nur Buchstaben, Ziffern, - und _")
+        if c is None:
+            with self.engine.begin() as c2:
+                return self.umbenennen(alt, neu, c2)
+        if c.execute(sa.select(RX_ANLAGE.c.KEY).where(RX_ANLAGE.c.KEY == neu)).first():
+            raise StammdatenFehler(f"Kürzel {neu} ist bereits vergeben")
+        if not c.execute(sa.select(RX_ANLAGE.c.KEY).where(RX_ANLAGE.c.KEY == alt)).first():
+            raise StammdatenFehler(f"Anlage {alt} nicht gefunden")
+        c.execute(RX_ANLAGE.update().where(RX_ANLAGE.c.KEY == alt).values(KEY=neu))
+        vorhanden = set(sa.inspect(c).get_table_names())
+        for tabelle in VERWEISE_AUF_ANLAGE:
+            if tabelle in vorhanden:
+                c.execute(sa.text(f"UPDATE {tabelle} SET ANLAGE = :neu WHERE ANLAGE = :alt"), {"neu": neu, "alt": alt})
+        return neu
+
+    def hallenplan_speichern(self, bereich_id: int, eintraege: list[dict[str, Any]]) -> dict[str, int]:
+        """Alle Änderungen aus dem Hallenplan-Editor in einem Rutsch (ganz oder gar nicht).
+        Eintrag: alt (bisheriges Kürzel), key, name, maschinennr, sap_nr, bemerkung, aktiv, x, y (None = nicht im Plan)."""
+        zaehler = {"verschoben": 0, "umbenannt": 0, "geaendert": 0}
+        with self.engine.begin() as c:
+            spalten = [s for s in RX_ANLAGE.c if s.name not in self.fehlende_spalten()]
+            alte = {r["KEY"]: dict(r) for r in c.execute(
+                sa.select(*spalten).where(RX_ANLAGE.c.BEREICH_ID == int(bereich_id))).mappings()}
+            # erst alle auf Zwischennamen, damit Tauschen (EX1 <-> EX2) funktioniert
+            umbenennen = [(e["alt"], _text(e.get("key")).upper()) for e in eintraege
+                          if e.get("alt") in alte and _text(e.get("key")).upper() != e["alt"]]
+            neue_keys = [n for _, n in umbenennen]
+            if len(set(neue_keys)) != len(neue_keys):
+                raise StammdatenFehler("Zwei Anlagen sollen dasselbe Kürzel bekommen")
+            tmp = {}
+            for i, (alt, neu) in enumerate(umbenennen):
+                if not _KEY.match(neu):
+                    raise StammdatenFehler(f"Kürzel „{neu}“: 1–30 Zeichen, nur Buchstaben, Ziffern, - und _")
+                tmp[alt] = f"TMP-{i}-{alt}"[:30]
+                self.umbenennen(alt, tmp[alt], c)
+            for alt, neu in umbenennen:
+                self.umbenennen(tmp[alt], neu, c)
+                zaehler["umbenannt"] += 1
+            for e in eintraege:
+                alt = e.get("alt")
+                if alt not in alte:
+                    raise StammdatenFehler(f"Anlage {alt} gehört nicht zu diesem Bereich")
+                key = _text(e.get("key")).upper() or alt
+                if not _text(e.get("name")):
+                    raise StammdatenFehler(f"{key}: Name fehlt")
+                x, y = e.get("x"), e.get("y")
+                pos = (None, None) if x is None or y is None else (
+                    _zahl(round(float(x)), f"{key} Position X", int, 0, 5000),
+                    _zahl(round(float(y)), f"{key} Position Y", int, 0, 5000))
+                werte = {"NAME": _text(e.get("name")), "MASCHINENNR": _text(e.get("maschinennr")),
+                         "SAP_NR": _text(e.get("sap_nr")), "BEMERKUNG": _text(e.get("bemerkung"))[:200],
+                         "AKTIV": bool(e.get("aktiv", True)), "POS_X": pos[0], "POS_Y": pos[1]}
+                vorher = alte[alt]
+                if (vorher["POS_X"], vorher["POS_Y"]) != pos:
+                    zaehler["verschoben"] += 1
+                if any((vorher.get(k) or "") != (v or "") for k, v in werte.items() if k not in ("POS_X", "POS_Y", "AKTIV")) \
+                        or bool(vorher["AKTIV"]) != werte["AKTIV"]:
+                    zaehler["geaendert"] += 1
+                c.execute(RX_ANLAGE.update().where(RX_ANLAGE.c.KEY == key).values(**self._ohne_fehlende(werte)))
+        return zaehler
 
     def speichere_teil(self, teilenummer: str, *, bezeichnung: str = "", material: str = "", verfahren: str = "",
                        bereich_id: Any = None, pruef_intervall_h: Any = None, aktiv: bool = True,
@@ -439,7 +543,9 @@ class StammdatenRepo:
                                           mw_zeitstempel=mw.get("zeitstempel", "ESP"),
                                           mw_gemeinsame_zeit=mw.get("gemeinsame_zeit", False),
                                           mw_lk_senden=mw.get("lk_senden", True),
-                                          mw_insel=str(mw.get("insel", "")))
+                                          mw_insel=str(mw.get("insel", "")),
+                                          sap_nr=None if an.get("sap_nr") is None else _text(an.get("sap_nr")),
+                                          bemerkung=an.get("bemerkung"))
                     erg.zaehle("Anlagen", neu)
                 for t in ber.get("teil", []):
                     self._teil_import(t, ber_id, erg)

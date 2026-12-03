@@ -8,6 +8,7 @@
   <a class="knopf sekundaer" href="/stammdaten/abteilung/neu">Abteilung</a>
   <a class="knopf sekundaer" href="/stammdaten/bereich/neu">Bereich</a>
   <a class="knopf sekundaer" href="/stammdaten/anlage/neu">Anlage</a>
+  <a class="knopf sekundaer" href="/stammdaten/hallenplan">Hallenplan bearbeiten</a>
   <a class="knopf sekundaer" href="/stammdaten/drucker/neu">Drucker</a>
   <a class="knopf sekundaer" href="/stammdaten/teile">Teilenummern ({{ teile_anzahl }})</a>
 </div>
@@ -23,18 +24,20 @@
       <div class="bereich-kopf">
         <a href="/stammdaten/bereich/{{ b.ID }}" class="{{ '' if b.AKTIV else 'inaktiv' }}">{{ b.NAME }}</a>
         <span class="sek">{% if b.DRUCKER %}Drucker: {{ b.DRUCKER }}{% else %}kein Drucker{% endif %}</span>
-        <a class="sek rechts" href="/stammdaten/anlage/neu?bereich={{ b.ID }}">Anlage hinzufügen</a>
+        <a class="sek rechts" href="/stammdaten/hallenplan?bereich={{ b.ID }}">Hallenplan</a>
+        <a class="sek" href="/stammdaten/anlage/neu?bereich={{ b.ID }}">Anlage hinzufügen</a>
       </div>
       {% if b.anlagen %}
       <div class="tabelle-rahmen">
       <table>
-        <thead><tr><th>Kürzel</th><th>Anlage</th><th>Maschinennr.</th><th>Prüfungen</th><th>Labels</th><th>Drucker</th></tr></thead>
+        <thead><tr><th>Kürzel</th><th>Anlage</th><th>Maschinennr.</th><th>SAP-Nr.</th><th>Prüfungen</th><th>Labels</th><th>Drucker</th></tr></thead>
         <tbody>
         {% for a in b.anlagen %}
           <tr class="{{ '' if a.aktiv else 'inaktiv' }}">
             <td class="mono"><a href="/stammdaten/anlage/{{ a.key }}">{{ a.key }}</a></td>
             <td>{{ a.name }}{% if not a.aktiv %} <span class="sek">deaktiviert</span>{% endif %}</td>
             <td class="mono">{{ a.maschinennr }}</td>
+            <td class="mono">{{ a.sap_nr }}</td>
             <td>{{ a.pruefungen | join(", ") }}</td>
             <td>{{ a.labels_pro_pruefung }}</td>
             <td>{% if a.drucker %}{{ a.drucker.name }}{% if a.drucker_quelle == "Anlage" %} <span class="sek">eigener</span>{% endif %}
