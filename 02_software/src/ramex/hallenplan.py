@@ -173,6 +173,15 @@ class LeistungskennwerteRepo:
                               "" if r["Auftrag"] is None else str(r["Auftrag"]).strip())
                 for r in reversed(rows)]
 
+    def auftrag_messungen(self, auftrag: str) -> list[LetzteMessung]:
+        """Alle Messzeitpunkte eines Fertigungsauftrags (jede Maschine), älteste zuerst."""
+        with self.engine.connect() as c:
+            rows = c.execute(sa.text("SELECT Maschine, NIO, Teilenummer, Datum, Auftrag FROM ZeitArchiv "
+                                     "WHERE Auftrag = :a ORDER BY Datum"), {"a": auftrag}).mappings().all()
+        return [LetzteMessung(str(r["Maschine"]).strip(), normalisiere_teilenummer(r["Teilenummer"]),
+                              _datum(r["Datum"]), "" if r["NIO"] is None else str(r["NIO"]).strip(),
+                              str(r["Auftrag"]).strip()) for r in rows if _datum(r["Datum"])]
+
     def stillstaende(self) -> dict[str, bool]:
         with self.engine.connect() as c:
             rows = c.execute(sa.text("SELECT Maschine, Stillstand FROM RAMEX")).all()
@@ -197,7 +206,10 @@ class Hallenstatus:
 
 
 def hallenstatus(lk: LeistungskennwerteRepo | None, abteilung: str, maschinen: list[str],
-                 intervalle: dict[str, float], jetzt: dt.datetime | None = None) -> Hallenstatus:
+                 intervalle: dict[str, float], jetzt: dt.datetime | None = None,
+                 stillstand_auto: dict[str, bool] | None = None) -> Hallenstatus:
+    """stillstand_auto: automatisch erkannter Stillstand je Maschine (Prozessdaten) – ersetzt den manuellen
+    Schalter aus der Tabelle RAMEX. Ohne Prozessdaten gilt weiter der Schalter."""
     jetzt = jetzt or dt.datetime.now()
     h = Hallenstatus(stand=jetzt)
     if lk is None or not abteilung:
@@ -206,11 +218,12 @@ def hallenstatus(lk: LeistungskennwerteRepo | None, abteilung: str, maschinen: l
         return h
     try:
         messungen = lk.letzte_messungen(abteilung)
-        still = lk.stillstaende()
+        still = lk.stillstaende() if stillstand_auto is None else {}
     except Exception as e:  # Datenbank nicht erreichbar: Plan trotzdem anzeigen
         h.fehler = f"Leistungskennwerte nicht erreichbar: {e}"
         return h
     for m in maschinen:
         if m:
-            h.status[m] = berechne_status(m, messungen.get(m), still.get(m, False), intervalle, jetzt)
+            stillstand = stillstand_auto.get(m, False) if stillstand_auto is not None else still.get(m, False)
+            h.status[m] = berechne_status(m, messungen.get(m), stillstand, intervalle, jetzt)
     return h

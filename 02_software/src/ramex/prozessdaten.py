@@ -174,6 +174,8 @@ class Simulation:
       abkuehlen  seit 40 min Heizung aus
       bereit     warm, seit 25 min kein Druck (z. B. wartet auf Material)
       steht      seit 30 h aus und kalt
+      anlauf     nach Stillstand wieder aufgeheizt, läuft seit knapp einer Stunde
+      unruhig    läuft, aber Spitzendruck und Temperaturen schwanken deutlich
     """
     name = "Simulation"
 
@@ -194,6 +196,8 @@ class Simulation:
             return [_Phase("laeuft", anfang), _Phase("bereit", t0 - 25 * h / 60)]
         if sz == "steht":
             return [_Phase("laeuft", anfang), _Phase("aus", t0 - 30 * h)]
+        if sz == "anlauf":
+            return [_Phase("laeuft", anfang), _Phase("aus", t0 - 20 * h), _Phase("heizen", t0 - 7 * h / 2)]
         stopp = t0 - (26 + seed % 48) * h
         return [_Phase("laeuft", anfang), _Phase("aus", stopp), _Phase("heizen", stopp + 6 * h)]
 
@@ -208,6 +212,7 @@ class Simulation:
         soll = self._sollwerte(seed)
         hub_s = 420 + seed % 300                    # Kolbenhub 7–12 min
         p_max = 150.0 + seed % 110                  # Spitzendruck je Maschine
+        self._unruhig = self.szenarien.get(str(maschinennr)) == "unruhig"
         v = Verlauf()
         t = von
         schritt = dt.timedelta(seconds=max(1, schritt_s))
@@ -234,13 +239,19 @@ class Simulation:
                 tz = _abkuehlen(start, s, z)
             else:
                 tz = _heizen(start, ziel, s, z)
+            if self._unruhig and phase.art != "aus" and abs(tz - ziel) < 3:   # Regelschwingung der Heizzonen
+                tz += 5.5 * math.sin(t.timestamp() / (25 * 60) * 2 * math.pi + z)
             temps.append(round(tz + 0.8 * _rauschen(seed + z, n), 1))
         druck = 0.0
         heiss = phase.art == "laeuft" or (phase.art == "heizen" and min(t_ - z_ for t_, z_ in zip(temps, soll)) > -5)
         if heiss and phase.art != "bereit":
             pos = (t.timestamp() + seed * 37) % hub_s / hub_s
+            spitze = p_max
+            if self._unruhig:       # jeder Hub anders: ungleichmäßige Pulverfüllung
+                hub_nr = int((t.timestamp() + seed * 37) // hub_s)
+                spitze = p_max * (1 + 0.28 * _rauschen(seed + 77, hub_nr))
             if pos < 0.88:          # Kolben presst: Druck steigt mit dem Verdichten des Pulvers
-                druck = 35 + (p_max - 35) * (pos / 0.88) ** 1.6
+                druck = 35 + (spitze - 35) * (pos / 0.88) ** 1.6
             else:                   # Rückhub und Nachfüllen
                 druck = 4.0
             druck += 3 * _rauschen(seed + 9, n)

@@ -451,6 +451,14 @@ class MesswerteRepo:
             return [dict(r) for r in c.execute(q).mappings()]
 
 
+    def nach_auftrag(self, auftrag: str, limit: int = 5000) -> list[dict[str, Any]]:
+        """Alle Messwerte eines Fertigungsauftrags (Zwischenprüfung), älteste zuerst."""
+        q = (sa.select(MESSWERTE).where(MESSWERTE.c.Auftrag == auftrag, MESSWERTE.c.KommentarZeit != "ZeissImporter")
+             .order_by(MESSWERTE.c.ID).limit(limit))
+        with self.engine.connect() as c:
+            return [dict(r) for r in c.execute(q).mappings()]
+
+
 class LkMessRepo:
     """Schreibzugriffe der Messwerterfassung auf EKTB_Leistungskennwerte."""
 

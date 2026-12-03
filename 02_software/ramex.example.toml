@@ -35,11 +35,16 @@ api_schluessel = ""
 admin_passwort = ""
 
 [hallenplan]
-# Datenbank der Messwerterfassung (MAIN_RAM.xlsm) – nur lesend, außer dem Schalter "Maschinenstillstand"
+# Datenbank der Messwerterfassung (MAIN_RAM.xlsm) – nur lesend. Den Maschinenstillstand erkennt RAMEX aus den
+# Prozessdaten; nur ohne [prozessdaten] wird noch der alte Schalter (Tabelle RAMEX) gelesen.
 url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Leistungskennwerte?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
 aktualisierung_sekunden = 30
 # Pfad zur Messwerterfassung je Maschine (wird im Detailfenster zum Kopieren angezeigt)
 messwerterfassung_pfad = 'K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm'
+
+# Auswahl beim Erfassen eines Stillstandsgrunds (Stillstände selbst werden aus den Prozessdaten erkannt)
+# stillstandsgruende = ["Prüfung", "Qualitätsprobleme", "Hubrisse", "Kein Auftrag", "Rohrwechsel",
+#                       "Wartung / Reparatur", "Materialmangel", "Personalmangel", "Sonstiges"]
 
 [prozessdaten]
 # Druck und Temperaturzonen 1–4 im Hallenplan und in der Extruder-Detailansicht.

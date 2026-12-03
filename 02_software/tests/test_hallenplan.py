@@ -99,12 +99,19 @@ def test_hallenplan_seite(client, stamm):
     assert {a["key"]: a["zustand"] for a in api["anlagen"]} == {"EX1": "io", "EX2": "nio", "EX4": "stillstand"}
 
 
-def test_stillstand_umschalten(client, stamm, lk):
+def test_stillstandsgrund_erfassen(client, stamm):
     bid = stamm.bereiche()[0]["ID"]
-    r = client.post(f"/halle/{bid}/stillstand", data={"anlage": "EX1", "wert": "1"})
-    assert "Maschinenstillstand gemeldet" in r.text and lk.stillstaende()["17469"] is True
-    client.post(f"/halle/{bid}/stillstand", data={"anlage": "EX1", "wert": "0"})
-    assert lk.stillstaende()["17469"] is False
+    r = client.post(f"/halle/{bid}/stillstand", data={"anlage": "EX1", "grund": "Kein Auftrag"})
+    assert "Stillstandsgrund „Kein Auftrag“ gespeichert" in r.text
+    r = client.post(f"/halle/{bid}/stillstand", data={"anlage": "EX1", "grund": "Erfunden"})
+    assert "Grund aus der Liste" in r.text
+
+
+def test_ohne_prozessdaten_gilt_alter_schalter(lk):
+    h = hallenstatus(lk, "Insel 4 RAM", ["7772"], {}, BASIS)
+    assert h.status["7772"].zustand is Zustand.STILLSTAND
+    h = hallenstatus(lk, "Insel 4 RAM", ["7772", "17469"], {}, BASIS, stillstand_auto={"7772": False, "17469": True})
+    assert h.status["7772"].zustand is not Zustand.STILLSTAND and h.status["17469"].zustand is Zustand.STILLSTAND
 
 
 def test_pruefung_starten_belegt_teil_vor(client):

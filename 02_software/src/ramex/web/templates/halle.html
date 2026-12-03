@@ -11,18 +11,24 @@
   <header class="ls-kopf">
     <div>
       <h1>{{ bereich.name }}</h1>
-      <p class="sek">{{ bereich.abteilung }} · Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Kurven: letzte 8 h, grau die nächsten 2 h{% endif %}</p>
+      <p class="sek">{% if prozess_aktiv %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Bild: Spitzendruck und Betrieb der letzten 8 h{% endif %}</p>
     </div>
     <div class="legende ls-legende" aria-label="Legende">
+      {% if prozess_aktiv %}
+      <span><i class="b-feld b-laeuft"></i>läuft</span>
+      <span><i class="b-feld b-aufheizen"></i>heizt auf</span>
+      <span><i class="b-feld b-bereit"></i>warm, ohne Druck</span>
+      <span><i class="b-feld b-abkuehlen"></i>kühlt ab</span>
+      <span><i class="b-feld b-steht"></i>steht</span>
+      <span class="trenner"></span>
+      <span><i class="m-mess-punkt mz-io"></i>Messung i.O.</span>
+      <span><i class="m-mess-punkt mz-nio"></i>fällig / n.i.O.</span>
+      <span><i class="strich s-faellig"></i>nächste Messung</span>
+      {% else %}
       <span><span class="punkt z-keine_daten"></span>Neuer FA</span>
       <span><span class="punkt z-io"></span>i.O.</span>
       <span><span class="punkt z-nio"></span>n.i.O. / fällig</span>
       <span><span class="punkt z-stillstand"></span>Stillstand</span>
-      {% if prozess_aktiv %}
-      <span class="trenner"></span>
-      <span><i class="strich s-druck"></i>Druck</span>
-      {% for z in (1, 2, 3, 4) %}<span><i class="strich s-t{{ z }}"></i>Zone {{ z }}</span>{% endfor %}
-      <span><i class="strich s-faellig"></i>nächste Messung</span>
       {% endif %}
     </div>
     <div class="uhr mono" id="uhr">{{ jetzt.strftime("%H:%M") }}</div>
@@ -32,24 +38,40 @@
   <div class="ls-haupt">
     <div class="plan-flaeche">
       <div class="plan" style="--r: {{ '%.4f' | format(verhaeltnis) }}">
-        {% for k in kacheln %}{% set a = k.anlage %}{% set p = k.prozess %}
-        <a class="maschine z-{{ k.zustand }}" href="?anlage={{ a.key | urlencode }}"
+        {% for k in kacheln %}{% set a = k.anlage %}{% set sig = k.sig %}{% set st = k.status %}
+        <a class="maschine {{ 'b-' ~ k.betrieb if prozess_aktiv else 'z-' ~ k.zustand }}{% if sig and sig.stillstand and not sig.grund %} ohne-grund{% endif %}"
+           href="?anlage={{ a.key | urlencode }}"
            style="left: {{ k.links }}%; top: {{ k.oben }}%; width: {{ k.breite }}%; height: {{ k.hoehe }}%"
-           title="{{ a.name }} · {{ p.betrieb.text ~ ' · ' if p }}{{ k.status.zustand.text if k.status else 'kein Status' }}">
+           title="{{ a.name }} · {{ sig.betrieb.text ~ ' · ' if sig }}{{ st.zustand.text if st else 'kein Messstatus' }}">
           <div class="m-innen">
           <div class="m-kopf">
             <span class="m-key">{{ a.key }}</span>
-            {% if p %}<span class="m-betrieb"><i class="b-punkt b-{{ p.betrieb.value }}"></i>{{ p.betrieb.text }}</span>{% else %}<span class="m-nr mono">{{ a.maschinennr }}</span>{% endif %}
-            {% if k.rohr and k.rohr.standzeit.stufe in ('warn', 'err') %}<span class="m-rohr {{ k.rohr.standzeit.stufe }}" title="Rohrsatz {{ k.rohr.BEZEICHNUNG }}: Standzeit {{ '%.0f' | format(k.rohr.standzeit.prozent) }} %">Rohr</span>{% endif %}
-            {% if k.offen %}<span class="m-labor" title="{{ k.offen }} offene Laborprüfung(en)">{{ k.offen }} Labor</span>{% endif %}
+            {% if sig %}
+            <span class="m-betrieb">{{ sig.betrieb.text }}{% if sig.seit %} · {% if sig.seit_offen %}&gt; 24 h{% else %}{{ (jetzt - sig.seit) | dauer_kurz }}{% endif %}{% endif %}</span>
+            {% else %}<span class="m-betrieb mono">{{ a.maschinennr }}</span>{% endif %}
+            <span class="m-chips">
+              {% if sig and sig.anlauf %}<span class="m-chip anlauf">Anlauf</span>{% endif %}
+              {% if k.offen %}<span class="m-chip labor" title="{{ k.offen }} offene Laborprüfung(en)">{{ k.offen }} Labor</span>{% endif %}
+            </span>
           </div>
-          {% if p and p.svg %}<div class="m-kurve">{{ p.svg }}</div>{% else %}<div class="m-kurve leer"></div>{% endif %}
-          <div class="m-fuss">
-            <span class="m-faellig">{{ naechste(k) }}</span>
-            {% if p and p.aktuell.t1 is not none %}
-            {% set temps = [p.aktuell.t1, p.aktuell.t2, p.aktuell.t3, p.aktuell.t4] %}
-            <span class="m-werte mono" title="Zone 1–4: {% for t in temps %}{{ '%.0f' | format(t) }}{{ ' / ' if not loop.last }}{% endfor %} °C">{{ "%.0f" | format(p.aktuell.druck or 0) }} bar · {{ "%.0f" | format(temps | min) }}–{{ "%.0f" | format(temps | max) }} °C</span>
+          {% if k.bild %}<div class="m-kurve">{{ k.bild }}</div>{% else %}<div class="m-kurve leer"></div>{% endif %}
+          <div class="m-zeile">
+            {% if sig and sig.stillstand %}
+              {% if sig.grund %}<span class="m-grund">{{ sig.grund }}</span>{% else %}<span class="m-grund fehlt">Grund fehlt</span>{% endif %}
+            {% elif sig and sig.stabil %}
+              <span class="m-stabil s-{{ sig.stabil }}">{{ sig.stabil_text }}</span>
+              <span class="m-werte mono">{{ "%.0f" | format(sig.druck_spitze or 0) }} bar ±{{ "%.0f" | format(sig.druck_cv or 0) }} % · ±{{ "%.1f" | format(sig.temp_streuung or 0) | replace(".", ",") }} °C</span>
+            {% elif k.aktuell and k.aktuell.druck is not none %}
+              <span class="m-werte mono">{{ "%.0f" | format(k.aktuell.druck or 0) }} bar · {{ "%.0f" | format(k.aktuell.t1 or 0) }}–{{ "%.0f" | format(k.aktuell.t3 or 0) }} °C</span>
             {% endif %}
+          </div>
+          <div class="m-fuss">
+            {% if k.rohr %}{% set sz = k.rohr.standzeit %}
+            <span class="m-rohr-info{{ ' ' ~ sz.stufe if sz.stufe }}" title="Rohrsatz {{ k.rohr.BEZEICHNUNG }}">
+              {% if sz.prozent is not none %}<span class="m-balken"><span style="width: {{ [sz.prozent, 100] | min }}%"></span></span>Rohr {{ "%.0f" | format(sz.prozent) }} %{% else %}Rohr {{ "%.0f" | format(sz.meter) }} m{% endif %}
+            </span>
+            {% endif %}
+            <span class="m-mess mz-{{ k.zustand }}"><i class="m-mess-punkt mz-{{ k.zustand }}"></i>{{ naechste(k) }}</span>
           </div>
           </div>
         </a>
@@ -58,8 +80,21 @@
     </div>
 
     <aside class="ls-seite">
+      {% if ohne_grund %}
       <section class="ls-block">
-        <h2>Als Nächstes</h2>
+        <h2>Stillstand – Grund fehlt</h2>
+        <ul class="aufgaben">
+          {% for k in ohne_grund %}
+          <li><a href="?anlage={{ k.anlage.key | urlencode }}#stillstand">
+            <i class="b-feld b-{{ k.betrieb }}"></i><span class="a-key">{{ k.anlage.key }}</span>
+            <span class="a-text">{{ k.sig.betrieb.text }} seit {% if k.sig.seit_offen %}&gt; 24 h{% else %}{{ (jetzt - k.sig.seit) | dauer }}{% endif %}</span>
+          </a></li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+      <section class="ls-block">
+        <h2>Messungen</h2>
         {% set max_aufgaben = 9 %}
         <ul class="aufgaben">
           {% for k in aufgaben[:max_aufgaben] %}{% set st = k.status %}
@@ -67,7 +102,7 @@
             <a href="?anlage={{ k.anlage.key | urlencode }}">
               <span class="punkt z-{{ k.zustand }}"></span>
               <span class="a-key">{{ k.anlage.key }}</span>
-              <span class="a-text">{{ naechste(k) }}{% if k.prozess %}<span class="sek"> · {{ k.prozess.betrieb.text }}</span>{% endif %}</span>
+              <span class="a-text">{{ naechste(k) }}{% if k.sig %}<span class="sek"> · {{ k.sig.betrieb.text }}</span>{% endif %}</span>
             </a>
           </li>
           {% else %}

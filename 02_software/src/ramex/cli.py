@@ -170,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         RX_MESSAUFTRAG.create(repo.engine, checkfirst=True)
         from .rohre import RohrRepo
         RohrRepo(repo.engine).init_tabellen()
+        from .betrieb import StillstandRepo
+        StillstandRepo(repo.engine).init_tabellen()
         print("RX_-Tabellen, Stammdatentabellen und PID-Sequenz angelegt")
     elif args.befehl == "rohre-import":
         from .rohre import RohrRepo, archiviere_access, importiere_access, lese_accdb

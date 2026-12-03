@@ -2,7 +2,7 @@
 {% from "_makros.html" import standzeit %}
 {% block titel %}{{ detail.anlage.key }}{% endblock %}
 {% block inhalt %}
-{% set a = detail.anlage %}{% set st = detail.status %}{% set p = detail.prozess %}
+{% set a = detail.anlage %}{% set st = detail.status %}{% set sig = detail.sig %}{% set p = {"aktuell": detail.aktuell} %}
 <p class="sek"><a href="/halle/{{ bereich.id }}">Hallenplan</a> · {{ bereich.name }}</p>
 <div class="ex-kopf">
   <div>
@@ -10,21 +10,32 @@
     <p class="sek">{{ a.name }}</p>
   </div>
   <div class="ex-status">
-    {% if p %}<span class="betrieb gross"><i class="b-punkt b-{{ p.betrieb.value }}"></i>{{ p.betrieb.text }}</span>{% endif %}
-    <span class="status-zeile z-{{ detail.zustand }}"><span class="punkt"></span>{{ st.zustand.text if st else "Kein Messstatus" }}</span>
+    {% if sig %}<span class="betrieb gross"><i class="b-feld b-{{ sig.betrieb.value }}"></i>{{ sig.betrieb.text }}{% if sig.seit %} seit {% if sig.seit_offen %}über 24 h{% else %}{{ (detail_jetzt - sig.seit) | dauer }}{% endif %}{% endif %}</span>
+      {% if sig.anlauf %}<span class="m-chip anlauf ex-chip">Anlauf</span>{% endif %}
+      {% if sig.stabil %}<span class="m-stabil s-{{ sig.stabil }} ex-stabil">{{ sig.stabil_text }} · Druck ±{{ "%.0f" | format(sig.druck_cv or 0) }} % · Temp ±{{ "%.1f" | format(sig.temp_streuung or 0) | replace(".", ",") }} °C</span>{% endif %}
+    {% endif %}
+    <span class="m-mess mz-{{ detail.zustand }} ex-mess"><i class="m-mess-punkt mz-{{ detail.zustand }}"></i>{{ st.zustand.text if st else "Kein Messstatus" }}{% if st and st.faellig_um and st.zustand.value not in ("stillstand",) %} · {{ st.faellig_um | faellig_kurz }}{% endif %}</span>
   </div>
 </div>
+
+{% if sig and sig.stillstand and still_aktiv %}
+<section class="ex-stillstand{% if not sig.grund %} offen{% endif %}" id="stillstand">
+  <div>
+    <h2>{{ "Steht" if sig.betrieb.value == "steht" else sig.betrieb.text | capitalize }} seit {% if sig.seit_offen %}über 24 h{% else %}{{ (detail_jetzt - sig.seit) | dauer }}{% endif %}</h2>
+    <p class="sek">{% if sig.grund %}Grund: <b>{{ sig.grund }}</b> – bei Bedarf ändern.{% else %}Automatisch erkannt. Warum steht der Extruder?{% endif %}</p>
+  </div>
+  <form method="post" action="/halle/{{ bereich.id }}/stillstand" class="grund-chips">
+    <input type="hidden" name="anlage" value="{{ a.key }}">
+    <input type="hidden" name="zurueck" value="/halle/{{ bereich.id }}?anlage={{ a.key | urlencode }}">
+    {% for g in gruende %}<button type="submit" name="grund" value="{{ g }}" class="chip{% if sig.grund == g %} aktiv{% endif %}">{{ g }}</button>{% endfor %}
+    <input type="text" name="bemerkung" placeholder="Bemerkung (optional)" aria-label="Bemerkung">
+  </form>
+</section>
+{% endif %}
 
 <div class="aktionen-leiste">
   {% if messung_aktiv %}<a class="knopf primaer" href="/messung/{{ a.key }}">Messung erfassen</a>{% endif %}
   <a class="knopf {{ 'sekundaer' if messung_aktiv else 'primaer' }}" href="/anlage/{{ a.key }}{% if st and st.messung and st.messung.teilenummer %}?teil={{ st.messung.teilenummer | urlencode }}{% endif %}">Prüfung starten</a>
-  {% if lk_aktiv and a.maschinennr %}
-  <form method="post" action="/halle/{{ bereich.id }}/stillstand">
-    <input type="hidden" name="anlage" value="{{ a.key }}">
-    <input type="hidden" name="wert" value="{{ '0' if st and st.stillstand else '1' }}">
-    <button class="sekundaer" type="submit">{{ "Stillstand aufheben" if st and st.stillstand else "Stillstand melden" }}</button>
-  </form>
-  {% endif %}
   <span class="sek">„Prüfung starten“ legt die Probe an und druckt die Labels{% if a.drucker %} auf {{ a.drucker.name }}{% endif %}.</span>
 </div>
 
@@ -38,7 +49,20 @@
       {% endfor %}
     </nav>
   </div>
+  <form method="get" class="zeit-suche" aria-label="Eigener Zeitraum oder Auftrag">
+    <input type="hidden" name="anlage" value="{{ a.key }}">
+    <label>von<input type="datetime-local" name="von" value="{{ f_von.strftime('%Y-%m-%dT%H:%M') if f_von }}" step="60"></label>
+    <label>bis<input type="datetime-local" name="bis" value="{{ f_bis.strftime('%Y-%m-%dT%H:%M') if f_bis }}" step="60"></label>
+    <button class="sekundaer" type="submit">Anzeigen</button>
+    <span class="trenner"></span>
+    <label class="auftrag-feld">Auftrag<input type="search" name="auftrag" value="{{ auftrag }}" placeholder="z. B. 8922821" inputmode="numeric"></label>
+    <button class="sekundaer" type="submit" formaction="?" onclick="this.form.von.value='';this.form.bis.value=''">Suchen</button>
+    {% if not live %}<a href="?anlage={{ a.key | urlencode }}">Zurück zu „jetzt“</a>{% endif %}
+  </form>
+  {% if hinweis %}<p class="meldung warn">{{ hinweis }}</p>{% endif %}
+  <p class="sek zoom-hinweis">Zum Vergrößern im Diagramm einen Bereich mit der Maus oder dem Finger waagrecht aufziehen.</p>
   {% if detail.kurve %}
+  {% if live %}
   <div class="kanaele" aria-label="Aktuelle Werte">
     {% for k, info in kanaele.items() %}
     <div class="kanal">
@@ -47,6 +71,7 @@
     </div>
     {% endfor %}
   </div>
+  {% endif %}
   <div class="kurve-rahmen" id="kurve">
     {{ detail.kurve.svg }}
     <div class="kurve-tooltip" hidden></div>
@@ -65,6 +90,101 @@
     {% endfor %}
   </ul>
   {% endif %}
+  {% set pr = detail.produktion %}
+  {% if pr %}
+  <section class="ex-produktion" aria-labelledby="prod-titel">
+    <h3 id="prod-titel">Im gewählten Zeitraum <span class="sek">{{ f_von.strftime("%d.%m. %H:%M") }} – {{ ([f_bis, detail_jetzt] | min).strftime("%d.%m. %H:%M") }}</span></h3>
+    <div class="kennzahlen ex-zahlen">
+      <div><span class="zahl">{{ "%.0f" | format(pr.anteil or 0) }} %</span><span class="sek">läuft</span></div>
+      <div><span class="zahl">{{ pr.laeuft | dauer or "0 min" }}</span><span class="sek">Laufzeit</span></div>
+      <div><span class="zahl">{{ pr.stillstand | dauer or "0 min" }}</span><span class="sek">Stillstand ({{ pr.anzahl }}×)</span></div>
+      {% for g, d in pr.je_grund[:4] %}<div><span class="zahl klein">{{ d | dauer }}</span><span class="sek">{{ g }}</span></div>{% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% set stopps = detail.abschnitte | selectattr("stillstand") | list if detail.abschnitte else [] %}
+  {% if stopps %}
+  <details class="ex-stopps" {{ 'open' if stopps | length <= 6 }}>
+    <summary><h3>Stillstände im Zeitraum <span class="sek">{{ stopps | length }}</span></h3></summary>
+    <table>
+      <thead><tr><th>Von</th><th>Bis</th><th>Dauer</th><th>Zustand</th><th>Grund</th></tr></thead>
+      <tbody>
+      {% for s in stopps | reverse %}
+        <tr>
+          <td>{{ s.von.strftime("%d.%m. %H:%M") }}{% if s.offen_links %} <span class="sek">(früher)</span>{% endif %}</td>
+          <td>{{ s.bis.strftime("%d.%m. %H:%M") }}</td>
+          <td class="mono">{{ s.dauer | dauer }}</td>
+          <td><i class="b-feld b-{{ s.betrieb.value }}"></i>{{ s.betrieb.text }}</td>
+          <td>
+            {% if still_aktiv %}
+            <form method="post" action="/halle/{{ bereich.id }}/stillstand" class="grund-inline">
+              <input type="hidden" name="anlage" value="{{ a.key }}">
+              <input type="hidden" name="zeit" value="{{ (s.von + (s.bis - s.von) / 2).strftime('%Y-%m-%dT%H:%M:%S') }}">
+              <input type="hidden" name="zurueck" value="{{ request_pfad }}">
+              <select name="grund" aria-label="Grund" onchange="this.form.submit()">
+                <option value="">{{ s.grund or "Grund wählen" }}</option>
+                {% for g in gruende %}<option value="{{ g }}">{{ g }}</option>{% endfor %}
+              </select>
+            </form>
+            {% else %}{{ s.grund or "–" }}{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
+
+  {% if auftrag_info %}{% set af = auftrag_info %}
+  <section class="ex-auftrag" aria-labelledby="af-titel">
+    <h2 id="af-titel">Auftrag {{ af.nr }} {% if af.laeuft %}<span class="m-chip anlauf ex-chip">läuft</span>{% endif %}</h2>
+    <p class="sek">{{ af.von.strftime("%d.%m.%Y %H:%M") }} – {{ af.bis.strftime("%d.%m.%Y %H:%M") }} · {{ af.anlagen | join(", ") or "Anlage unbekannt" }}{% if af.teile %} · Teil {{ af.teile | join(", ") }}{% endif %}
+      {% for an in af.anlagen if an != a.key %} · <a href="?anlage={{ an | urlencode }}&auftrag={{ af.nr | urlencode }}">bei {{ an }} ansehen</a>{% endfor %}</p>
+    <div class="ex-spalten">
+      <section>
+        <h3>Zwischenprüfung <span class="sek">{{ af.messungen | length }} Messungen{% if af.nio %}, {{ af.nio }} n.i.O.{% endif %}</span></h3>
+        {% if af.merkmale %}
+        <table class="kompakt">
+          <thead><tr><th>Merkmal</th><th class="zahl">n</th><th class="zahl">Min</th><th class="zahl">Mittel</th><th class="zahl">Max</th><th class="zahl">Toleranz</th></tr></thead>
+          <tbody>
+          {% for m in af.merkmale %}
+          <tr><td>{{ m.merkmal }}</td><td class="zahl mono">{{ m.anzahl }}</td>
+            <td class="zahl mono">{{ "%.3g" | format(m.min) if m.min is not none else "–" }}</td>
+            <td class="zahl mono">{{ "%.3g" | format(m.mittel) if m.mittel is not none else "–" }}</td>
+            <td class="zahl mono">{{ "%.3g" | format(m.max) if m.max is not none else "–" }}</td>
+            <td class="zahl mono{{ ' nio' if m.ausserhalb }}">{% if m.usg is not none or m.osg is not none %}{{ "%g" | format(m.usg) if m.usg is not none else "" }}–{{ "%g" | format(m.osg) if m.osg is not none else "" }}{% if m.ausserhalb %} · {{ m.ausserhalb }}× außerhalb{% endif %}{% else %}–{% endif %}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% elif af.messungen %}
+        <ul class="liste">{% for m in af.messungen[-8:] | reverse %}<li><span class="status {{ 'err' if m.nio | upper == 'NIO' else 'ok' }}">{{ m.datum | zeit }}</span><span class="sek mono">{{ m.teilenummer }}</span></li>{% endfor %}</ul>
+        {% else %}<p class="sek">Keine Messwerte zu diesem Auftrag.</p>{% endif %}
+      </section>
+      <section>
+        <h3>Proben und Labor <span class="sek">{{ af.proben | length }}</span></h3>
+        {% if af.proben %}
+        <ul class="liste">
+          {% for pr2 in af.proben %}
+          <li><a class="mono" href="/probe/{{ pr2.PROBEID }}">{{ pr2.PROBEID }}</a>
+            <span class="pruefungen">{% for x in pr2.pruefungen %}<span class="status {{ status_klasse(x.STATUS) }}">{{ x.PRUEFMETHODE }}</span>{% endfor %}</span>
+            <span class="sek">Ch. {{ pr2.CHARGE or "–" }} · {{ pr2.ERSTELLT_AM | zeit }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="sek">Keine Proben mit dieser Auftragsnummer.</p>{% endif %}
+      </section>
+      <section>
+        <h3>Rohrsatz <span class="sek">{{ "%.0f" | format(af.meter) }} m produziert</span></h3>
+        {% if af.rohr %}
+        <ul class="liste">
+          {% for e in af.rohr %}<li><span>{{ e.ZEIT | zeit }}</span><span class="mono">{{ e.BEZEICHNUNG }}</span><span class="sek">{{ e.ART }}{% if e.METER %} · {{ "%.0f" | format(e.METER) }} m{% endif %}</span></li>{% endfor %}
+        </ul>
+        {% else %}<p class="sek">Keine Rohr-Buchungen mit dieser Auftragsnummer.</p>{% endif %}
+      </section>
+    </div>
+  </section>
+  {% endif %}
+
   <details class="tabelle-ansicht">
     <summary class="sek">Werte als Tabelle</summary>
     {% set d = detail.kurve.daten %}{% set schritt = [1, (d.t | length) // 40] | max %}
@@ -193,8 +313,49 @@
     function verstecke() { tip.hidden = true; linie.setAttribute("visibility", "hidden"); }
     svg.addEventListener("pointermove", zeige);
     svg.addEventListener("pointerleave", verstecke);
+
+    // Zoom: Bereich waagrecht aufziehen -> Seite mit diesem Zeitraum neu laden (feinere Abtastung vom Server)
+    var start = null, auswahl = document.createElement("div");
+    auswahl.className = "zoom-auswahl"; auswahl.hidden = true; rahmen.appendChild(auswahl);
+    function vxAus(ev) { var r = svg.getBoundingClientRect(); return (ev.clientX - r.left) / r.width * breite; }
+    function iso(ms) {
+      var x = new Date(ms), p = function (n) { return (n < 10 ? "0" : "") + n; };
+      return x.getFullYear() + "-" + p(x.getMonth() + 1) + "-" + p(x.getDate()) + "T" + p(x.getHours()) + ":" + p(x.getMinutes());
+    }
+    svg.addEventListener("pointerdown", function (ev) {
+      var vx = vxAus(ev);
+      if (vx < links || vx > links + pb) return;
+      start = { x: ev.clientX, vx: vx };
+      svg.setPointerCapture(ev.pointerId);
+    });
+    svg.addEventListener("pointermove", function (ev) {
+      if (!start) return;
+      var r = svg.getBoundingClientRect(), rr = rahmen.getBoundingClientRect(),
+          x1 = Math.min(start.x, ev.clientX), x2 = Math.max(start.x, ev.clientX);
+      auswahl.style.left = (x1 - rr.left) + "px"; auswahl.style.width = (x2 - x1) + "px";
+      auswahl.style.top = (r.top - rr.top) + "px"; auswahl.style.height = r.height + "px";
+      auswahl.hidden = x2 - x1 < 4;
+    });
+    function ende(ev) {
+      if (!start) return;
+      var a = Math.max(Math.min(start.vx, vxAus(ev)), links), b = Math.min(Math.max(start.vx, vxAus(ev)), links + pb);
+      start = null; auswahl.hidden = true;
+      if ((b - a) / breite * svg.getBoundingClientRect().width < 12) return;   // nur Tippen/Hovern
+      var t1 = von + (a - links) / pb * (bis - von), t2 = von + (b - links) / pb * (bis - von);
+      if (t2 - t1 < 10 * 60000) { var m = (t1 + t2) / 2; t1 = m - 5 * 60000; t2 = m + 5 * 60000; }
+      var u = new URL(location.href);
+      ["zeitraum", "auftrag", "m", "t"].forEach(function (k) { u.searchParams.delete(k); });
+      u.searchParams.set("von", iso(t1)); u.searchParams.set("bis", iso(t2));
+      location.href = u.toString();
+    }
+    svg.addEventListener("pointerup", ende);
+    svg.addEventListener("pointercancel", function () { start = null; auswahl.hidden = true; });
   }
-  setTimeout(function () { location.reload(); }, {{ intervall_s * 1000 }});
+  {% if live %}
+  setTimeout(function () {    // nur im Live-Modus; nicht, während ein Auswahlfeld offen ist
+    if (!document.activeElement || ["SELECT", "INPUT"].indexOf(document.activeElement.tagName) < 0) location.reload();
+  }, {{ intervall_s * 1000 }});
+  {% endif %}
 })();
 </script>
 {% endblock %}

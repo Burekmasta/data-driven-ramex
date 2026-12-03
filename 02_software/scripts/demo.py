@@ -169,6 +169,11 @@ if __name__ == "__main__":
     print("Demo: http://localhost:8765/demo (Leitfaden)  –  Stammdaten-Passwort: demo")
     lk = LeistungskennwerteRepo(repo.engine)   # Demo: dieselbe SQLite-Datei
     # Prozesskurven bis zur Anbindung von PM Quality Live simuliert; ein paar Maschinen in anderen Zuständen
-    prozess = Simulation({"7773": "steht", "17645": "aufheizen", "18753": "abkuehlen", "7772": "bereit"})
+    prozess = Simulation({"7773": "steht", "17645": "aufheizen", "18753": "abkuehlen", "7772": "bereit",
+                          "17496": "unruhig", "18280": "anlauf"})
+    from ramex.betrieb import StillstandRepo
+    still = StillstandRepo(repo.engine)
+    still.init_tabellen()
+    still.setze("EX7", "Kein Auftrag", zeit=dt.datetime.now() - dt.timedelta(hours=20), benutzer="Demo")
     uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre, demo=True, prozess=prozess),
                 host="127.0.0.1", port=8765)

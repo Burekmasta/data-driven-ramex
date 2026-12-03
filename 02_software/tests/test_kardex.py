@@ -121,7 +121,7 @@ def test_browser(cfg, repo, stamm, rohre, kardex):
     ids = rohre.anlegen(masse="15x28x1160", groesse="10x", anzahl=2)
     c = TestClient(create_app(cfg, repo, stamm, rohre=rohre))
     assert "Noch keine Tablare" in c.get("/rohre/kardex").text
-    assert c.post("/rohre/kardex/speichern", data={"nummer": "119"}).status_code == 401
+    assert c.post("/rohre/kardex/speichern", data={"nummer": "119"}, follow_redirects=False).status_code == 303
     r = c.post("/rohre/kardex/speichern", auth=("x", "geheim"),
                data={"nummer": "119", "geraet": "G8", "faecher": "8", "typ_id": str(_typ(rohre, ids[0]))})
     tid = kardex.tablare()[0]["ID"]

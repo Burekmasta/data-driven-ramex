@@ -1,0 +1,113 @@
+import datetime as dt
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ramex.auftrag import auftrag_uebersicht, merkmal_statistik
+from ramex.betrieb import (Abschnitt, StillstandRepo, abschnitte, anteile, gruende_zuordnen, signale)
+from ramex.prozessdaten import Betrieb, Simulation
+from ramex.web import create_app
+from ramex.web.halle import abtastung_s, dauer_text, produktion
+
+from test_hallenplan import anlagen_mit_position, lk  # noqa: F401
+
+START = dt.datetime(2026, 12, 3, 10, 0)
+SIM = Simulation({"steht": "steht", "auf": "aufheizen", "anlauf": "anlauf", "unruhig": "unruhig",
+                  "ab": "abkuehlen"}, start=START)
+
+
+def _sig(nr):
+    grob = SIM.verlauf(nr, START - dt.timedelta(hours=24), START, 120)
+    fein = SIM.verlauf(nr, START - dt.timedelta(minutes=60), START, 10)
+    return signale(grob, fein, START)
+
+
+def test_signale_je_szenario():
+    s = _sig("17469")
+    assert s.betrieb is Betrieb.LAEUFT and not s.anlauf and s.stabil == "ruhig" and s.druck_cv < 6
+    assert _sig("unruhig").stabil == "stark"
+    a = _sig("anlauf")
+    assert a.betrieb is Betrieb.LAEUFT and a.anlauf and not a.seit_offen
+    st = _sig("steht")
+    assert st.stillstand and st.seit_offen and st.stabil == ""
+    au = _sig("auf")
+    assert au.betrieb is Betrieb.AUFHEIZEN and au.stillstand and START - au.seit < dt.timedelta(hours=2)
+
+
+def test_abschnitte_glatt_ohne_nachfuellluecken():
+    v = SIM.verlauf("anlauf", START - dt.timedelta(hours=24), START, 60)
+    ab = abschnitte(v, START)
+    # Nachfüllen zwischen zwei Hüben (Druck kurz ~0) darf keinen Stillstand erzeugen
+    assert [a.betrieb for a in ab] == [Betrieb.LAEUFT, Betrieb.ABKUEHLEN, Betrieb.STEHT, Betrieb.AUFHEIZEN,
+                                       Betrieb.LAEUFT]
+    assert ab[0].offen_links and ab[-1].bis == START
+    teile = anteile(ab, START - dt.timedelta(hours=8), START)
+    assert abs(sum(t["breite"] for t in teile) - 100) < 0.5
+
+
+def test_grund_gilt_fuer_den_stillstand_in_dem_er_erfasst_wurde():
+    ab = [Abschnitt(START - dt.timedelta(hours=5), START - dt.timedelta(hours=3), Betrieb.STEHT),
+          Abschnitt(START - dt.timedelta(hours=3), START - dt.timedelta(hours=1), Betrieb.LAEUFT),
+          Abschnitt(START - dt.timedelta(hours=1), START, Betrieb.STEHT)]
+    g = [{"ZEIT": START - dt.timedelta(hours=4), "GRUND": "Prüfung", "BEMERKUNG": None, "ERFASST_AM": START},
+         {"ZEIT": START - dt.timedelta(minutes=20), "GRUND": "Hubrisse", "BEMERKUNG": "x", "ERFASST_AM": START},
+         {"ZEIT": START - dt.timedelta(minutes=10), "GRUND": "Rohrwechsel", "BEMERKUNG": None,
+          "ERFASST_AM": START + dt.timedelta(minutes=1)}]
+    gruende_zuordnen(ab, g)
+    assert [a.grund for a in ab] == ["Prüfung", None, "Rohrwechsel"]   # zuletzt erfasst gewinnt
+    p = produktion(ab)
+    assert round(p["anteil"]) == 40 and dict(p["je_grund"])["Prüfung"] == dt.timedelta(hours=2)
+
+
+def test_stillstand_repo(repo):
+    s = StillstandRepo(repo.engine)
+    s.init_tabellen()
+    s.setze("EX1", "Prüfung", zeit=START, benutzer="Max")
+    with pytest.raises(ValueError):
+        s.setze("EX1", "Kaffeepause")
+    assert [g["GRUND"] for g in s.gruende("EX1", START - dt.timedelta(hours=1), START)] == ["Prüfung"]
+    assert s.gruende("EX2", START - dt.timedelta(hours=1), START) == []
+
+
+def test_hilfen():
+    assert dauer_text(dt.timedelta(minutes=75)) == "1 h 15 min" and dauer_text(dt.timedelta(hours=50)) == "2 d 2 h"
+    assert abtastung_s(dt.timedelta(hours=1)) == 5 and abtastung_s(dt.timedelta(days=30)) == 600
+    st = merkmal_statistik([{"SAP_Merkmal": "AußenØ", "Messwert": "31,8"}, {"SAP_Merkmal": "AußenØ", "Messwert": "32.0"},
+                            {"SAP_Merkmal": "Sicht", "Messwert": "X"}])
+    assert st[0]["anzahl"] == 2 and st[0]["min"] == 31.8 and st[1]["mittel"] is None
+
+
+def test_auftrag_uebersicht(repo, stamm, lk):  # noqa: F811
+    from ramex.proben import probe_anlegen
+    from ramex.config import Konfig
+    anlagen_mit_position(stamm)
+    jetzt = dt.datetime.now()
+    assert auftrag_uebersicht("gibtsnicht", repo=repo, stamm=stamm, lk=lk) is None
+    a = auftrag_uebersicht("A2", repo=repo, stamm=stamm, lk=lk, jetzt=jetzt)   # Messung aus der lk-Fixture
+    assert a["anlagen"] == ["EX1"] and len(a["messungen"]) == 1 and a["teile"] == ["70789518"]
+    assert a["bis"] <= jetzt and a["von"] < a["messungen"][0].datum
+
+
+def test_detailseite_zeitraum_auftrag_und_zoom(cfg, repo, stamm, lk):  # noqa: F811
+    anlagen_mit_position(stamm)
+    c = TestClient(create_app(cfg, repo, stamm, lk, prozess=Simulation({"7772": "steht"})))
+    bid = stamm.bereiche()[0]["ID"]
+    plan = c.get(f"/halle/{bid}").text
+    assert 'class="maschine b-laeuft' in plan and "b-steht ohne-grund" in plan and "Grund fehlt" in plan
+    assert "Stillstand – Grund fehlt" in plan and 'class="mini"' in plan
+    d = c.get(f"/halle/{bid}?anlage=EX4").text
+    assert 'id="stillstand"' in d and 'value="Kein Auftrag"' in d and "Stillstand melden" not in d
+    c.post(f"/halle/{bid}/stillstand", data={"anlage": "EX4", "grund": "Kein Auftrag"})
+    plan = c.get(f"/halle/{bid}").text
+    assert "Kein Auftrag" in plan and "ohne-grund" not in plan
+    jetzt = dt.datetime.now()
+    von = (jetzt - dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M")
+    bis = (jetzt - dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+    d = c.get(f"/halle/{bid}?anlage=EX1&von={von}&bis={bis}").text
+    assert f'value="{von}"' in d and "Zurück zu „jetzt“" in d and "location.reload" not in d
+    assert "Im gewählten Zeitraum" in d and 'class="band b-laeuft' in d
+    d = c.get(f"/halle/{bid}?anlage=EX1&auftrag=A2").text
+    assert "Auftrag A2" in d and "Zwischenprüfung" in d
+    assert "keine Daten gefunden" in c.get(f"/halle/{bid}?anlage=EX1&auftrag=nix").text
+    api = c.get(f"/api/halle/{bid}").json()["anlagen"]
+    assert {x["key"]: x["betrieb"] for x in api}["EX4"] == "steht"

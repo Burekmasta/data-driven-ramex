@@ -89,11 +89,22 @@ def client(cfg, repo, stamm):
 
 
 def test_stammdaten_brauchen_passwort(client, cfg):
-    assert client.get("/stammdaten").status_code == 401
-    assert client.get("/stammdaten", auth=("x", "falsch")).status_code == 401
-    assert client.get("/stammdaten", auth=("x", "geheim")).status_code == 200
-    cfg.admin_passwort = ""
-    assert client.get("/stammdaten", auth=("x", "geheim")).status_code == 403
+    r = client.get("/stammdaten/teile", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/anmelden?weiter=%2Fstammdaten%2Fteile"
+    assert "Passwort" in client.get("/stammdaten").text                       # Anmeldeseite statt Fehler
+    assert client.get("/stammdaten", auth=("x", "geheim")).status_code == 200  # HTTP Basic für Skripte
+    # Anmelden per Formular: Cookie, danach ohne Passwort weiter
+    falsch = client.post("/anmelden", data={"passwort": "falsch", "weiter": "/stammdaten"})
+    assert "Passwort falsch" in falsch.text
+    r = client.post("/anmelden", data={"passwort": "geheim", "weiter": "/stammdaten/teile"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/stammdaten/teile"
+    assert "Anmelden" not in client.get("/stammdaten/teile").text.split("</nav>")[1][:400]
+    assert client.post("/anmelden", data={"passwort": "geheim", "weiter": "//boese.example"},
+                       follow_redirects=False).headers["location"] == "/stammdaten"     # keine fremden Ziele
+    client.post("/abmelden")
+    assert client.get("/stammdaten", follow_redirects=False).status_code == 303
+    cfg.admin_passwort = ""                                                    # kein Passwort: klare Anleitung
+    assert "RAMEX_ADMIN_PASSWORT" in client.get("/stammdaten").text
 
 
 def test_anlage_im_browser_anlegen(client, stamm):

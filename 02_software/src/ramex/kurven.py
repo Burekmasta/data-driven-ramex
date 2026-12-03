@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from html import escape
 from typing import Any
 
-from .prozessdaten import KANAL_INFO, TEMPERATUREN, Verlauf
+from .prozessdaten import KANAL_INFO, TEMPERATUREN, Verlauf  # noqa: F401
 
 WOCHENTAG = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 
@@ -41,7 +41,7 @@ class _Mass:
         return self.oben + self.h_druck + self.abstand + self.h_temp + self.unten
 
 
-GROSS = _Mass(breite=1000, links=52, rechts=76, oben=48, h_druck=150, abstand=34, h_temp=240, unten=28, schrift=12)
+GROSS = _Mass(breite=1000, links=52, rechts=76, oben=64, h_druck=150, abstand=34, h_temp=240, unten=28, schrift=12)
 KLEIN = _Mass(breite=320, links=2, rechts=2, oben=4, h_druck=34, abstand=6, h_temp=52, unten=2, schrift=12)
 
 
@@ -92,7 +92,9 @@ def _zeit_ticks(von: dt.datetime, bis: dt.datetime) -> tuple[list[dt.datetime], 
 
 
 def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
-             marker: list[Marker] | None = None, *, kompakt: bool = False, titel: str = "") -> str:
+             marker: list[Marker] | None = None, *, kompakt: bool = False, titel: str = "",
+             band: list[dict[str, Any]] | None = None) -> str:
+    """band: Betriebsabschnitte (betrieb.anteile) als farbige Leiste über dem Druckfeld."""
     m = KLEIN if kompakt else GROSS
     pb = m.breite - m.links - m.rechts
     spanne = max((bis - von).total_seconds(), 1.0)
@@ -143,6 +145,14 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
         if not kompakt:
             o.append(f'<text class="achse" x="{m.links - 8}" y="{y + 4:.1f}" text-anchor="end">{wert:.0f}</text>')
         wert += t_schritt
+    if band and not kompakt:
+        o.append(f'<text class="achse" x="{m.links - 8}" y="31" text-anchor="end">Betrieb</text>')
+        for b in band:
+            a = b["abschnitt"]
+            text = f"{a.betrieb.text} {a.von:%d.%m. %H:%M}–{a.bis:%H:%M}" + (f" · {a.grund}" if a.grund else "")
+            o.append(f'<rect class="band b-{a.betrieb.value}{" ohne-grund" if a.stillstand and not a.grund else ""}" '
+                     f'x="{m.links + b["links"] / 100 * pb:.1f}" y="22" width="{max(b["breite"] / 100 * pb, 1):.1f}" '
+                     f'height="12" rx="2"><title>{escape(text)}</title></rect>')
     if not kompakt:
         o.append(f'<text class="feldtitel" x="{m.links}" y="14">Druck (bar)</text>')
         o.append(f'<text class="feldtitel" x="{m.links}" y="{y0_t - 12}">Temperatur (°C)</text>')
@@ -204,6 +214,37 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
             o.append(f'<text class="direkt" x="{x_ende + 8:.1f}" y="{ly + 4:.1f}">{KANAL_INFO[k].name}</text>')
     if not kompakt:
         o.append(f'<line class="fadenkreuz" x1="0" x2="0" y1="{y0_d}" y2="{y0_t + m.h_temp}" visibility="hidden"/>')
+    o.append("</svg>")
+    return "".join(o)
+
+
+def mini(spitzen: list[tuple[dt.datetime, float | None]], band: list[dict[str, Any]], von: dt.datetime,
+         bis: dt.datetime, jetzt: dt.datetime, faellig: dt.datetime | None = None) -> str:
+    """Kachelbild im Hallenplan: oben Spitzendruck (je 10 min), unten der Betriebszustand als Band.
+    Füllt die Kachel in jedem Seitenverhältnis (keine Schrift im Bild)."""
+    b, h, h_druck, y_band = 300, 60, 40, 46
+    spanne = max((bis - von).total_seconds(), 1.0)
+
+    def x(t: dt.datetime) -> float:
+        return (t - von).total_seconds() / spanne * b
+
+    p_max = _nice_oben(max([p for _, p in spitzen if p is not None] or [0]) * 1.1, 50)
+    o = [f'<svg class="mini" viewBox="0 0 {b} {h}" preserveAspectRatio="none" aria-hidden="true">']
+    xj = min(max(x(jetzt), 0), b)
+    if xj < b:
+        o.append(f'<rect class="zukunft" x="{xj:.1f}" y="0" width="{b - xj:.1f}" height="{h}"/>')
+    o.append(f'<line class="raster basis" x1="0" x2="{b}" y1="{h_druck}" y2="{h_druck}"/>')
+    pfad = _pfad([x(t) for t, _ in spitzen], [None if p is None else h_druck - 2 - p / p_max * (h_druck - 4)
+                                               for _, p in spitzen])
+    if pfad:
+        o.append(f'<path class="linie druck" d="{pfad}"/>')
+    for a in band:
+        ab = a["abschnitt"]
+        o.append(f'<rect class="band b-{ab.betrieb.value}" x="{a["links"] / 100 * b:.2f}" y="{y_band}" '
+                 f'width="{max(a["breite"] / 100 * b, .8):.2f}" height="{h - y_band}"/>')
+    if faellig and von <= faellig <= bis:
+        xf = x(faellig)
+        o.append(f'<line class="faellig-linie" x1="{xf:.1f}" x2="{xf:.1f}" y1="0" y2="{h}"/>')
     o.append("</svg>")
     return "".join(o)
 

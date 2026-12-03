@@ -228,6 +228,13 @@ class RohrRepo:
                 RX_ROHREREIGNIS.c.SATZ_ID == satz_id).order_by(RX_ROHREREIGNIS.c.ZEIT.desc(),
                                                                RX_ROHREREIGNIS.c.ID.desc())).mappings()]
 
+    def ereignisse_auftrag(self, auftrag: str) -> list[dict[str, Any]]:
+        """Rohr-Ereignisse eines Fertigungsauftrags (Einbau, Meter, Ausbau) mit Satzbezeichnung."""
+        with self.engine.connect() as c:
+            return [dict(r) for r in c.execute(
+                sa.select(RX_ROHREREIGNIS, RX_ROHRSATZ.c.BEZEICHNUNG).join_from(RX_ROHREREIGNIS, RX_ROHRSATZ)
+                .where(RX_ROHREREIGNIS.c.AUFTRAG == auftrag).order_by(RX_ROHREREIGNIS.c.ZEIT)).mappings()]
+
     def typen(self, nur_aktiv: bool = False) -> list[dict[str, Any]]:
         q = sa.select(RX_ROHRTYP).order_by(RX_ROHRTYP.c.GROESSE, RX_ROHRTYP.c.MASSE)
         with self.engine.connect() as c:

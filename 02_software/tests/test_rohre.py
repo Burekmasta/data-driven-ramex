@@ -148,7 +148,7 @@ def test_browser_und_api(cfg, repo, stamm, rohre):
     api = client.post("/api/rohre/meter", json={"anlage": "EX1", "meter": 250}, headers={"X-API-Key": "k"})
     assert api.status_code == 200 and api.json()["meter_zyklus"] == 250
     assert client.post("/api/rohre/meter", json={"anlage": "EX9", "meter": 1}, headers={"X-API-Key": "k"}).status_code == 422
-    assert client.get("/rohre/typen").status_code == 401
+    assert client.get("/rohre/typen", follow_redirects=False).status_code == 303
     assert client.get("/rohre/typen", auth=("a", "geheim")).status_code == 200
     assert client.get("/rohre/auswertung").status_code == 200
     h = client.get(f"/halle/{stamm.bereiche()[0]['ID']}")      # ohne Positionen kein Plan -> 404 ist ok

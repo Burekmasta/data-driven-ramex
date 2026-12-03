@@ -5,6 +5,8 @@ ihre Felder. Gespeichert wird über StammdatenRepo, das auch die Prüfung der Ei
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import secrets
 import tempfile
@@ -32,15 +34,73 @@ def _feld(name: str, label: str, wert: Any = "", typ: str = "text", *, pflicht: 
             "optionen": optionen or [], "hinweis": hinweis, "nur_lesen": nur_lesen}
 
 
+ADMIN_COOKIE = "ramex_admin"
+ANMELDUNG_STUNDEN = 12
+
+
+class AnmeldungNoetig(Exception):
+    """Nicht angemeldet: Browser auf /anmelden umleiten (statt Passwortfenster, das iPads oft nicht zeigen)."""
+    def __init__(self, weiter: str):
+        self.weiter = weiter
+
+
+def admin_token(cfg: Konfig) -> str:
+    """Cookie-Wert: aus dem Passwort abgeleitet – ändert sich das Passwort, sind alle Anmeldungen ungültig."""
+    schluessel = hashlib.sha256(("ramex-admin:" + cfg.admin_passwort).encode()).digest()
+    return hmac.new(schluessel, b"admin", hashlib.sha256).hexdigest()
+
+
+def ist_admin(cfg: Konfig, request: Request, cred: HTTPBasicCredentials | None = None) -> bool:
+    if not cfg.admin_passwort:
+        return False
+    if cred is not None and secrets.compare_digest(cred.password.encode(), cfg.admin_passwort.encode()):
+        return True          # Skripte/Tests: HTTP Basic weiterhin möglich
+    return secrets.compare_digest(request.cookies.get(ADMIN_COOKIE, ""), admin_token(cfg))
+
+
 def admin_abhaengigkeit(cfg: Konfig) -> Callable[..., None]:
-    """Passwortschutz (HTTP Basic, Passwort aus [web] admin_passwort) für Stammdaten und Korrekturen."""
-    def admin(cred: HTTPBasicCredentials | None = Depends(_basic)) -> None:
-        if not cfg.admin_passwort:
-            raise HTTPException(403, "Die Stammdatenpflege ist gesperrt. Zum Freischalten in der ramex.toml "
-                                     "unter [web] admin_passwort setzen.")
-        if cred is None or not secrets.compare_digest(cred.password.encode(), cfg.admin_passwort.encode()):
-            raise HTTPException(401, "Anmeldung erforderlich", headers={"WWW-Authenticate": 'Basic realm="RAMEX"'})
+    """Schutz für Stammdaten und Korrekturen: Anmeldeseite mit Cookie, Passwort aus RAMEX_ADMIN_PASSWORT."""
+    def admin(request: Request, cred: HTTPBasicCredentials | None = Depends(_basic)) -> None:
+        if ist_admin(cfg, request, cred):
+            return
+        if request.method == "GET":
+            raise AnmeldungNoetig(str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""))
+        raise AnmeldungNoetig(str(request.url.path))
     return admin
+
+
+def anmelde_router(cfg: Konfig, seite: Callable[..., Any]) -> APIRouter:
+    r = APIRouter()
+
+    def sicheres_ziel(weiter: str) -> str:
+        return weiter if weiter.startswith("/") and not weiter.startswith("//") else "/stammdaten"
+
+    @r.get("/anmelden")
+    def anmelden(request: Request, weiter: str = "/stammdaten"):
+        return seite(request, "anmelden.html", weiter=sicheres_ziel(weiter), gesperrt=not cfg.admin_passwort,
+                     angemeldet=ist_admin(cfg, request))
+
+    @r.post("/anmelden")
+    async def anmelden_pruefen(request: Request):
+        f = await request.form()
+        weiter = sicheres_ziel(str(f.get("weiter", "/stammdaten")))
+        pw = str(f.get("passwort", ""))
+        if not cfg.admin_passwort or not secrets.compare_digest(pw.encode(), cfg.admin_passwort.encode()):
+            log.warning("Fehlgeschlagene Anmeldung von %s", request.client.host if request.client else "?")
+            return seite(request, "anmelden.html", weiter=weiter, gesperrt=not cfg.admin_passwort, angemeldet=False,
+                         meldung=("err", "Passwort falsch.") if cfg.admin_passwort else None)
+        antwort = RedirectResponse(weiter, status_code=303)
+        antwort.set_cookie(ADMIN_COOKIE, admin_token(cfg), max_age=ANMELDUNG_STUNDEN * 3600, httponly=True,
+                           samesite="lax")
+        return antwort
+
+    @r.post("/abmelden")
+    def abmelden():
+        antwort = RedirectResponse("/", status_code=303)
+        antwort.delete_cookie(ADMIN_COOKIE)
+        return antwort
+
+    return r
 
 
 def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) -> APIRouter:

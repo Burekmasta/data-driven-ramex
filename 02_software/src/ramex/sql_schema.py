@@ -45,7 +45,7 @@ GO
 
 
 def skript() -> str:
-    from . import db, messwerterfassung, rohre, stammdaten  # noqa: F401  (registrieren ihre Tabellen)
+    from . import betrieb, db, messwerterfassung, rohre, stammdaten  # noqa: F401  (registrieren ihre Tabellen)
 
     dialekt = mssql.dialect()
     teile = [KOPF, SEQUENZ]

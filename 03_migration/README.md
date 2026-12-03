@@ -110,7 +110,7 @@ VBA-Code: [`vba/MAIN_RAM/`](vba/MAIN_RAM/)
 | [`Tools`](vba/MAIN_RAM/Tools.bas) | (leer) | – | entfällt / nicht übernommen |
 | [`RefreshTimer`](vba/MAIN_RAM/RefreshTimer.bas) | Aktualisiert die Ansicht zyklisch per Application.OnTime. | web/templates/halle.html – Aktualisierung ohne Neuladen (ramex.toml [hallenplan] aktualisierung_sekunden) | übernommen |
 | [`Maschinen`](vba/MAIN_RAM/Maschinen.bas) | Klick auf eine Maschinenform, Tooltip, ESP-Wechsel. | web/halle.py: Detailansicht /halle/<Bereich>?anlage=<EX> | übernommen |
-| [`Maschinenstillstand`](vba/MAIN_RAM/Maschinenstillstand.bas) | Dialog: Stillstand je Maschine an-/abhaken. | web/halle.py: POST /halle/<Bereich>/stillstand, hallenplan.py: setze_stillstand() | übernommen |
+| [`Maschinenstillstand`](vba/MAIN_RAM/Maschinenstillstand.bas) | Dialog: Stillstand je Maschine an-/abhaken. | anders gelöst: Stillstand wird aus den Prozessdaten erkannt (betrieb.py), der Werker erfasst nur den Grund (POST /halle/<Bereich>/stillstand, RX_StillstandGrund) | anders gelöst |
 | [`Database`](vba/MAIN_RAM/Database.bas) | Lesen von ZeitArchiv/Data/RAMEX, Intervall je Teilenummer, Farb- und Timerlogik. | hallenplan.py | übernommen |
 
 <details><summary>Prozeduren im Einzelnen</summary>

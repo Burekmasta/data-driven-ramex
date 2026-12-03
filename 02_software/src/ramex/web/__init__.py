@@ -29,8 +29,8 @@ from ..config import Konfig
 from ..db import Repository
 from ..proben import labels_drucken, probe_anlegen
 from ..stammdaten import StammdatenRepo
-from .admin import admin_router
-from .halle import faellig_kurz, halle_router, zeit_bis
+from .admin import AnmeldungNoetig, admin_router, anmelde_router
+from .halle import dauer_kurz, dauer_text, faellig_kurz, halle_router, zeit_bis
 from .messung import messung_router
 from ..hallenplan import LeistungskennwerteRepo
 from ..messplatz import MessService
@@ -117,6 +117,8 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     tpl.env.filters["zeit"] = lambda d: d.strftime("%d.%m.%Y %H:%M") if d else ""
     tpl.env.filters["zeit_bis"] = zeit_bis
     tpl.env.filters["faellig_kurz"] = faellig_kurz
+    tpl.env.filters["dauer"] = dauer_text
+    tpl.env.filters["dauer_kurz"] = dauer_kurz
     # Cache-Kennung: nach einem Update laden Browser/iPads die neue CSS-Datei statt der zwischengespeicherten
     import hashlib
     tpl.env.globals["css_version"] = hashlib.sha1((HIER / "static" / "style.css").read_bytes()).hexdigest()[:10]
@@ -139,12 +141,21 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         return [{"nr": t["TEILENUMMER"], "bez": t["BEZEICHNUNG"] or "", "material": t["MATERIAL"] or "",
                  "verfahren": t["VERFAHREN"] or ""} for t in alle]
 
+    app.include_router(anmelde_router(cfg, seite))
     app.include_router(admin_router(cfg, stamm, seite))
     if demo:
         from .demo import demo_router
         app.include_router(demo_router(cfg, repo, seite))
+    from ..betrieb import StillstandRepo
+    still = StillstandRepo(repo.engine)
+    try:
+        still.init_tabellen()      # neue Tabelle RX_StillstandGrund (ohne DDL-Rechte: vorher db-init)
+    except Exception as e:
+        log.warning("RX_StillstandGrund nicht angelegt (%s) – Stillstandsgründe deaktiviert", e)
+        still = None
     app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
-                                    prozess=prozess))
+                                    prozess=prozess, still=still, mw=getattr(mess, "mw", None),
+                                    spc=getattr(mess, "spc", None)))
     if rohre is not None:
         from .kardex import kardex_router
         from .rohre import rohre_router
@@ -313,6 +324,12 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
             return {"status": "ok"}
         except Exception as e:
             return JSONResponse({"status": "fehler", "detail": str(e)}, status_code=503)
+
+    @app.exception_handler(AnmeldungNoetig)
+    def anmeldung(request: Request, exc: AnmeldungNoetig):
+        if request.url.path.startswith("/api"):
+            return JSONResponse({"detail": "Anmeldung erforderlich"}, status_code=401)
+        return RedirectResponse(f"/anmelden?weiter={quote(exc.weiter, safe='')}", status_code=303)
 
     @app.exception_handler(HTTPException)
     def http_fehler(request: Request, exc: HTTPException):

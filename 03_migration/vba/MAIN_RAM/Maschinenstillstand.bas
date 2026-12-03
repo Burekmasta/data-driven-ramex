@@ -4,7 +4,7 @@
 ' Zweck       : Dialog: Stillstand je Maschine an-/abhaken.
 ' Ersetzt durch: 02_software/src/ramex/web/halle.py: POST /halle/<Bereich>/stillstand,
 '                02_software/src/ramex/hallenplan.py: setze_stillstand()
-' Status      : übernommen
+' Status      : anders gelöst – Stillstand automatisch aus Prozessdaten (betrieb.py), Grund manuell
 ' Übersicht   : 03_migration/README.md
 ' Hinweis     : Nur zur Dokumentation – exportiert aus der Excel-Datei, nicht zum Wiedereinspielen gedacht.
 ' ====================================================================================================

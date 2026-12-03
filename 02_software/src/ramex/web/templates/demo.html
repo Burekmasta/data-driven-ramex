@@ -7,13 +7,13 @@
 <ol class="leitfaden">
   <li>
     <h3>Hallenplan – die Startseite</h3>
-    <p>Der Hallenmonitor: füllt genau einen Bildschirm (für den 85-Zoll-Monitor gedacht), ohne Scrollen, aktualisiert sich alle 30 s ohne Flackern. Jede Kachel steht an ihrer Position wie im Excel MAIN_RAM; die Rahmenfarbe ist das Messintervall (grün i.O., rot fällig/n.i.O., blau neuer Auftrag, grau Stillstand). In der Kachel: Betriebszustand aus den Kurven (läuft, heizt auf, kühlt ab, steht), Druck und Temperaturzonen der letzten 8 h, die nächste fällige Messung blau gestrichelt und als Text. Rechts: was als Nächstes zu tun ist und die offenen Laborprüfungen. Die Kurven sind simuliert, später kommen sie aus PM Quality Live.</p>
+    <p>Der Hallenmonitor füllt genau einen Bildschirm (85-Zoll-Monitor), ohne Scrollen. Der Rahmen jeder Kachel zeigt, ob und wie der Extruder läuft – automatisch aus Druck und Temperaturen: grün läuft, blau heizt auf, orange warm ohne Druck, grau steht. In der Kachel: seit wann, „Anlauf“, Stabilität (ruhig / schwankt / starke Schwankung), Rohr-Standzeit und schlicht die nächste Messung. Gestrichelt = Stillstand ohne Grund. EX3 schwankt stark, EX11 ist im Anlauf, EX4/EX8/EX12 stehen ohne Grund, EX7 steht mit „Kein Auftrag“.</p>
     <a class="knopf sekundaer" href="/halle">Hallenplan öffnen</a>
   </li>
   <li>
     <h3>Extruder im Detail</h3>
-    <p>Extruder anklicken: große Kurve mit Zeitraum 2 h bis 7 Tage, Fadenkreuz mit Werten, Messungen und Proben als Marker. Direkt darüber „Messung erfassen“, „Prüfung starten“ und „Stillstand melden“. EX8 heizt gerade auf, EX12 kühlt ab, in der 7-Tage-Ansicht von EX9 sieht man einen Stillstand mit Wiederaufheizen.</p>
-    <a class="knopf sekundaer" href="/halle/1?anlage=EX8&zeitraum=2h">EX8 öffnen</a>
+    <p>Extruder anklicken: Stillstandsgrund per Tipp (z. B. EX4), Kurve mit Zeitraum 2 h bis 30 Tage oder frei von/bis, Bereich im Diagramm aufziehen zum Zoomen, Auftragsnummer eingeben – bei EX10 z. B. 8922821: Zeitraum, Laufzeit, Stillstände, Zwischenprüfung mit Toleranzen, Proben und Rohrsatz.</p>
+    <a class="knopf sekundaer" href="/halle/1?anlage=EX10&auftrag=8922821">Auftrag 8922821 bei EX10</a>
   </li>
   <li>
     <h3>Probe an der Maschine anlegen</h3>
