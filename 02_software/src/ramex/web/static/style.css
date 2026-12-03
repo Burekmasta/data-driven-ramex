@@ -42,7 +42,7 @@ p { margin: 0 0 16px; }
   max-width: 1080px; margin: 0 auto; padding: 0 24px; height: 52px;
   display: flex; align-items: center; gap: 24px;
 }
-.marke { font-weight: 600; color: var(--text); margin-right: auto; }
+.marke { font-weight: 600; color: var(--text); }
 .nav a { white-space: nowrap; }
 .nav a:not(.marke) { color: var(--text-2); font-size: 15px; }
 .nav a.aktiv { color: var(--text); }
@@ -546,76 +546,101 @@ button.gross { min-height: 56px; font-size: 19px; }
 @media (prefers-color-scheme: dark) { .kx-dialog { background: #1c1c1e; } .kx-dialog .kx-wahl, .kx-dialog .kx-d-reihe select, .kx-dialog .kx-d-reihe input, .kx-schliessen { background: #2c2c2e; } }
 .anmelde-box { max-width: 520px; }
 
-/* Hallenplan v3: Rahmen = Betriebszustand (aus Prozessdaten), Messung nur als schlichte Zeile */
+/* Hallenplan: ruhige Flächen. Farbe trägt nur der Betrieb (Rahmen + Punkt); alles andere Text in Graustufen,
+   Rot/Orange nur, wenn etwas zu tun ist. Keine getönten Flächen, keine Pillen. */
 :root {
-  --b-laeuft: #248a3d;  --b-laeuft-f: rgba(52,199,89,.16);
-  --b-aufheizen: #2a78d6; --b-aufheizen-f: rgba(42,120,214,.14);
-  --b-bereit: #c26a00;  --b-bereit-f: rgba(255,159,10,.16);
-  --b-abkuehlen: #6e7891; --b-abkuehlen-f: rgba(110,120,145,.16);
-  --b-steht: #8e8e93;   --b-steht-f: rgba(142,142,147,.12);
+  --b-laeuft: #248a3d; --b-aufheizen: #2a78d6; --b-bereit: #c26a00; --b-abkuehlen: #6e7891; --b-steht: #aeaeb2;
+  --b-steht-f: var(--bg-alt); --b-bereit-f: rgba(194,106,0,.08);
+  --kachel: var(--bg-alt);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --b-laeuft: #30d158;  --b-laeuft-f: rgba(48,209,88,.14);
-    --b-aufheizen: #3987e5; --b-aufheizen-f: rgba(57,135,229,.16);
-    --b-bereit: #ff9f0a;  --b-bereit-f: rgba(255,159,10,.14);
-    --b-abkuehlen: #8e9ab5; --b-abkuehlen-f: rgba(142,154,181,.14);
-    --b-steht: #8e8e93;   --b-steht-f: rgba(142,142,147,.10);
-  }
+  :root { --b-laeuft: #34b55a; --b-aufheizen: #3987e5; --b-bereit: #e08a14; --b-abkuehlen: #8e9ab5; --b-steht: #636366;
+          --b-bereit-f: rgba(224,138,20,.10); --kachel: #1c1c1e; }
 }
 .b-punkt.b-laeuft, .b-feld.b-laeuft { background: var(--b-laeuft); }
 .b-punkt.b-aufheizen, .b-feld.b-aufheizen { background: var(--b-aufheizen); }
 .b-punkt.b-bereit, .b-feld.b-bereit { background: var(--b-bereit); }
 .b-punkt.b-abkuehlen, .b-feld.b-abkuehlen { background: var(--b-abkuehlen); }
 .b-punkt.b-steht, .b-feld.b-steht { background: var(--b-steht); box-shadow: none; }
-.b-feld { display: inline-block; width: 1.1em; height: .75em; border-radius: 3px; margin-right: .45em; vertical-align: -.05em; background: var(--hairline); flex: none; }
-.maschine.b-laeuft { border-color: var(--b-laeuft); background: var(--b-laeuft-f); }
-.maschine.b-aufheizen { border-color: var(--b-aufheizen); background: var(--b-aufheizen-f); }
-.maschine.b-bereit { border-color: var(--b-bereit); background: var(--b-bereit-f); }
-.maschine.b-abkuehlen { border-color: var(--b-abkuehlen); background: var(--b-abkuehlen-f); }
-.maschine.b-steht { border-color: var(--b-steht); background: var(--b-steht-f); }
-.maschine.b-unbekannt { border-color: var(--hairline); background: var(--bg); }
-.maschine.ohne-grund { border-style: dashed; }
-.maschine { border-width: 3px; }
+.b-feld { display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: .5em; vertical-align: .05em; background: var(--hairline); flex: none; }
 
-.m-innen { padding: 5cqh 5cqw 4cqh; gap: 2cqh; }
-.m-kopf { gap: 0 4cqw; }
-.m-key { font-size: 14cqh; }
-.m-betrieb { font-size: 9.5cqh; color: var(--text); font-weight: 600; }
-.m-chips { margin-left: auto; display: flex; gap: 2cqw; }
-.m-chip { font-size: 8cqh; font-weight: 600; padding: .1em .55em; border-radius: 999px; white-space: nowrap; }
-.m-chip.labor { background: var(--accent); color: #fff; }
-.m-chip.anlauf { background: var(--b-aufheizen-f); color: var(--b-aufheizen); box-shadow: inset 0 0 0 1px var(--b-aufheizen); }
+.plan-flaeche { background: none; border-radius: 0; }
+.maschine {
+  background: var(--kachel); border: 2px solid transparent; border-radius: clamp(8px, 1.2cqh, 20px);
+  transition: border-color .3s var(--ease);
+}
+.maschine:hover { transform: none; border-color: var(--text-3); }
+.maschine.b-laeuft { border-color: var(--b-laeuft); background: var(--kachel); }
+.maschine.b-aufheizen { border-color: var(--b-aufheizen); background: var(--kachel); }
+.maschine.b-bereit { border-color: var(--b-bereit); background: var(--kachel); }
+.maschine.b-abkuehlen { border-color: var(--b-abkuehlen); background: var(--kachel); }
+.maschine.b-steht { border-color: var(--hairline); background: var(--kachel); }
+.maschine.b-unbekannt { border-color: var(--hairline); background: var(--kachel); }
+.maschine.b-steht .m-key, .maschine.b-abkuehlen .m-key { color: var(--text-2); }
+
+.m-innen { padding: 6cqh 5.5cqw 5cqh; gap: 2.5cqh; }
+.m-kopf { gap: 0 3.5cqw; align-items: baseline; }
+.m-key { font-size: 15cqh; font-weight: 600; letter-spacing: -.015em; }
+.m-betrieb { font-size: 9.5cqh; color: var(--text-2); font-weight: 400; }
+.m-chips { margin-left: auto; display: flex; gap: 3cqw; }
+.m-chip { font-size: 8.5cqh; font-weight: 400; color: var(--text-2); white-space: nowrap; }
+.m-chip.labor, .m-chip.anlauf { background: none; box-shadow: none; padding: 0; border-radius: 0; color: var(--text-2); }
+.m-chip.anlauf { color: var(--text); font-weight: 600; }
 .m-kurve { margin: 0; }
 .mini { display: block; width: 100%; height: 100%; }
-.mini .linie.druck { stroke: var(--text); stroke-width: 1.5; fill: none; vector-effect: non-scaling-stroke; opacity: .85; }
+.mini .linie.druck { stroke: var(--text-2); stroke-width: 1.25; fill: none; vector-effect: non-scaling-stroke; }
 .mini .raster { stroke: var(--hairline); vector-effect: non-scaling-stroke; }
-.mini .zukunft { fill: var(--text-3); fill-opacity: .1; }
-.mini .faellig-linie { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.mini .zukunft { fill: none; }
 .band.b-laeuft { fill: var(--b-laeuft); } .band.b-aufheizen { fill: var(--b-aufheizen); }
 .band.b-bereit { fill: var(--b-bereit); } .band.b-abkuehlen { fill: var(--b-abkuehlen); }
 .band.b-steht { fill: var(--b-steht); } .band.b-unbekannt { fill: var(--hairline); }
+.mini .band { opacity: .75; }
 .kurve .band.ohne-grund { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 2; }
-.m-zeile { display: flex; align-items: baseline; gap: 0 4cqw; white-space: nowrap; min-height: 10cqh; overflow: hidden; }
-.m-stabil, .m-grund { font-size: 9cqh; font-weight: 600; }
-.m-stabil.s-ruhig { color: var(--b-laeuft); }
-.m-stabil.s-unruhig { color: var(--b-bereit); }
-.m-stabil.s-stark { color: var(--err); }
+.m-zeile { display: flex; align-items: baseline; gap: 0 3.5cqw; white-space: nowrap; min-height: 10cqh; overflow: hidden; }
+.m-stabil, .m-grund { font-size: 9cqh; font-weight: 400; }
+.m-stabil.s-ruhig { color: var(--text-2); }
+.m-stabil.s-unruhig { color: var(--b-bereit); font-weight: 600; }
+.m-stabil.s-stark { color: var(--err); font-weight: 600; }
 .m-grund { color: var(--text); }
-.m-grund.fehlt { color: var(--b-bereit); }
-.m-werte { font-size: 8cqh; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.m-grund.fehlt { color: var(--b-bereit); font-weight: 600; }
+.m-werte { font-size: 8.5cqh; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
 .m-fuss { flex-direction: row; align-items: center; justify-content: space-between; gap: 0 4cqw; }
-.m-rohr-info { font-size: 8cqh; color: var(--text-2); display: inline-flex; align-items: center; gap: .4em; }
+.m-rohr-info { font-size: 8.5cqh; color: var(--text-3); display: inline-flex; align-items: center; gap: .45em; }
 .m-rohr-info.warn { color: var(--b-bereit); font-weight: 600; }
 .m-rohr-info.err { color: var(--err); font-weight: 600; }
-.m-balken { display: inline-block; width: 3.2em; height: .45em; border-radius: 999px; background: var(--hairline); overflow: hidden; }
+.m-balken { display: inline-block; width: 3em; height: .3em; border-radius: 999px; background: var(--hairline); overflow: hidden; }
 .m-balken span { display: block; height: 100%; background: currentColor; }
-.m-mess { font-size: 8cqh; color: var(--text-2); margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+.m-mess { font-size: 8.5cqh; color: var(--text-2); margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .m-mess.mz-nio, .m-mess.mz-faellig { color: var(--err); font-weight: 600; }
-.m-mess-punkt { display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: .35em; vertical-align: .05em; background: var(--z-blau); }
-.m-mess-punkt.mz-io { background: var(--z-gruen); }
+.m-mess-punkt { display: none; }
+.legende .m-mess-punkt, .ex-mess .m-mess-punkt { display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: .5em; vertical-align: .05em; background: var(--text-3); }
+.m-mess-punkt.mz-io { background: var(--ok); }
 .m-mess-punkt.mz-nio, .m-mess-punkt.mz-faellig { background: var(--err); }
-.m-mess-punkt.mz-stillstand, .m-mess-punkt.mz-unbekannt { background: var(--text-3); }
+
+/* Kopf und Seitenleiste des Leitstands */
+.ls-kopf h1 { font-weight: 700; }
+.ls-legende { color: var(--text-2); }
+.ls-legende .trenner { display: none; }
+.uhr { font-weight: 600; color: var(--text); }
+.ls-block h2 { font-size: 1.1em; font-weight: 600; margin: 0 0 .5em; }
+.ls-block h2 .sek { font-weight: 400; margin-left: .3em; }
+.ls-seite .aufgaben a { border-bottom: 1px solid var(--hairline); }
+.ls-seite .aufgaben a:hover, .labor a:hover { background: none; color: var(--text); }
+.ls-seite .punkt { width: .55em; height: .55em; border: 0; background: var(--text-3); }
+.ls-seite .punkt.z-io { background: var(--ok); }
+.ls-seite .punkt.z-nio, .ls-seite .punkt.z-faellig { background: var(--err); }
+.ls-seite .punkt.z-keine_daten { background: var(--accent); }
+.ls-seite .a-text .sek { color: var(--text-3); }
+
+/* Logo ElringKlinger Kunststofftechnik – dezent rechts oben; im Dunkeln einfarbig hell */
+.nav .marke { margin-right: 8px; }
+.nav .logo { margin-left: auto; display: flex; align-items: center; height: 100%; padding-left: 16px; }
+.nav .logo img { height: 26px; width: auto; display: block; opacity: .9; }
+@media (prefers-color-scheme: dark) { .nav .logo img { filter: brightness(0) invert(1); opacity: .72; } }
+body:has(.leitstand) .nav .logo img { height: clamp(26px, 1.5vw, 60px); }
+body:has(.leitstand) .nav-innen { height: clamp(52px, 2.8vw, 112px); max-width: none; padding: 0 1.5em; font-size: clamp(13px, .8vw, 34px); }
+@media (max-width: 640px) { .nav .logo img { height: 18px; } .nav .logo { padding-left: 0; } }
+@media (max-width: 480px) { .nav .logo { display: none; } }
 
 /* Extruder-Detail v2 */
 .ex-chip { font-size: 13px; }
@@ -651,3 +676,19 @@ button.gross { min-height: 56px; font-size: 19px; }
 .ex-auftrag h2 { margin: 16px 0 4px; }
 table.kompakt th, table.kompakt td { padding: 6px 8px; font-size: 14px; }
 td.nio { color: var(--err); font-weight: 600; }
+.m-werte { font-variant-numeric: tabular-nums; }
+.m-balken { width: 1.8em; }
+.m-rohr-info { gap: .35em; flex: none; }
+.m-werte { font-size: 8cqh; }
+.m-betrieb { font-size: 9cqh; }
+.m-betrieb { display: flex; min-width: 0; }
+.m-btext { overflow: hidden; text-overflow: ellipsis; }
+.m-dauer { flex: none; }
+.m-mess.mz-keine_daten { color: var(--accent); font-weight: 600; }
+/* Stillstand-Box ruhig: Fläche wie alle anderen, Hinweis nur über den Punkt in der Überschrift */
+.ex-stillstand, .ex-stillstand.offen { background: var(--bg-alt); box-shadow: none; }
+.ex-stillstand.offen h2::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 10px; vertical-align: 2px; background: var(--b-bereit); }
+.chip { background: var(--bg); box-shadow: none; font-weight: 400; }
+.chip:hover { box-shadow: inset 0 0 0 1px var(--text-3); }
+@media (prefers-color-scheme: dark) { .chip, .grund-chips input[type=text] { background: #2c2c2e; box-shadow: none; } }
+@media (max-width: 480px) { .nav-innen { overflow-x: auto; scrollbar-width: none; } .nav-innen::-webkit-scrollbar { display: none; } }

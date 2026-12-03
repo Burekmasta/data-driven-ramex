@@ -21,7 +21,7 @@
 {% if sig and sig.stillstand and still_aktiv %}
 <section class="ex-stillstand{% if not sig.grund %} offen{% endif %}" id="stillstand">
   <div>
-    <h2>{{ "Steht" if sig.betrieb.value == "steht" else sig.betrieb.text | capitalize }} seit {% if sig.seit_offen %}über 24 h{% else %}{{ (detail_jetzt - sig.seit) | dauer }}{% endif %}</h2>
+    <h2>{% set bt = sig.betrieb.text %}{{ bt[:1] | upper }}{{ bt[1:] }} seit {% if sig.seit_offen %}über 24 h{% else %}{{ (detail_jetzt - sig.seit) | dauer }}{% endif %}</h2>
     <p class="sek">{% if sig.grund %}Grund: <b>{{ sig.grund }}</b> – bei Bedarf ändern.{% else %}Automatisch erkannt. Warum steht der Extruder?{% endif %}</p>
   </div>
   <form method="post" action="/halle/{{ bereich.id }}/stillstand" class="grund-chips">

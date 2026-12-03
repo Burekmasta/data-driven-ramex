@@ -349,12 +349,15 @@ def _sortierschluessel(key: str) -> tuple[str, int, str]:
 
 
 def faellig_kurz(ziel: dt.datetime | None, jetzt: dt.datetime | None = None) -> str:
-    """Kurzform für die Kacheln im Hallenplan: 'Messung in 1 h 29 min' / 'überfällig seit 22 h'."""
+    """Kurzform für die Kacheln im Hallenplan: 'Messung in 1 h 29 min', ab 3 h nur Stunden ('Messung in 21 h'),
+    'überfällig seit 22 h'."""
     if ziel is None:
         return ""
     minuten = int(((ziel - (jetzt or dt.datetime.now())).total_seconds()) // 60)
     h, m = divmod(abs(minuten), 60)
     if minuten >= 0:
+        if h >= 3:
+            return f"Messung in {h} h"
         return f"Messung in {h} h {m:02d} min" if h else f"Messung in {m} min"
     return f"überfällig seit {h} h" if h else f"überfällig seit {m} min"
 

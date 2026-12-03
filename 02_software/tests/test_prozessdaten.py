@@ -81,7 +81,7 @@ def test_hallenplan_und_detail_mit_kurven(cfg, repo, stamm, lk):  # noqa: F811
     bid = stamm.bereiche()[0]["ID"]
     plan = c.get(f"/halle/{bid}").text
     assert 'id="leitstand"' in plan and plan.count('class="mini"') == 3 and "b-steht" in plan
-    assert "Spitzendruck und Betrieb der letzten 8 h" in plan and 'preserveAspectRatio="none"' in plan
+    assert "Spitzendruck der letzten 8 h" in plan and 'preserveAspectRatio="none"' in plan
     d = c.get(f"/halle/{bid}?anlage=EX1&zeitraum=24h").text
     assert 'class="kurve"' in d and 'id="kurve-daten"' in d and 'aria-current="true">24 h' in d
     assert "Prüfung starten" in d and "Werte als Tabelle" in d

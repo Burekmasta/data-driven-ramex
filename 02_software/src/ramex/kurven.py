@@ -220,9 +220,9 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
 
 def mini(spitzen: list[tuple[dt.datetime, float | None]], band: list[dict[str, Any]], von: dt.datetime,
          bis: dt.datetime, jetzt: dt.datetime, faellig: dt.datetime | None = None) -> str:
-    """Kachelbild im Hallenplan: oben Spitzendruck (je 10 min), unten der Betriebszustand als Band.
+    """Kachelbild im Hallenplan: Spitzendruck (je 10 min), darunter der Betriebszustand als schmales Band.
     Füllt die Kachel in jedem Seitenverhältnis (keine Schrift im Bild)."""
-    b, h, h_druck, y_band = 300, 60, 40, 46
+    b, h, h_druck, y_band = 300, 60, 50, 56
     spanne = max((bis - von).total_seconds(), 1.0)
 
     def x(t: dt.datetime) -> float:
@@ -242,10 +242,7 @@ def mini(spitzen: list[tuple[dt.datetime, float | None]], band: list[dict[str, A
         ab = a["abschnitt"]
         o.append(f'<rect class="band b-{ab.betrieb.value}" x="{a["links"] / 100 * b:.2f}" y="{y_band}" '
                  f'width="{max(a["breite"] / 100 * b, .8):.2f}" height="{h - y_band}"/>')
-    if faellig and von <= faellig <= bis:
-        xf = x(faellig)
-        o.append(f'<line class="faellig-linie" x1="{xf:.1f}" x2="{xf:.1f}" y1="0" y2="{h}"/>')
-    o.append("</svg>")
+    o.append("</svg>")   # fällige Messung steht als Text in der Kachel, nicht im Bild
     return "".join(o)
 
 
