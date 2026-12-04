@@ -50,6 +50,9 @@ class Mail:
 class Konfig:
     db_url: str
     dezimaltrennzeichen: str = ","
+    # Lesemodus: Firmendatenbanken nur lesen, RX_-Tabellen in einer lokalen SQLite-Datei
+    lesemodus: bool = False
+    lokal_datei: Path = Path("ramex_lokal.db")
     pid_sequenz: str = "dbo.RX_ProbeID_Seq"
     eingaenge: list[Eingang] = field(default_factory=list)
     archiv: Path = Path("archiv")
@@ -115,6 +118,8 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
     k = Konfig(
         db_url=db_url,
         dezimaltrennzeichen=db.get("dezimaltrennzeichen", ","),
+        lesemodus=os.environ.get("RAMEX_LESEMODUS", str(db.get("lesemodus", False))).lower() in ("1", "true", "ja"),
+        lokal_datei=_pfad(basis, db.get("lokal_datei"), "ramex_lokal.db"),
         pid_sequenz=db.get("pid_sequenz", "dbo.RX_ProbeID_Seq"),
         eingaenge=[Eingang(_pfad(basis, e["ordner"], "."), str(e["maschine"])) for e in tr.get("eingang", [])],
         archiv=_pfad(basis, tr.get("archiv"), "archiv"),

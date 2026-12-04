@@ -79,6 +79,9 @@ class TransferService:
     # ------------------------------------------------------------------ öffentlich
     def verarbeite(self, pfad: str | Path, maschine: str, dry_run: bool = False) -> TransferErgebnis:
         pfad = Path(pfad)
+        if self.repo.nur_lesen and not dry_run:
+            return TransferErgebnis(Ergebnis.FEHLER, "Lesemodus: Übertragen in die Materialdatenbank ist gesperrt "
+                                                     "(nur Prüflauf mit --dry-run möglich).")
         h = datei_hash(pfad)
         if not dry_run and self.repo.bereits_uebertragen(h):
             return TransferErgebnis(Ergebnis.DUPLIKAT, "Datei wurde bereits erfolgreich übertragen")
@@ -158,7 +161,7 @@ class TransferService:
                     + "\n".join(f"- {m.bezeichnung}" for m in fehlend)
                     + "\nBitte im Export ergänzen und die Datei wieder in den Eingangsordner legen.")
             if pid and not dry_run and self.repo.probe(pid):
-                with self.repo.transaktion() as c:
+                with self.repo.rx_transaktion() as c:
                     self.repo.setze_pruefauftrag(c, pid, methode, "wartet_auf_werte", maschine, text)
             raise _Abbruch(Ergebnis.WARTET, text)
 

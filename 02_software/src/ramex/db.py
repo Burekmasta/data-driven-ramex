@@ -11,7 +11,9 @@ Unterschiede zum VBA:
 from __future__ import annotations
 
 import datetime as dt
+import re
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 import sqlalchemy as sa
@@ -81,37 +83,99 @@ RX_PID_ZAEHLER = sa.Table(
 ERFOLGREICH = ("io", "nio", "teil_io")
 
 
+class NurLesenFehler(RuntimeError):
+    """Lesemodus: In die Firmendatenbanken darf nicht geschrieben werden."""
+
+
+# Erlaubt sind nur lesende Anweisungen (Kommentare am Anfang werden übersprungen).
+_LESEND = re.compile(r"^\s*(?:(?:--[^\n]*(?:\n|$)|/\*.*?\*/)\s*)*(SELECT|WITH|SET|PRAGMA)\b", re.I | re.S)
+
+
+def schreibschutz(engine: Engine, name: str = "") -> Engine:
+    """Sperrt alle schreibenden SQL-Anweisungen auf dieser Verbindung (INSERT, UPDATE, CREATE, EXEC …).
+
+    Zweite Absicherung neben einem Login, das nur lesen darf: Selbst wenn RAMEX versehentlich schreiben will,
+    geht keine Anweisung an den Server."""
+    ziel = name or (engine.url.database or "Datenbank")
+
+    @sa.event.listens_for(engine, "before_cursor_execute")
+    def _pruefen(conn, cursor, statement, parameters, context, executemany):  # noqa: ANN001
+        if not _LESEND.match(statement or ""):
+            erstes = (statement or "").strip().split(None, 1)[0:1]
+            raise NurLesenFehler(f"Lesemodus: {erstes[0].upper() if erstes else 'Anweisung'} auf {ziel} "
+                                 "gesperrt – RAMEX liest die Firmendatenbanken nur.")
+    engine._ramex_nur_lesen = True  # type: ignore[attr-defined]
+    return engine
+
+
+def ist_schreibgeschuetzt(engine: Engine | None) -> bool:
+    return bool(getattr(engine, "_ramex_nur_lesen", False))
+
+
 def _tab(name: str, spalten: list[str]) -> sa.TableClause:
     return sa.table(name, *[sa.column(s) for s in spalten])
 
 
+def erzeuge_engine(url: str) -> Engine:
+    kwargs: dict[str, Any] = {"pool_pre_ping": True}
+    if url.startswith("mssql"):
+        kwargs["fast_executemany"] = True
+    return sa.create_engine(url, **kwargs)
+
+
 class Repository:
-    def __init__(self, engine: Engine, pid_sequenz: str = "dbo.RX_ProbeID_Seq"):
+    """engine = Materialdatenbank (Messungen_*, Stamm_*, *SpecLog, DSC).
+    rx_engine = Ort der neuen RX_-Tabellen. Im Normalbetrieb dieselbe Datenbank; im Lesemodus eine lokale
+    SQLite-Datei, und `engine` ist schreibgeschützt."""
+
+    def __init__(self, engine: Engine, pid_sequenz: str = "dbo.RX_ProbeID_Seq", rx_engine: Engine | None = None):
         self.engine = engine
+        self.rx_engine = rx_engine or engine
         self.pid_sequenz = pid_sequenz
 
     @classmethod
     def aus_url(cls, url: str, pid_sequenz: str = "dbo.RX_ProbeID_Seq") -> "Repository":
-        kwargs: dict[str, Any] = {"pool_pre_ping": True}
-        if url.startswith("mssql"):
-            kwargs["fast_executemany"] = True
-        return cls(sa.create_engine(url, **kwargs), pid_sequenz)
+        return cls(erzeuge_engine(url), pid_sequenz)
+
+    @classmethod
+    def aus_konfig(cls, cfg: Any) -> "Repository":
+        if not cfg.lesemodus:
+            return cls.aus_url(cfg.db_url, cfg.pid_sequenz)
+        Path(cfg.lokal_datei).parent.mkdir(parents=True, exist_ok=True)
+        return cls(schreibschutz(erzeuge_engine(cfg.db_url), "Materialdatenbank"), cfg.pid_sequenz,
+                   rx_engine=sa.create_engine(f"sqlite:///{cfg.lokal_datei}"))
+
+    @property
+    def nur_lesen(self) -> bool:
+        return ist_schreibgeschuetzt(self.engine)
+
+    @property
+    def getrennt(self) -> bool:
+        return self.rx_engine is not self.engine
 
     @property
     def ist_mssql(self) -> bool:
-        return self.engine.dialect.name == "mssql"
+        """Bezieht sich auf die RX_-Tabellen (PID aus SEQUENCE oder Zählertabelle)."""
+        return self.rx_engine.dialect.name == "mssql"
 
     @contextmanager
     def transaktion(self) -> Iterator[Connection]:
+        """Transaktion auf der Materialdatenbank (im Normalbetrieb liegen dort auch die RX_-Tabellen)."""
         with self.engine.begin() as conn:
+            yield conn
+
+    @contextmanager
+    def rx_transaktion(self) -> Iterator[Connection]:
+        """Transaktion nur für RX_-Tabellen."""
+        with self.rx_engine.begin() as conn:
             yield conn
 
     def init_rx_tabellen(self, pid_start: int | None = None) -> None:
         """Legt die neuen RX_-Tabellen (und auf MSSQL die PID-Sequenz) an. Bestehende Tabellen bleiben unberührt."""
-        metadata.create_all(self.engine, tables=[RX_PROBE, RX_PRUEFAUFTRAG, RX_TRANSFER, RX_LABELDRUCK,
+        metadata.create_all(self.rx_engine, tables=[RX_PROBE, RX_PRUEFAUFTRAG, RX_TRANSFER, RX_LABELDRUCK,
                                                  *( [] if self.ist_mssql else [RX_PID_ZAEHLER])])
         start = pid_start or (self._hoechste_legacy_pid() + 1)
-        with self.transaktion() as c:
+        with self.rx_transaktion() as c:
             if self.ist_mssql:
                 existiert = c.execute(sa.text("SELECT 1 FROM sys.sequences WHERE name = :n"),
                                       {"n": self.pid_sequenz.split(".")[-1]}).first()
@@ -175,12 +239,12 @@ class Repository:
         return out
 
     def probe(self, pid: str) -> dict[str, Any] | None:
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             row = c.execute(sa.select(RX_PROBE).where(RX_PROBE.c.PROBEID == pid)).mappings().first()
             return dict(row) if row else None
 
     def pruefauftraege(self, pid: str) -> list[dict[str, Any]]:
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             return [dict(r) for r in c.execute(
                 sa.select(RX_PRUEFAUFTRAG).where(RX_PRUEFAUFTRAG.c.PROBEID == pid)
                 .order_by(RX_PRUEFAUFTRAG.c.ID)).mappings()]
@@ -194,12 +258,12 @@ class Repository:
              .order_by(RX_PRUEFAUFTRAG.c.ANGELEGT_AM))
         if anlage:
             q = q.where(RX_PROBE.c.ANLAGE == anlage)
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             return [dict(r) for r in c.execute(q).mappings()]
 
     def letzte_probe(self, anlage: str) -> dict[str, Any] | None:
         """Für Vorbelegung des Formulars: zuletzt an dieser Anlage angelegte Probe."""
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             row = c.execute(sa.select(RX_PROBE).where(RX_PROBE.c.ANLAGE == anlage)
                             .order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(1)).mappings().first()
             return dict(row) if row else None
@@ -209,7 +273,7 @@ class Repository:
              .join_from(RX_PRUEFAUFTRAG, RX_PROBE)
              .where(RX_PRUEFAUFTRAG.c.STATUS.in_(("offen", "wartet_auf_werte")))
              .group_by(RX_PROBE.c.ANLAGE))
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             return {a or "": n for a, n in c.execute(q).all()}
 
     def suche_proben(self, text: str = "", anlage: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
@@ -220,16 +284,16 @@ class Repository:
                                RX_PROBE.c.TEILENUMMER.ilike(muster), RX_PROBE.c.AUFTRAG.ilike(muster)))
         if anlage:
             q = q.where(RX_PROBE.c.ANLAGE == anlage)
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             return [dict(r) for r in c.execute(q).mappings()]
 
     def labeldrucke(self, pid: str) -> list[dict[str, Any]]:
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             return [dict(r) for r in c.execute(sa.select(RX_LABELDRUCK).where(RX_LABELDRUCK.c.PROBEID == pid)
                                                .order_by(RX_LABELDRUCK.c.ID)).mappings()]
 
     def bereits_uebertragen(self, datei_hash: str) -> bool:
-        with self.engine.connect() as c:
+        with self.rx_engine.connect() as c:
             return c.execute(sa.select(RX_TRANSFER.c.ID).where(
                 RX_TRANSFER.c.DATEI_HASH == datei_hash, RX_TRANSFER.c.ERGEBNIS.in_(ERFOLGREICH)).limit(1)
             ).first() is not None
@@ -252,12 +316,19 @@ class Repository:
                 n = c.execute(sa.select(RX_PID_ZAEHLER.c.WERT).where(RX_PID_ZAEHLER.c.NAME == "PROBEID")).scalar_one()
             pid = f"P{int(n):07d}"
             # Schutz, solange noch das alte VBA parallel IDs vergibt
-            mm = _tab("Messungen_Material", ["PROBEID"])
-            belegt = c.execute(sa.select(sa.literal(1)).select_from(mm).where(mm.c.PROBEID == pid).limit(1)).first()
+            belegt = self._legacy_pid_belegt(c, pid)
             belegt = belegt or c.execute(sa.select(RX_PROBE.c.PROBEID).where(RX_PROBE.c.PROBEID == pid)).first()
             if not belegt:
                 return pid
         raise RuntimeError("Keine freie Proben-ID gefunden – PID-Sequenz prüfen")
+
+    def _legacy_pid_belegt(self, c: Connection, pid: str) -> bool:
+        mm = _tab("Messungen_Material", ["PROBEID"])
+        q = sa.select(sa.literal(1)).select_from(mm).where(mm.c.PROBEID == pid).limit(1)
+        if not self.getrennt:
+            return c.execute(q).first() is not None
+        with self.engine.connect() as lc:
+            return lc.execute(q).first() is not None
 
     def probe_existiert(self, c: Connection, pid: str) -> bool:
         return c.execute(sa.select(RX_PROBE.c.PROBEID).where(RX_PROBE.c.PROBEID == pid)).first() is not None
@@ -313,7 +384,7 @@ class Repository:
 
     def transfer_log(self, dateiname: str, datei_hash: str, ergebnis: str, meldung: str = "",
                      pid: str | None = None, methode: str | None = None, maschine: str | None = None) -> None:
-        with self.transaktion() as c:
+        with self.rx_transaktion() as c:
             c.execute(RX_TRANSFER.insert().values(DATEINAME=dateiname[:260], DATEI_HASH=datei_hash, ERGEBNIS=ergebnis,
                                                   MELDUNG=meldung[:4000], PROBEID=pid, PRUEFMETHODE=methode,
                                                   MASCHINE=maschine))

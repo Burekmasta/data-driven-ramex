@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from . import pruefplan as pp
 from .config import Konfig
 from .db import Repository
-from .labels import LabelDaten, drucker_aus_konfig, zpl
+from .labels import DateiDrucker, LabelDaten, drucker_aus_konfig, zpl
 from .stammdaten import StammdatenRepo
 
 log = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def probe_anlegen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, *, anlag
     if a.drucker is None:
         warnungen.append(f"Für {a.name} ist kein Labeldrucker eingerichtet")
 
-    with repo.transaktion() as c:
+    with repo.rx_transaktion() as c:
         pid = repo.naechste_pid(c)
         repo.lege_probe_an(c, pid, "label", ERSTELLT_VON=benutzer, ANLAGE=a.key, TEILENUMMER=teilenummer,
                            MATERIAL=material, VERFAHREN=verfahren, CHARGE=charge, AUFTRAG=auftrag)
@@ -68,7 +68,9 @@ def labels_drucken(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, pid: st
     a = stamm.anlage(probe.get("ANLAGE") or "")
     if a is None or a.drucker is None:
         raise ValueError(f"Für Anlage {probe.get('ANLAGE') or '-'} ist kein aktiver Labeldrucker eingerichtet")
-    drucker = drucker_aus_konfig(a.drucker.name, a.drucker.konfig)
+    # Lesemodus: PIDs sind nur lokal vergeben -> keine echten Etiketten, nur ZPL-Dateien im Label-Ordner
+    drucker = (DateiDrucker(a.drucker.name, cfg.label_ordner) if repo.nur_lesen
+               else drucker_aus_konfig(a.drucker.name, a.drucker.konfig))
     methoden = [pruefmethode] if pruefmethode else [p["PRUEFMETHODE"] for p in repo.pruefauftraege(pid)]
     je = anzahl or a.labels_pro_pruefung
     gesamt = 0
@@ -76,7 +78,7 @@ def labels_drucken(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, pid: st
         daten = LabelDaten(pid=pid, pruefmethode=m, teilenummer=probe.get("TEILENUMMER") or "",
                            charge=probe.get("CHARGE") or "", material=probe.get("MATERIAL") or "", anlage=a.key)
         drucker.drucke(zpl(daten, a.drucker.konfig, je))
-        with repo.transaktion() as c:
+        with repo.rx_transaktion() as c:
             repo.label_log(c, pid, m, je, a.drucker.name, benutzer)
         gesamt += je
     return gesamt

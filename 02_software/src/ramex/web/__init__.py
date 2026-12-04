@@ -26,7 +26,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from ..config import Konfig
-from ..db import Repository
+from ..db import NurLesenFehler, Repository
 from ..proben import labels_drucken, probe_anlegen
 from ..stammdaten import StammdatenRepo
 from .admin import AnmeldungNoetig, admin_router, anmelde_router
@@ -132,7 +132,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                                        request.query_params.get("t", "Gespeichert.")[:300]))
         ctx.setdefault("meldung", MELDUNGEN.get(code) if code else None)
         return tpl.TemplateResponse(request, name, {"cfg": cfg, "pfad": request.url.path, "demo_modus": demo,
-                                                    **ctx})
+                                                    "lesemodus": repo.nur_lesen, **ctx})
 
     def _teile(a: Any) -> list[dict[str, str]]:
         """Teilenummern für die Auswahlliste: zuerst die des eigenen Bereichs."""
@@ -151,7 +151,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     except Exception as e:
         log.warning("Neue Spalten in RX_Anlage nicht angelegt (%s) – bitte ramex db-init ausführen", e)
     from ..betrieb import StillstandRepo
-    still = StillstandRepo(repo.engine)
+    still = StillstandRepo(repo.rx_engine)
     try:
         still.init_tabellen()      # neue Tabelle RX_StillstandGrund (ohne DDL-Rechte: vorher db-init)
     except Exception as e:
@@ -334,6 +334,14 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         if request.url.path.startswith("/api"):
             return JSONResponse({"detail": "Anmeldung erforderlich"}, status_code=401)
         return RedirectResponse(f"/anmelden?weiter={quote(exc.weiter, safe='')}", status_code=303)
+
+    @app.exception_handler(NurLesenFehler)
+    def nur_lesen(request: Request, exc: NurLesenFehler):
+        if request.url.path.startswith("/api"):
+            return JSONResponse({"detail": str(exc)}, status_code=409)
+        return tpl.TemplateResponse(request, "fehler.html", {"cfg": cfg, "pfad": request.url.path, "meldung": None,
+                                                             "text": str(exc), "titel": "Lesemodus",
+                                                             "lesemodus": True}, status_code=409)
 
     @app.exception_handler(HTTPException)
     def http_fehler(request: Request, exc: HTTPException):

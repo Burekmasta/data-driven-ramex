@@ -220,3 +220,20 @@ def test_messung_im_browser(cfg, repo, stamm, mess):
     assert "/messung/EX14" in h.text
     fehler = client.post("/messung/EX14/pruefen", data={"stand": "1", "w_1_2": "7,5"})
     assert "Keine Werte vorhanden" in fehler.text
+
+
+def test_lesemodus_prueft_aber_uebertraegt_nicht(mess, repo):
+    from ramex.db import Repository, schreibschutz
+    firma = schreibschutz(sa.create_engine(repo.engine.url), "EKTB_Leistungskennwerte")
+    mess.repo = Repository(firma, rx_engine=repo.engine)          # RX_Messauftrag lokal, Rest nur lesen
+    mess.lk = LkMessRepo(firma)
+    mess.mw = MesswerteRepo(schreibschutz(sa.create_engine(mess.mw.engine.url), "EKTB_Messwerte"))
+    mp = mess.auftrag_starten("EX14", auftrag="9006778", teilenummer="70054108", charge="C1")
+    assert mp.aktiv                                                  # Auftrag nur lokal gestartet
+    assert _rows(repo.engine, "SELECT Auftrag FROM Data WHERE Maschine='100660'")[0]["Auftrag"] == "ALT"
+    eingabe = {1: ["7,5", "7,6"], 2: ["3,0"], 3: ["1", "1"]}
+    _, b = mess.bewerten("EX14", eingabe, 0)                        # Prüfen liest nur
+    assert b.esp_kommentare
+    with pytest.raises(MessFehler, match="Lesemodus"):
+        mess.uebertragen("EX14", eingabe, 0, ESP)
+    assert _rows(mess.mw.engine, "SELECT COUNT(*) AS n FROM Messwerte")[0]["n"] == 0

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import benachrichtigung
 from .config import Konfig, lade_konfig
-from .db import Repository
+from .db import Repository, erzeuge_engine, schreibschutz
 from .stammdaten import StammdatenRepo
 
 
@@ -26,7 +26,7 @@ def _logging(cfg: Konfig | None, verbose: bool) -> None:
 
 def _service(cfg: Konfig):
     from .transfer import TransferService
-    repo = Repository.aus_url(cfg.db_url, cfg.pid_sequenz)
+    repo = Repository.aus_konfig(cfg)
     return TransferService(cfg, repo, benachrichtigung.Mailer(cfg.mail)), repo
 
 
@@ -87,7 +87,13 @@ def main(argv: list[str] | None = None) -> int:
     _logging(cfg, args.verbose)
     benutzer = getpass.getuser()
 
+    if cfg.lesemodus:
+        print(f"LESEMODUS: Firmendatenbanken nur lesend, RAMEX-eigene Daten in {cfg.lokal_datei}", file=sys.stderr)
+
     if args.befehl == "watch":
+        if cfg.lesemodus:
+            print("Im Lesemodus gesperrt: watch würde Messungen in die Materialdatenbank schreiben.")
+            return 1
         from .watcher import Watcher
         service, _ = _service(cfg)
         Watcher(cfg, service).laufen()
@@ -96,22 +102,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.befehl == "web":
         import uvicorn
         from .web import create_app
-        import sqlalchemy as sa
         from .hallenplan import LeistungskennwerteRepo
-        repo = Repository.aus_url(cfg.db_url, cfg.pid_sequenz)
+        repo = Repository.aus_konfig(cfg)
         from .messplatz import MessService
         from .messwerterfassung import LkMessRepo, MesswerteRepo, SpcRepo
 
-        def engine(url: str):
-            return sa.create_engine(url, pool_pre_ping=True) if url else None
-        lk_e, spc_e, mw_e = engine(cfg.lk_db_url), engine(cfg.spc_db_url), engine(cfg.messwerte_db_url)
-        stamm = StammdatenRepo(repo.engine, cfg.label_ordner)
+        def engine(url: str, name: str):
+            if not url:
+                return None
+            e = erzeuge_engine(url)
+            return schreibschutz(e, name) if cfg.lesemodus else e
+        lk_e = engine(cfg.lk_db_url, "EKTB_Leistungskennwerte")
+        spc_e = engine(cfg.spc_db_url, "EKTB_SPC_Teilenummer")
+        mw_e = engine(cfg.messwerte_db_url, "EKTB_Messwerte")
+        stamm = StammdatenRepo(repo.rx_engine, cfg.label_ordner)
         lk = LeistungskennwerteRepo(lk_e) if lk_e else None
         mess = MessService(cfg, repo, stamm, lk=LkMessRepo(lk_e) if lk_e else None,
                            spc=SpcRepo(spc_e) if spc_e else None, mw=MesswerteRepo(mw_e) if mw_e else None,
                            mailer=benachrichtigung.Mailer(cfg.mail))
         from .rohre import RohrRepo
-        app = create_app(cfg, repo, stamm, lk, mess, RohrRepo(repo.engine))
+        app = create_app(cfg, repo, stamm, lk, mess, RohrRepo(repo.rx_engine))
         uvicorn.run(app, host=args.host or cfg.web_host, port=args.port or cfg.web_port, log_config=None)
         return 0
 
@@ -124,13 +134,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.befehl == "db-check":
         from .db_check import db_check, engines_aus_konfig
-        bericht = db_check(engines_aus_konfig(cfg))
+        bericht = db_check({n: e and schreibschutz(e, n) for n, e in engines_aus_konfig(cfg).items()})
         print(bericht)
         print(f"\n{bericht.fehler} Fehler" if bericht.fehler else "\nAlles vorhanden.")
         return 1 if bericht.fehler else 0
 
-    repo = Repository.aus_url(cfg.db_url, cfg.pid_sequenz)
-    stamm = StammdatenRepo(repo.engine, cfg.label_ordner)
+    repo = Repository.aus_konfig(cfg)
+    stamm = StammdatenRepo(repo.rx_engine, cfg.label_ordner)
 
     if args.befehl == "probe":
         from .proben import probe_anlegen
@@ -167,17 +177,18 @@ def main(argv: list[str] | None = None) -> int:
         repo.init_rx_tabellen(args.pid_start)
         stamm.init_tabellen()
         from .messwerterfassung import RX_MESSAUFTRAG
-        RX_MESSAUFTRAG.create(repo.engine, checkfirst=True)
+        RX_MESSAUFTRAG.create(repo.rx_engine, checkfirst=True)
         from .rohre import RohrRepo
-        RohrRepo(repo.engine).init_tabellen()
+        RohrRepo(repo.rx_engine).init_tabellen()
         from .betrieb import StillstandRepo
-        StillstandRepo(repo.engine).init_tabellen()
-        print("RX_-Tabellen, Stammdatentabellen und PID-Sequenz angelegt")
+        StillstandRepo(repo.rx_engine).init_tabellen()
+        wo = f"lokal in {cfg.lokal_datei}" if repo.getrennt else "in der Materialdatenbank"
+        print(f"RX_-Tabellen, Stammdatentabellen und PID-Zähler {wo} angelegt")
     elif args.befehl == "rohre-import":
         from .rohre import RohrRepo, archiviere_access, importiere_access, lese_accdb
-        rr = RohrRepo(repo.engine)
+        rr = RohrRepo(repo.rx_engine)
         rr.init_tabellen()
-        for tabelle, n in archiviere_access(repo.engine, args.datei).items():
+        for tabelle, n in archiviere_access(repo.rx_engine, args.datei).items():
             print(f"Archiv: {n} Zeilen -> {tabelle}")
         b = importiere_access(rr, lese_accdb(args.datei))
         print(f"{b['uebernommen']} Sätze übernommen, {b['vorhanden']} bereits vorhanden, "

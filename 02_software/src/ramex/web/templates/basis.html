@@ -16,6 +16,7 @@
       <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') }}">Suche</a>
       <a href="/stammdaten" class="{{ 'aktiv' if pfad.startswith('/stammdaten') }}">Stammdaten</a>
       {% if demo_modus %}<a href="/demo" class="nav-demo {{ 'aktiv' if pfad.startswith('/demo') }}">Demo</a>{% endif %}
+      {% if lesemodus %}<span class="nav-lesemodus" title="Firmendatenbanken werden nur gelesen. RAMEX-eigene Daten liegen lokal.">Lesemodus</span>{% endif %}
       <a class="logo" href="/" aria-label="Startseite"><img src="/static/logo-ekkt.png" alt="ElringKlinger Kunststofftechnik" width="566" height="201"></a>
     </div>
   </nav>

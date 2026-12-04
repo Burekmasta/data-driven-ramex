@@ -9,6 +9,10 @@ url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank_TEST_MR?driver
 # VOR dem Echtbetrieb prüfen:  SELECT TOP 20 ZUGFESTIGKEIT_LAENGS FROM Messungen_Material ORDER BY ID DESC
 dezimaltrennzeichen = ","
 pid_sequenz = "dbo.RX_ProbeID_Seq"
+# Lesemodus (ohne Schreibrechte): Firmendatenbanken nur lesen, RAMEX-eigene Tabellen in einer lokalen SQLite-Datei.
+# Details: INBETRIEBNAHME.md, Abschnitt 4a.
+lesemodus = false
+lokal_datei = "ramex_lokal.db"
 
 [transfer]
 eingang = [

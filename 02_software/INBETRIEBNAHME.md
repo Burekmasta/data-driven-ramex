@@ -83,6 +83,38 @@ Zeigt je Datenbank `OK` / `FEHLT` / `INFO` – fehlende Tabellen oder Spalten, d
 Messungen_Material und die Spaltenreihenfolge in `EKTB_SPC_Teilenummer.Data` (die liest der Code wie das VBA per
 Position). Erst weitermachen, wenn keine `FEHLT`-Zeile mehr kommt.
 
+## 4a. Lesemodus: echte Daten ansehen, ohne Schreibrechte
+
+Solange das Windows-Konto nur lesen darf (Fehler 262 „CREATE TABLE permission denied“ bei `db-init`), in
+`ramex.toml` einschalten:
+
+```toml
+[datenbank]
+lesemodus = true
+lokal_datei = "ramex_lokal.db"   # RAMEX-eigene Daten (RX_-Tabellen), liegt neben ramex.toml
+```
+
+Dann gilt:
+
+* Alle vier Firmendatenbanken werden **nur gelesen**. RAMEX lässt zusätzlich zum Login nur `SELECT` durch – jede
+  schreibende Anweisung bricht mit „Lesemodus: … gesperrt“ ab, bevor sie den Server erreicht.
+* Die `RX_`-Tabellen (Maschinen, Hallenplan, Proben, Prüfaufträge, Stillstände, Rohre) liegen in der lokalen
+  SQLite-Datei. `db-init`, `stammdaten-import` und `rohre-import` schreiben nur dorthin.
+* Gesperrt: Übertragen von Zwick-Dateien (`transfer` nur mit `--dry-run`, `watch` gar nicht), Messwerte übertragen
+  in der Messwerterfassung (Prüfen geht), DSC ablegen.
+* Proben anlegen geht, die PIDs sind aber nur lokal vergeben. Labels gehen deshalb nie an den Drucker, sondern als
+  `.zpl`-Datei in den Label-Ordner.
+* In der Navigation steht „Lesemodus“.
+
+```
+ramex.bat db-init
+ramex.bat stammdaten-import stammdaten.toml
+web-starten.bat
+```
+
+Für den Echtbetrieb `lesemodus = false` setzen und Schritt 5 auf dem Server ausführen. Die lokale Datei wird dann
+nicht mehr gebraucht (Maschinen und Hallenplan ggf. vorher erneut aus `stammdaten.toml` importieren).
+
 ## 5. Neue Tabellen anlegen und Altdaten übernehmen (Testdatenbank)
 
 ```

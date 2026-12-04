@@ -271,6 +271,8 @@ button.klein { min-height: 36px; padding: 0 14px; font-size: 14px; }
 .demo-knoepfe { display: flex; gap: 6px; flex-wrap: wrap; }
 .befund-zelle { max-width: 420px; }
 .nav a.nav-demo { color: var(--accent); }
+.nav .nav-lesemodus { font-size: 13px; color: var(--text-2); white-space: nowrap; margin-left: auto; }
+.nav .nav-lesemodus + .logo { margin-left: 0; }
 
 /* Demo */
 .leitfaden { padding-left: 24px; max-width: 760px; }

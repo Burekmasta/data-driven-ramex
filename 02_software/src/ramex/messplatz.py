@@ -94,7 +94,7 @@ class MessService:
         a = self.stamm.anlage(key)
         if a is None or not a.aktiv:
             raise MessFehler(f"Anlage {key} ist nicht angelegt oder deaktiviert")
-        with self.repo.engine.connect() as c:
+        with self.repo.rx_engine.connect() as c:
             r = c.execute(sa.select(RX_MESSAUFTRAG).where(RX_MESSAUFTRAG.c.ANLAGE == a.key)).mappings().first()
         if r is None:
             return Messplatz(a)
@@ -126,10 +126,12 @@ class MessService:
             raise MessFehler("Bitte wählen Sie eine Teilenummer aus der Liste (Teilenummer nicht vorhanden)")
         mp = self.messplatz(key)
         a = mp.anlage
-        if a.mw_lk_senden and self.lk is not None:
+        if self.repo.nur_lesen:
+            log.info("Lesemodus: Auftrag %s nur lokal gestartet, nicht an EKTB_Leistungskennwerte gemeldet", auftrag)
+        elif a.mw_lk_senden and self.lk is not None:
             self.lk.neuer_auftrag(maschine=a.maschinennr, abteilung=a.lk_abteilung, auftrag=auftrag,
                                   teilenummer=teilenummer, charge=charge)
-        with self.repo.transaktion() as c:
+        with self.repo.rx_transaktion() as c:
             werte: dict[str, Any] = dict(AUFTRAG=auftrag, TEILENUMMER=teilenummer, CHARGE=charge,
                                          TEILEDATEN=teil.json())
             if mp.auftrag != auftrag:          # gleicher Auftrag: Zähler und CPK bleiben (wie Excel)
@@ -141,7 +143,7 @@ class MessService:
     def auftrag_beenden(self, key: str) -> None:
         """'Ohne neuen Auftrag beenden'."""
         a = self.messplatz(key).anlage
-        with self.repo.transaktion() as c:
+        with self.repo.rx_transaktion() as c:
             self._speichern(c, a.key, AUFTRAG=ABGESCHLOSSEN, CHARGE="")
 
     # ------------------------------------------------------------------ Prüfen
@@ -183,6 +185,9 @@ class MessService:
     def uebertragen(self, key: str, eingabe: Eingabe, stand: int, ent: Entscheidung,
                     benutzer: str = "") -> dict[str, Any]:
         mp, b = self.bewerten(key, eingabe, stand)
+        if self.repo.nur_lesen:
+            raise MessFehler("Lesemodus: Messwerte werden nicht in die Firmendatenbanken übertragen. "
+                             "Die Prüfung oben zeigt, was beim Übertragen passieren würde.")
         a, teil = mp.anlage, mp.teil
         assert teil is not None and self.lk is not None and self.mw is not None
         nio_za = b.vor.nio
@@ -249,7 +254,7 @@ class MessService:
         if zeitstempel:
             self.lk.zeitstempel(auftrag=mp.auftrag, teilenummer=mp.teilenummer[:8], maschine=a.maschinennr,
                                 pplan="ESP" if a.mw_zeitstempel == 1 else "ZP")
-        with self.repo.transaktion() as c:
+        with self.repo.rx_transaktion() as c:
             self._speichern(c, a.key, UEBERTRAGUNGEN=mp.uebertragungen + 1,
                             CPK=json.dumps([asdict(e) for e in cpk_liste], ensure_ascii=False))
         log.info("Messplatz %s: %d Messwerte übertragen (Messfolge %d) durch %s", a.key, len(werte), erste_id,
