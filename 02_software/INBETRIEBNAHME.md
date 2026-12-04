@@ -63,7 +63,7 @@ Nach `git pull` mit neuen Bibliotheken einfach `installieren.bat` erneut ausfüh
 
 `ramex.example.toml` nach `ramex.toml` kopieren und anpassen:
 
-* **Zuerst die Testdatenbank** eintragen (`[datenbank] url = …EKTB_Materialdatenbank_TEST…`).
+* **Zuerst die Testdatenbank** eintragen (`[datenbank] url = …EKTB_Materialdatenbank_TEST_MR…`).
 * `[hallenplan] url`, `[messwerterfassung] messwerte_url` / `spc_url` → die bestehenden Datenbanken (lesen).
 * `[prozessdaten] quelle`: leer = keine Druck-/Temperaturkurven, `"simulation"` = Vorschau mit erfundenen
   Kurven. PM Quality Live wird als eigene Quelle ergänzt (`src/ramex/prozessdaten.py`, Methode `verlauf()`),

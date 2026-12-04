@@ -2,7 +2,9 @@
 
 [datenbank]
 # Für den Probebetrieb unbedingt zuerst die TEST-Datenbank verwenden!
-url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank_TEST?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# Name aus dem VBA (MaterialDataTransfer, Modul Globals). Fehlermeldung 4060 „Cannot open database“ heißt:
+# Datenbank gibt es so nicht oder dein Windows-Konto hat dort keinen Zugriff -> bei der IT nachfragen.
+url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank_TEST_MR?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
 # Das VBA hat Zahlen als Text im Gebietsschema von Excel gespeichert ("31,488").
 # VOR dem Echtbetrieb prüfen:  SELECT TOP 20 ZUGFESTIGKEIT_LAENGS FROM Messungen_Material ORDER BY ID DESC
 dezimaltrennzeichen = ","
