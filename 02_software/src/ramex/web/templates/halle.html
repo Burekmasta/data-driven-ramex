@@ -38,7 +38,7 @@
         {% for k in kacheln %}{% set a = k.anlage %}{% set sig = k.sig %}{% set st = k.status %}
         <a class="maschine {{ 'b-' ~ k.betrieb if prozess_aktiv else 'z-' ~ k.zustand }}{% if sig and sig.stillstand and not sig.grund %} ohne-grund{% endif %}"
            href="?anlage={{ a.key | urlencode }}"
-           style="left: {{ k.links }}%; top: {{ k.oben }}%; width: {{ k.breite }}%; height: {{ k.hoehe }}%"
+           style="left: {{ k.links }}%; top: {{ k.oben }}%; width: {{ k.breite }}%; height: {{ k.hoehe }}%; --reihe: {{ k.reihe }}"
            title="{{ a.name }} · {{ sig.betrieb.text ~ ' · ' if sig }}{{ st.zustand.text if st else 'kein Messstatus' }}">
           <div class="m-innen">
           <div class="m-kopf">

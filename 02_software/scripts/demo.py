@@ -1,6 +1,7 @@
 """Lokale Demo ohne Firmennetz: SQLite mit nachgebauten Alt-Tabellen, Beispieldaten, Weboberfläche.
 
     python scripts/demo.py            -> http://localhost:8765
+    python scripts/demo.py --netz     -> auch vom iPhone im selben WLAN: http://<IP des Rechners>:8765
 Labels landen als .zpl in demo/labels, Mails als .eml in demo/mails.
 Stammdaten (/stammdaten): Passwort "demo", Benutzername beliebig.
 """
@@ -176,4 +177,4 @@ if __name__ == "__main__":
     still.init_tabellen()
     still.setze("EX7", "Kein Auftrag", zeit=dt.datetime.now() - dt.timedelta(hours=20), benutzer="Demo")
     uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre, demo=True, prozess=prozess),
-                host="127.0.0.1", port=8765)
+                host="0.0.0.0" if "--netz" in sys.argv else "127.0.0.1", port=8765)

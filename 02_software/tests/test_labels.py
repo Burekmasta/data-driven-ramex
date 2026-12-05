@@ -24,3 +24,4 @@ def test_sql_skript_ist_aktuell():
     from ramex.sql_schema import skript
     datei = Path(__file__).resolve().parents[1] / "sql" / "001_rx_tabellen.sql"
     assert datei.read_text(encoding="utf-8") == skript(), "SQL-Skript neu erzeugen: python -m ramex.sql_schema"
+    assert "NTEXT" not in skript()                    # veraltet; NVARCHAR(MAX) verwenden

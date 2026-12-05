@@ -47,7 +47,7 @@ GO
 def skript() -> str:
     from . import betrieb, db, messwerterfassung, rohre, stammdaten  # noqa: F401  (registrieren ihre Tabellen)
 
-    dialekt = mssql.dialect()
+    dialekt = mssql.dialect(deprecate_large_types=True)   # NVARCHAR(MAX) statt veraltetem NTEXT (ab SQL Server 2012)
     teile = [KOPF, SEQUENZ]
     for t in db.metadata.sorted_tables:
         if t.name == "RX_PidZaehler":          # nur für SQLite-Tests

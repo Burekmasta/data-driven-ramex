@@ -431,16 +431,23 @@ body:has(.leitstand) main { flex: 1; min-height: 0; max-width: none; width: 100%
 .l-kopf { display: flex; justify-content: space-between; gap: 1em; }
 .labor .status { font-size: .85em; }
 
-/* Kleine Bildschirme (iPad hochkant): normal scrollen, Plan in voller Breite */
+/* Kleine Bildschirme (iPad hochkant): Seite scrollt, der Plan passt sich als Ganzes der Breite an
+   (Kacheltexte wachsen mit der Kachelgröße). Erst auf dem Handy wird der Plan seitlich gescrollt. */
 @media (max-width: 1100px), (max-height: 600px) {
   body:has(.leitstand) { height: auto; display: block; overflow: auto; }
   body:has(.leitstand) main { font-size: 15px; }
   .ls-seite { font-size: 1em; }
   .ls-haupt { grid-template-columns: 1fr; }
-  .plan-flaeche { container-type: normal; overflow-x: auto; }
-  .plan { width: 100%; min-width: 720px; }
+  .plan-flaeche { container-type: normal; display: block; }
+  .plan { width: 100%; }
   .uhr { display: none; }
   .ls-legende { flex-basis: 100%; }
+}
+/* Handy hochkant: statt des winzigen Hallenplans eine Liste großer Kacheln, sortiert nach Kürzel */
+@media (max-width: 600px) {
+  .plan { aspect-ratio: auto; display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .plan .maschine { position: relative; left: auto !important; top: auto !important; width: auto !important;
+                    height: auto !important; aspect-ratio: 2.5; order: var(--reihe); }
 }
 
 /* Kardex – Farben je Satz: Neu/Gebraucht als Kategorie (Palette Platz 1/3), Status-Farben nur für Hinweise */
@@ -743,3 +750,46 @@ main:has(.he) { max-width: 1440px; }
 .he-chip.gewaehlt { box-shadow: inset 0 0 0 2px var(--accent); }
 .he-links { display: flex; gap: 24px; margin: 32px 0 8px; font-size: 15px; }
 @media (max-width: 960px) { .he-haupt { grid-template-columns: 1fr; } }
+
+/* iPhone hochkant: App-Gefühl. Navigation als Tab-Leiste unten (Daumen), Logo dezent oben rechts,
+   Abstände für Notch und Home-Leiste (safe-area). */
+.logo-mobil { display: none; }
+@media (max-width: 600px) {
+  .nav { position: fixed; top: auto; bottom: 0; left: 0; right: 0; border-bottom: 0; border-top: 1px solid var(--hairline); }
+  .nav-innen { height: auto; padding: 0 max(4px, env(safe-area-inset-left)) env(safe-area-inset-bottom); gap: 0; overflow: visible; }
+  .nav a:not(.marke) { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center;
+                       min-height: 50px; padding: 0 2px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .nav .marke, .nav a.logo, .nav .nav-lesemodus { display: none; }
+  .nav a.aktiv { color: var(--accent); font-weight: 600; }
+  .nav a.nav-demo { color: var(--text-2); }
+  .nav a.nav-demo.aktiv { color: var(--accent); }
+  body { padding-bottom: calc(51px + env(safe-area-inset-bottom)); }
+  .logo-mobil { display: flex; justify-content: flex-end; padding: calc(env(safe-area-inset-top) + 12px) 16px 0; }
+  .logo-mobil img { height: 18px; width: auto; opacity: .9; }
+  main, body:has(.leitstand) main { padding-top: 8px; padding-left: max(16px, env(safe-area-inset-left));
+                                    padding-right: max(16px, env(safe-area-inset-right)); }
+}
+@media (max-width: 600px) and (prefers-color-scheme: dark) { .logo-mobil img { filter: brightness(0) invert(1); opacity: .72; } }
+@media (max-width: 600px) {
+  /* Tabellen: seitlich wischen statt über den Rand laufen */
+  main table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  main table td, main table th { white-space: nowrap; }
+}
+@media (max-width: 600px) {
+  /* iOS zoomt beim Antippen in Felder unter 16 px hinein */
+  input, select, textarea, input.zelle { font-size: 16px; }
+  /* Filter untereinander in voller Breite */
+  .filterleiste > * { flex: 1 1 100%; }
+  .filterleiste select, .filterleiste input[type=search] { width: 100%; min-width: 0; }
+  /* Messwerte: Zeilennummer bleibt beim seitlichen Wischen stehen, Felder etwas schmaler */
+  table.mess .zeilenkopf, table.mess thead th:first-child, table.mess thead td:first-child {
+    position: sticky; left: 0; z-index: 1; background: var(--bg); width: 44px; }
+  table.mess th, table.mess td { padding: 4px 5px; }
+  input.zelle { width: 84px; height: 44px; }
+  .he-leiste { flex-wrap: wrap; }
+  .he-leiste #he-status { flex-basis: 100%; }
+}
+@media (max-width: 600px) {
+  .kennzahlen { display: grid; grid-template-columns: 1fr 1fr; }
+  .kennzahlen > * { min-width: 0; }
+}

@@ -4,6 +4,7 @@ Klick auf eine Anlage öffnet die Detailansicht mit Kurve (frei wählbarer Zeitr
 from __future__ import annotations
 
 import datetime as dt
+import re
 import logging
 from typing import Any, Callable
 from urllib.parse import quote
@@ -179,6 +180,11 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                 **geo["kacheln"][a.key],
             })
 
+        # Handy: Kacheln als Liste, natürlich nach Kürzel sortiert (EX2 vor EX10)
+        for i, k in enumerate(sorted(kacheln, key=lambda k: [int(t) if t.isdigit() else t
+                                                              for t in re.split(r"(\d+)", k["anlage"].key)])):
+            k["reihe"] = i
+
         def dringlichkeit(k: dict[str, Any]) -> tuple[int, float]:
             st = k["status"]
             if st is None or st.zustand is Zustand.STILLSTAND:
@@ -349,7 +355,7 @@ def _sortierschluessel(key: str) -> tuple[str, int, str]:
 
 
 def faellig_kurz(ziel: dt.datetime | None, jetzt: dt.datetime | None = None) -> str:
-    """Kurzform für die Kacheln im Hallenplan: 'Messung in 1 h 29 min', ab 3 h nur Stunden ('Messung in 21 h'),
+    """Kurzform für die Kacheln im Hallenplan: 'Messung in 1:29 h', ab 3 h nur Stunden ('Messung in 21 h'),
     'überfällig seit 22 h'."""
     if ziel is None:
         return ""
@@ -358,7 +364,7 @@ def faellig_kurz(ziel: dt.datetime | None, jetzt: dt.datetime | None = None) -> 
     if minuten >= 0:
         if h >= 3:
             return f"Messung in {h} h"
-        return f"Messung in {h} h {m:02d} min" if h else f"Messung in {m} min"
+        return f"Messung in {h}:{m:02d} h" if h else f"Messung in {m} min"
     return f"überfällig seit {h} h" if h else f"überfällig seit {m} min"
 
 

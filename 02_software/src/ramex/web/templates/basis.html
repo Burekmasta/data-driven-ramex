@@ -2,7 +2,15 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="RAMEX">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
   {% block kopf %}{% endblock %}
   <title>{% block titel %}Proben{% endblock %} · RAMEX</title>
   <link rel="stylesheet" href="/static/style.css?v={{ css_version }}">
@@ -20,6 +28,7 @@
       <a class="logo" href="/" aria-label="Startseite"><img src="/static/logo-ekkt.png" alt="ElringKlinger Kunststofftechnik" width="566" height="201"></a>
     </div>
   </nav>
+  <a class="logo-mobil" href="/" aria-label="Startseite"><img src="/static/logo-ekkt.png" alt="ElringKlinger Kunststofftechnik" width="566" height="201"></a>
   <main>
     {% if meldung %}<p class="meldung {{ meldung[0] }}">{{ meldung[1] }}</p>{% endif %}
     {% block inhalt %}{% endblock %}
