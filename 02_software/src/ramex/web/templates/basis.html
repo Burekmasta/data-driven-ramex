@@ -20,9 +20,10 @@
     <div class="nav-innen">
       <a class="marke" href="/">RAMEX</a>
       <a href="/halle" class="{{ 'aktiv' if pfad.startswith('/halle') or pfad.startswith('/anlage') or pfad.startswith('/messung') }}">Halle</a>
+      <a href="/lager" class="{{ 'aktiv' if pfad.startswith('/lager') }}">Lager</a>
       <a href="/rohre" class="{{ 'aktiv' if pfad.startswith('/rohre') }}">Rohre</a>
       <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') }}">Suche</a>
-      <a href="/stammdaten" class="{{ 'aktiv' if pfad.startswith('/stammdaten') }}">Stammdaten</a>
+      <a href="/stammdaten" class="{{ 'aktiv' if pfad.startswith('/stammdaten') }}"><span class="nav-lang">Stammdaten</span><span class="nav-kurz">Daten</span></a>
       {% if demo_modus %}<a href="/demo" class="nav-demo {{ 'aktiv' if pfad.startswith('/demo') }}">Demo</a>{% endif %}
       {% if lesemodus %}<span class="nav-lesemodus" title="Firmendatenbanken werden nur gelesen. RAMEX-eigene Daten liegen lokal.">Lesemodus</span>{% endif %}
       <a class="logo" href="/" aria-label="Startseite"><img src="/static/logo-ekkt.png" alt="ElringKlinger Kunststofftechnik" width="566" height="201"></a>

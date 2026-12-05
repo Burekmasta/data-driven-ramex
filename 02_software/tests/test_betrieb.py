@@ -94,7 +94,7 @@ def test_detailseite_zeitraum_auftrag_und_zoom(cfg, repo, stamm, lk):  # noqa: F
     bid = stamm.bereiche()[0]["ID"]
     plan = c.get(f"/halle/{bid}").text
     assert 'class="maschine b-laeuft' in plan and "b-steht ohne-grund" in plan and "Grund fehlt" in plan
-    assert "Stillstand – Grund fehlt" in plan and 'class="mini"' in plan
+    assert "Stillstand – Grund fehlt" in plan and 'class="strahl"' in plan
     d = c.get(f"/halle/{bid}?anlage=EX4").text
     assert 'id="stillstand"' in d and 'value="Kein Auftrag"' in d and "Stillstand melden" not in d
     c.post(f"/halle/{bid}/stillstand", data={"anlage": "EX4", "grund": "Kein Auftrag"})

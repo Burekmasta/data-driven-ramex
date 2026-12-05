@@ -80,8 +80,8 @@ def test_hallenplan_und_detail_mit_kurven(cfg, repo, stamm, lk):  # noqa: F811
     c = TestClient(create_app(cfg, repo, stamm, lk, prozess=Simulation({"7772": "steht"})))
     bid = stamm.bereiche()[0]["ID"]
     plan = c.get(f"/halle/{bid}").text
-    assert 'id="leitstand"' in plan and plan.count('class="mini"') == 3 and "b-steht" in plan
-    assert "Spitzendruck der letzten 8 h" in plan and 'preserveAspectRatio="none"' in plan
+    assert 'id="leitstand"' in plan and plan.count('class="strahl"') == 3 and "b-steht" in plan
+    assert "Strahl: letzte 8 h" in plan and 'preserveAspectRatio="none"' in plan
     d = c.get(f"/halle/{bid}?anlage=EX1&zeitraum=24h").text
     assert 'class="kurve"' in d and 'id="kurve-daten"' in d and 'aria-current="true">24 h' in d
     assert "Prüfung starten" in d and "Werte als Tabelle" in d
@@ -95,7 +95,7 @@ def test_ohne_quelle_keine_kurven(cfg, repo, stamm, lk):  # noqa: F811
     c = TestClient(create_app(cfg, repo, stamm, lk))
     bid = stamm.bereiche()[0]["ID"]
     plan = c.get(f"/halle/{bid}").text
-    assert 'id="leitstand"' in plan and "class=\"mini\"" not in plan and "Laborprüfungen offen" in plan
+    assert 'id="leitstand"' in plan and "class=\"strahl\"" not in plan and "Laborprüfungen offen" in plan
     assert "Prozesskurven sind nicht eingerichtet" in c.get(f"/halle/{bid}?anlage=EX1").text
     assert c.get("/api/prozess/EX1").status_code == 404
 

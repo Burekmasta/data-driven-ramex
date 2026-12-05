@@ -1,0 +1,118 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from ramex.lager import LagerFehler, LagerRepo
+from ramex.proben import probe_anlegen
+from ramex.web import create_app
+
+
+@pytest.fixture
+def lager(repo):
+    lg = LagerRepo(repo.rx_engine)
+    lg.init_tabellen()
+    return lg
+
+
+@pytest.fixture
+def lid(lager):
+    return lager.speichere_lager(None, name="Stangenlager", reihen=3, faecher=4, stangenlaenge=2,
+                                 reihen_anlagen={1: "EX1"})
+
+
+def _probe(cfg, repo, stamm, charge="C1"):
+    return probe_anlegen(cfg, repo, stamm, anlage="EX1", teilenummer="T-FRR", material="EPDM70", verfahren="RAM-Ex",
+                         charge=charge, auftrag="4711", drucken=False).pid
+
+
+def test_einlagern_verknuepft_probe_und_zeigt_pruefstatus(cfg, repo, stamm, lager, lid):
+    pid = _probe(cfg, repo, stamm)
+    b = lager.einlagern(lid, reihe=1, spalte=2, anlage="EX1", teilenummer="T-FRR", charge="C1", meter="8")
+    f = lager.faecher(lid)[(1, 2)]
+    assert (f.stueck, f.meter, f.status) == (4, 8.0, "ausstehend") and f.buchungen[0].probeid == pid
+    with repo.rx_transaktion() as c:                                 # Prüfung n.i.O.
+        repo.setze_pruefauftrag(c, pid, "Flachzug", "nio", "17469", "Nest 2: Zugfestigkeit 5 < 10")
+    f = lager.faecher(lid)[(1, 2)]
+    assert f.status == "nio" and "Zugfestigkeit" in f.buchungen[0].pruef_text
+    pid2 = _probe(cfg, repo, stamm, charge="C2")
+    lager.einlagern(lid, reihe=1, spalte=3, anlage="EX1", teilenummer="T-FRR", charge="C2", stueck=5)
+    auftraege = [a["PRUEFMETHODE"] for a in repo.pruefauftraege(pid2)]
+    with repo.rx_transaktion() as c:                                 # erst eine Prüfung i.O. -> noch ausstehend
+        repo.setze_pruefauftrag(c, pid2, auftraege[0], "io", "17469", "")
+    assert lager.faecher(lid)[(1, 3)].status == ("io" if len(auftraege) == 1 else "ausstehend")
+    with repo.rx_transaktion() as c:                                 # alle Prüfungen i.O.
+        for m in auftraege:
+            repo.setze_pruefauftrag(c, pid2, m, "io", "17469", "")
+    assert lager.faecher(lid)[(1, 3)].status == "io"
+    lager.einlagern(lid, reihe=2, spalte=1, teilenummer="T-X", charge="ohne", stueck=1)
+    assert lager.faecher(lid)[(2, 1)].status == "ohne" and lager.faecher(lid)[(3, 4)].status == "leer"
+    assert lager.buchung(b).probeid == pid
+
+
+def test_falsche_eingaben(lager, lid):
+    with pytest.raises(LagerFehler, match="Teilenummer"):
+        lager.einlagern(lid, reihe=1, spalte=1, teilenummer="", stueck=1)
+    with pytest.raises(LagerFehler, match="Fach gibt es nicht"):
+        lager.einlagern(lid, reihe=9, spalte=1, teilenummer="T", stueck=1)
+    with pytest.raises(LagerFehler, match="Stück oder Meter"):
+        lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T")
+    with pytest.raises(LagerFehler, match="bereits|gibt es schon"):
+        lager.speichere_lager(None, name="Stangenlager", reihen=1, faecher=1)
+
+
+def test_umlagern_teilweise_entnehmen_ausschuss_quote(lager, lid):
+    b = lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T", stueck=10)
+    lager.umlagern(b, reihe=None, spalte=None, stueck=4)               # 4 Stück auf den Wagen
+    k = lager.kennzahlen(lid)
+    assert lager.faecher(lid)[(1, 1)].stueck == 6 and sum(x.stueck for x in k["wagen"]) == 4
+    with pytest.raises(LagerFehler, match="Ausschussgrund"):
+        lager.abgang(b, art="ausschuss")
+    assert lager.abgang(b, art="ausschuss", grund="Oberfläche / Optik", stueck=1) == 1
+    rest = lager.faecher(lid)[(1, 1)].buchungen[0].id
+    lager.abgang(rest, art="entnommen", grund="Versand")
+    k = lager.kennzahlen(lid)
+    assert k["stueck"] == 3 and k["ausschuss_m"] == 2.0 and k["gruende"] == [("Oberfläche / Optik", 2.0)]
+    assert k["quote"] == pytest.approx(100.0)       # nur Ausschuss ist bewertet (keine Prüfung)
+    with pytest.raises(LagerFehler, match="nur 3 Stück|nicht im Lager"):
+        lager.abgang(b, art="entnommen", stueck=99)
+
+
+def test_lager_verkleinern_nur_wenn_frei(lager, lid):
+    lager.einlagern(lid, reihe=3, spalte=4, teilenummer="T", stueck=1)
+    with pytest.raises(LagerFehler, match="noch belegt"):
+        lager.speichere_lager(lid, name="Stangenlager", reihen=2, faecher=4)
+    lager.speichere_lager(lid, name="Stangenlager", reihen=4, faecher=6, versatz=False)
+    assert len(lager.faecher(lid)) == 24
+
+
+def test_zaehlung_kamera(lager, lid):
+    lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T", stueck=3)
+    lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T", stueck=2)
+    assert "5 -> 4" in lager.zaehlung(lid, 1, 1, 4)
+    assert lager.faecher(lid)[(1, 1)].stueck == 4
+    assert lager.zaehlung(lid, 1, 1, 0) and lager.faecher(lid)[(1, 1)].status == "leer"
+    with pytest.raises(LagerFehler, match="leer"):
+        lager.zaehlung(lid, 2, 2, 3)
+
+
+def test_lager_im_browser_und_api(cfg, repo, stamm, lager, lid):
+    pid = _probe(cfg, repo, stamm)
+    c = TestClient(create_app(cfg, repo, stamm))
+    assert c.get("/lager", follow_redirects=False).headers["location"] == f"/lager/{lid}"
+    seite = c.get(f"/lager/{lid}?fach=1-1").text
+    assert 'class="wabe mit-text"' in seite and "Fach 1-1" in seite and 'value="T-FRR"' in seite   # vorbelegt
+    r = c.post(f"/lager/{lid}/einlagern", data={"fach": "1-1", "anlage": "EX1", "teilenummer": "T-FRR",
+                                                 "charge": "C1", "meter": "8"}, follow_redirects=False)
+    assert r.status_code == 303 and pid in r.headers["location"]
+    assert "Prüfung ausstehend" in c.get(f"/lager/{lid}?fach=1-1").text
+    r = c.post(f"/lager/{lid}/einlagern", data={"fach": "1-1", "teilenummer": "", "stueck": "1"})
+    assert "Teilenummer fehlt" in r.text
+    bid = lager.faecher(lid)[(1, 1)].buchungen[0].id
+    r = c.post(f"/lager/{lid}/buchung/{bid}", data={"aktion": "ausschuss", "grund_aus": "Beschädigt", "stueck": "1",
+                                                   "fach": "1-1"}, follow_redirects=False)
+    assert r.status_code == 303 and lager.faecher(lid)[(1, 1)].stueck == 3
+    api = c.get(f"/api/lager/{lid}").json()
+    f11 = next(f for f in api if (f["reihe"], f["spalte"]) == (1, 1))
+    assert f11["status"] == "ausstehend" and f11["farbe"] == "#0000FF" and f11["stueck"] == 3
+    assert c.post(f"/api/lager/{lid}/zaehlung", json={"reihe": 1, "spalte": 1, "stueck": 2}).status_code == 200
+    assert c.post(f"/api/lager/{lid}/zaehlung", json={"reihe": 3, "spalte": 3, "stueck": 2}).status_code == 422
+    assert c.get("/lager/einrichten", follow_redirects=False).status_code in (200, 303)

@@ -1,0 +1,215 @@
+"""Stangenlager im Browser (/lager): Waben, einlagern, umlagern, entnehmen, Ausschuss; API für Kamera und LEDs."""
+from __future__ import annotations
+
+import logging
+import math
+import secrets
+from typing import Any, Callable
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+
+from ..config import Konfig
+from ..db import Repository
+from ..lager import ABGAENGE, AUSSCHUSSGRUENDE, STATUS_FARBE, STATUS_TEXT, LagerFehler, LagerRepo
+from ..stammdaten import StammdatenRepo
+from .admin import admin_abhaengigkeit
+
+log = logging.getLogger(__name__)
+WURZEL3 = math.sqrt(3)
+
+
+class Zaehlung(BaseModel):
+    reihe: int
+    spalte: int
+    stueck: int
+    quelle: str = "kamera"
+
+
+def geometrie(lg: dict[str, Any]) -> dict[str, Any]:
+    """Mittelpunkte der Fächer in SVG-Einheiten (Radius 1). Wabe: jede zweite Reihe um einen Radius versetzt."""
+    hoehe_reihe = WURZEL3 if lg["VERSATZ"] else 2.0
+    punkte = {}
+    for r in range(1, lg["REIHEN"] + 1):
+        versatz = 1.0 if lg["VERSATZ"] and r % 2 == 0 else 0.0
+        for s in range(1, lg["FAECHER"] + 1):
+            punkte[(r, s)] = (1.1 + versatz + (s - 1) * 2.0, 1.1 + (r - 1) * hoehe_reihe)
+    breite = 2.2 + (lg["FAECHER"] - 1) * 2.0 + (1.0 if lg["VERSATZ"] and lg["REIHEN"] > 1 else 0.0)
+    return {"punkte": punkte, "breite": breite, "hoehe": 2.2 + (lg["REIHEN"] - 1) * hoehe_reihe,
+            "reihe_y": {r: 1.1 + (r - 1) * hoehe_reihe for r in range(1, lg["REIHEN"] + 1)}}
+
+
+def _fach_param(wert: str) -> tuple[int, int] | None:
+    try:
+        r, s = (int(x) for x in wert.split("-"))
+        return r, s
+    except ValueError:
+        return None
+
+
+def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Repository,
+                 seite: Callable[..., Any]) -> APIRouter:
+    r = APIRouter()
+    admin = admin_abhaengigkeit(cfg)
+
+    def bediener(request: Request) -> str:
+        return request.cookies.get("ramex_bediener", "")
+
+    @r.get("/lager")
+    def start(request: Request):
+        alle = lager.lager_liste()
+        if len(alle) == 1:
+            return RedirectResponse(f"/lager/{alle[0]['ID']}", status_code=303)
+        return seite(request, "lager_liste.html", lager_liste=alle)
+
+    def ansicht(request: Request, lager_id: int, fach: str = "", fehler: str | None = None,
+                werte: dict[str, str] | None = None):
+        lg = lager.lager(lager_id)
+        if lg is None:
+            raise HTTPException(404, "Lager nicht gefunden")
+        faecher = lager.faecher(lager_id)
+        k = lager.kennzahlen(lager_id)
+        gewaehlt = "wagen" if fach == "wagen" else _fach_param(fach)
+        if gewaehlt not in faecher and gewaehlt != "wagen":
+            gewaehlt = None
+        inhalt = k["wagen"] if gewaehlt == "wagen" else (faecher[gewaehlt].buchungen if gewaehlt else [])
+        # Reihen-Beschriftung wie am Regal: Anlage bzw. häufigste Teilenummer, Stück und Meter
+        reihen = []
+        for rn in range(1, lg["REIHEN"] + 1):
+            b = [x for (rr, _), f in faecher.items() if rr == rn for x in f.buchungen]
+            teile: dict[str, int] = {}
+            for x in b:
+                teile[x.teilenummer] = teile.get(x.teilenummer, 0) + x.stueck
+            reihen.append({"nr": rn, "anlage": (lg["reihen"].get(rn) or {}).get("ANLAGE") or "",
+                           "teil": max(teile, key=teile.get) if teile else "", "teile": len(teile),
+                           "stueck": sum(x.stueck for x in b), "meter": sum(x.meter for x in b)})
+        # Vorbelegung des Einlager-Formulars: Anlage der Reihe, deren zuletzt angelegte Probe
+        anlage = ""
+        if isinstance(gewaehlt, tuple):
+            anlage = (lg["reihen"].get(gewaehlt[0]) or {}).get("ANLAGE") or ""
+        if werte is None:
+            p = repo.letzte_probe(anlage) if anlage else None
+            werte = {"anlage": anlage, "teilenummer": (p or {}).get("TEILENUMMER") or "",
+                     "auftrag": (p or {}).get("AUFTRAG") or "", "charge": (p or {}).get("CHARGE") or "",
+                     "stueck": "", "meter": "", "laenge": "", "probeid": ""}
+        return seite(request, "lager.html", lg=lg, geo=geometrie(lg), faecher=faecher, k=k, reihen=reihen,
+                     gewaehlt=gewaehlt, inhalt=inhalt, werte=werte, fehler=fehler,
+                     anlagen=stamm.anlagen(nur_aktiv=True), status_text=STATUS_TEXT,
+                     gruende=AUSSCHUSSGRUENDE, abgaenge=ABGAENGE, lager_liste=lager.lager_liste(),
+                     abgang_liste=lager.abgaenge(lager_id, limit=15))
+
+    @r.get("/lager/einrichten", dependencies=[Depends(admin)])
+    def einrichten_neu(request: Request):
+        return seite(request, "lager_form.html", lg=None, anlagen=stamm.anlagen(nur_aktiv=True), fehler=None,
+                     bereiche=stamm.bereiche())
+
+    @r.get("/lager/{lager_id}")
+    def detail(request: Request, lager_id: int, fach: str = ""):
+        return ansicht(request, lager_id, fach)
+
+    @r.get("/lager/{lager_id}/einrichten", dependencies=[Depends(admin)])
+    def einrichten(request: Request, lager_id: int):
+        lg = lager.lager(lager_id)
+        if lg is None:
+            raise HTTPException(404, "Lager nicht gefunden")
+        return seite(request, "lager_form.html", lg=lg, anlagen=stamm.anlagen(nur_aktiv=True), fehler=None,
+                     bereiche=stamm.bereiche())
+
+    @r.post("/lager/einrichten", dependencies=[Depends(admin)])
+    @r.post("/lager/{lager_id}/einrichten", dependencies=[Depends(admin)])
+    async def einrichten_speichern(request: Request, lager_id: int | None = None):
+        f = await request.form()
+        try:
+            reihen = int(str(f.get("reihen") or 0))
+        except ValueError:
+            reihen = 0
+        try:
+            neu = lager.speichere_lager(
+                lager_id, name=str(f.get("name", "")), reihen=f.get("reihen"), faecher=f.get("faecher"),
+                versatz=bool(f.get("versatz")), stangenlaenge=f.get("stangenlaenge") or 2,
+                bereich_id=int(str(f.get("bereich_id"))) if f.get("bereich_id") else None,
+                aktiv=bool(f.get("aktiv", "1")),
+                reihen_anlagen={i: str(f.get(f"reihe_{i}", "")) for i in range(1, reihen + 1)})
+        except LagerFehler as e:
+            lg = lager.lager(lager_id) if lager_id else None
+            return seite(request, "lager_form.html", lg=lg, anlagen=stamm.anlagen(nur_aktiv=True), fehler=str(e),
+                         bereiche=stamm.bereiche())
+        return RedirectResponse(f"/lager/{neu}?m=lager_ok&t={quote('Lager gespeichert.')}", status_code=303)
+
+    def _ziel(wert: str) -> tuple[int | None, int | None]:
+        if wert == "wagen":
+            return None, None
+        p = _fach_param(wert)
+        if p is None:
+            raise LagerFehler("Bitte ein Fach wählen")
+        return p
+
+    @r.post("/lager/{lager_id}/einlagern")
+    async def einlagern(request: Request, lager_id: int):
+        f = await request.form()
+        w = {k: str(f.get(k, "")).strip() for k in ("fach", "anlage", "teilenummer", "auftrag", "charge", "stueck",
+                                                     "meter", "laenge", "probeid", "bemerkung")}
+        try:
+            reihe, spalte = _ziel(w["fach"])
+            bid = lager.einlagern(lager_id, reihe=reihe, spalte=spalte, anlage=w["anlage"], auftrag=w["auftrag"],
+                                  teilenummer=w["teilenummer"], charge=w["charge"], stueck=w["stueck"],
+                                  meter=w["meter"], laenge_m=w["laenge"], probeid=w["probeid"],
+                                  benutzer=bediener(request), bemerkung=w["bemerkung"])
+        except LagerFehler as e:
+            return ansicht(request, lager_id, w["fach"], fehler=str(e), werte=w)
+        b = lager.buchung(bid)
+        text = (f"{b.stueck} Stk · {b.meter:.0f} m eingelagert" + (f", Probe {b.probeid}" if b.probeid
+                                                                     else ", keine Probe gefunden")) if b else "Gespeichert."
+        return RedirectResponse(f"/lager/{lager_id}?fach={quote(w['fach'])}&m=lager_ok&t={quote(text)}#fach",
+                                status_code=303)
+
+    @r.post("/lager/{lager_id}/buchung/{buchung_id}")
+    async def buchung(request: Request, lager_id: int, buchung_id: int):
+        f = await request.form()
+        w = {k: str(f.get(k, "")).strip() for k in ("aktion", "ziel", "stueck", "grund_ab", "grund_aus", "fach")}
+        try:
+            if w["aktion"] == "umlagern":
+                reihe, spalte = _ziel(w["ziel"])
+                lager.umlagern(buchung_id, reihe=reihe, spalte=spalte, stueck=w["stueck"])
+                text, w["fach"] = "Umgelagert.", w["ziel"]
+            elif w["aktion"] == "entnehmen":
+                n = lager.abgang(buchung_id, art="entnommen", grund=ABGAENGE.get(w["grund_ab"], w["grund_ab"]),
+                                 stueck=w["stueck"], benutzer=bediener(request))
+                text = f"{n} Stk entnommen."
+            elif w["aktion"] == "ausschuss":
+                n = lager.abgang(buchung_id, art="ausschuss", grund=w["grund_aus"], stueck=w["stueck"],
+                                 benutzer=bediener(request))
+                text = f"{n} Stk als Ausschuss gebucht."
+            else:
+                raise LagerFehler("Unbekannte Aktion")
+        except LagerFehler as e:
+            return ansicht(request, lager_id, w["fach"], fehler=str(e))
+        return RedirectResponse(f"/lager/{lager_id}?fach={quote(w['fach'])}&m=lager_ok&t={quote(text)}#fach",
+                                status_code=303)
+
+    # -------------------------------------------------------------- API (Kamera, LED-Steuerung)
+    def api_schluessel(x_api_key: str | None = Header(default=None)) -> None:
+        if cfg.api_schluessel and not (x_api_key and secrets.compare_digest(x_api_key, cfg.api_schluessel)):
+            raise HTTPException(401, "API-Schlüssel fehlt oder ist falsch")
+
+    @r.get("/api/lager/{lager_id}", dependencies=[Depends(api_schluessel)])
+    def api_lager(lager_id: int):
+        """Je Fach Status, Farbe und LED-Adresse – eine LED-Steuerung fragt das regelmäßig ab."""
+        if lager.lager(lager_id) is None:
+            raise HTTPException(404, "Lager nicht gefunden")
+        return [{"reihe": f.reihe, "spalte": f.spalte, "status": f.status, "farbe": STATUS_FARBE[f.status],
+                 "led": f.led or None, "stueck": f.stueck, "meter": f.meter,
+                 "teilenummern": sorted({b.teilenummer for b in f.buchungen})}
+                for f in lager.faecher(lager_id).values()]
+
+    @r.post("/api/lager/{lager_id}/zaehlung", dependencies=[Depends(api_schluessel)])
+    def api_zaehlung(lager_id: int, z: Zaehlung):
+        """Gezählte Stangen eines Fachs (künftig Kamera/KI) übernehmen."""
+        try:
+            return {"meldung": lager.zaehlung(lager_id, z.reihe, z.spalte, z.stueck, quelle=z.quelle)}
+        except LagerFehler as e:
+            raise HTTPException(422, str(e))
+
+    return r

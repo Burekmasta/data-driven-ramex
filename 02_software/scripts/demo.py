@@ -78,7 +78,44 @@ def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
                                    conftest.FLACH_KOPF, conftest.flach_zeilen(sm_nest2=5.0))
     svc.verarbeite(exp, "17469")
     lk_beispieldaten(repo)
+    lager_demo(cfg, repo, stamm)
     return cfg, repo, stamm
+
+
+def lager_demo(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> None:
+    """Stangenlager wie am Regal: Reihen je Extruder, Fächer mit Stangen, Prüfstatus aus den Demo-Proben."""
+    from ramex.lager import LagerRepo
+    lager = LagerRepo(repo.engine)
+    lager.init_tabellen()
+    gut = probe_anlegen(cfg, repo, stamm, anlage="EX4", teilenummer="70037852", material="EPDM70",
+                        verfahren="RAM-Ex", charge="2611-0430", auftrag="4720", drucken=False)
+    with repo.rx_transaktion() as c:                 # Prüfung i.O. (in echt: Zwick-Transfer)
+        repo.setze_pruefauftrag(c, gut.pid, "Flachzug", "io", "17469", "")
+        repo.setze_probe_status(c, gut.pid, "frei")
+    lid = lager.speichere_lager(None, name="Stangenlager RAM", reihen=7, faecher=12, versatz=True, stangenlaenge=2,
+                                reihen_anlagen={1: "EX1", 2: "EX4", 3: "EX2", 4: "EX1", 5: "EX13"})
+    jetzt = dt.datetime.now()
+    belegung = [  # Reihe, Fächer, Anlage, Teil, Charge, Auftrag, Stück je Fach
+        (1, 6, "EX1", "T-NUR", "2611-0420", "4713", 4),
+        (2, 7, "EX4", "70037852", "2611-0430", "4720", 4),
+        (3, 8, "EX2", "T-FR", "2611-0415", "4712", 5),
+        (4, 7, "EX1", "T-FRR", "2611-0412", "4711", 4),
+        (5, 5, "EX13", "70117170", "2611-0444", "4730", 6),
+    ]
+    for reihe, n, anlage, teil, charge, fa, stk in belegung:
+        for s in range(1, n + 1):
+            lager.einlagern(lid, reihe=reihe, spalte=s, anlage=anlage, teilenummer=teil, charge=charge, auftrag=fa,
+                            stueck=stk, benutzer="Demo", zeit=jetzt - dt.timedelta(hours=2 * reihe, minutes=s))
+    lager.einlagern(lid, reihe=None, spalte=None, anlage="EX4", teilenummer="70037852", charge="2611-0430",
+                    auftrag="4720", stueck=14, benutzer="Demo")
+    # Abgänge für Ausschussquote und Gründe
+    for grund, stk in (("Oberfläche / Optik", 3), ("Maßabweichung", 2)):
+        b = lager.einlagern(lid, reihe=7, spalte=1, anlage="EX4", teilenummer="70037852", charge="2611-0430",
+                            auftrag="4720", stueck=stk, benutzer="Demo", zeit=jetzt - dt.timedelta(days=2))
+        lager.abgang(b, art="ausschuss", grund=grund, benutzer="Demo")
+    b = lager.einlagern(lid, reihe=7, spalte=2, anlage="EX4", teilenummer="70037852", charge="2611-0430",
+                        auftrag="4720", stueck=40, benutzer="Demo", zeit=jetzt - dt.timedelta(days=3))
+    lager.abgang(b, art="entnommen", grund="Versand", benutzer="Demo")
 
 
 def messplatz_aufbauen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> MessService:

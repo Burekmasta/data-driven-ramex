@@ -1,0 +1,158 @@
+{% extends "basis.html" %}
+{% block titel %}{{ lg.NAME }}{% endblock %}
+{% macro menge(stueck, meter) %}{{ stueck }} Stk · {{ "%.0f" | format(meter) }} m{% endmacro %}
+{% macro wabe(beschriftung) %}{% set lw = 9.5 if beschriftung else 0 %}
+<svg class="wabe{{ ' mit-text' if beschriftung else ' ohne-text' }}" viewBox="{{ -lw }} 0 {{ geo.breite + lw }} {{ geo.hoehe }}" role="img" aria-label="Fächer des Lagers">
+  {% if beschriftung %}{% for rh in reihen %}
+  <text class="w-reihe" x="-0.6" y="{{ geo.reihe_y[rh.nr] - 0.12 }}" text-anchor="end">{{ rh.teil or rh.anlage or ("Reihe " ~ rh.nr) }}{% if rh.teile > 1 %} +{{ rh.teile - 1 }}{% endif %}</text>
+  <text class="w-reihe sek" x="-0.6" y="{{ geo.reihe_y[rh.nr] + 0.62 }}" text-anchor="end">{% if rh.stueck %}{{ rh.stueck }} Stk · {{ "%.0f" | format(rh.meter) }} m{% elif rh.anlage %}{{ rh.anlage }}{% endif %}</text>
+  {% endfor %}{% endif %}
+  {% for (rr, ss), f in faecher.items() %}{% set p = geo.punkte[(rr, ss)] %}
+  <a href="?fach={{ rr }}-{{ ss }}#fach" class="w-fach s-{{ f.status }}{{ ' gewaehlt' if gewaehlt == (rr, ss) }}">
+    <title>Fach {{ rr }}-{{ ss }}: {% if f.buchungen %}{{ f.stueck }} Stk – {{ "%.0f" | format(f.meter) }} m · {{ status_text[f.status] }}{% else %}leer{% endif %}</title>
+    <circle cx="{{ p[0] }}" cy="{{ p[1] }}" r="0.92"/>
+    {% if f.stueck %}<text x="{{ p[0] }}" y="{{ p[1] + 0.22 }}" text-anchor="middle" class="w-zahl">{{ f.stueck }}</text>{% endif %}
+  </a>
+  {% endfor %}
+</svg>
+{% endmacro %}
+{% block inhalt %}
+<div class="mess-kopf">
+  <div>
+    <h1>{{ lg.NAME }}</h1>
+    <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer · Stangen à {{ "%g" | format(lg.STANGENLAENGE_M) | replace(".", ",") }} m. Fach antippen zum Einlagern, Umlagern oder Entnehmen.</p>
+  </div>
+  <div class="leiste" style="margin:0">
+    {% for x in lager_liste if x.ID != lg.ID %}<a class="knopf sekundaer" href="/lager/{{ x.ID }}">{{ x.NAME }}</a>{% endfor %}
+    <a class="knopf sekundaer" href="/lager/{{ lg.ID }}/einrichten">Einrichten</a>
+  </div>
+</div>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+
+<div class="kennzahlen">
+  <div><span class="zahl">{{ "%.0f" | format(k.meter) }} m</span><span class="sek">im Lager · {{ k.stueck }} Stk</span></div>
+  <div><span class="zahl l-io">{{ "%.0f" | format(k.io) }} m</span><span class="sek">freigegeben</span></div>
+  <div><span class="zahl l-ausstehend">{{ "%.0f" | format(k.ausstehend + k.ohne) }} m</span><span class="sek">Prüfung ausstehend</span></div>
+  <div><span class="zahl l-nio">{{ "%.0f" | format(k.nio) }} m</span><span class="sek">gesperrt</span></div>
+  <div><span class="zahl">{% if k.quote is not none %}{{ "%.1f" | format(k.quote) | replace(".", ",") }} %{% else %}–{% endif %}</span><span class="sek">Ausschuss {{ k.tage }} Tage</span></div>
+</div>
+
+<div class="lager-haupt">
+  <section class="lager-plan">
+    <div class="wabe-rahmen">
+      {{ wabe(true) }}
+      {{ wabe(false) }}
+    </div>
+    <div class="lager-unten">
+      <a href="?fach=wagen#fach" class="wagen{{ ' gewaehlt' if gewaehlt == 'wagen' }}">
+        <span>Wagen</span>
+        <span class="sek">{% if k.wagen %}{{ menge(k.wagen | sum(attribute='stueck'), k.wagen | sum(attribute='meter')) }}{% else %}leer{% endif %}</span>
+      </a>
+      <div class="legende lager-legende">
+        <span><i class="l-punkt s-leer"></i>Fach leer</span>
+        <span><i class="l-punkt s-ausstehend"></i>Prüfung ausstehend</span>
+        <span><i class="l-punkt s-nio"></i>Prüfung n.i.O.</span>
+        <span><i class="l-punkt s-io"></i>Prüfung i.O.</span>
+        <span><i class="l-punkt s-ohne"></i>ohne Probe</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="lager-seite" id="fach">
+    {% if gewaehlt %}
+    <h2>{% if gewaehlt == "wagen" %}Wagen{% else %}Fach {{ gewaehlt[0] }}-{{ gewaehlt[1] }}{% set ra = lg.reihen.get(gewaehlt[0]) %}{% if ra and ra.ANLAGE %} <span class="sek">· Reihe {{ ra.ANLAGE }}</span>{% endif %}{% endif %}</h2>
+    {% set ziel = "wagen" if gewaehlt == "wagen" else gewaehlt[0] ~ "-" ~ gewaehlt[1] %}
+    {% if inhalt %}
+    <ul class="buchungen">
+      {% for b in inhalt %}
+      <li>
+        <div class="b-kopf">
+          <span class="b-menge">{{ menge(b.stueck, b.meter) }}</span>
+          <span class="status-text s-{{ b.status }}"><i class="l-punkt s-{{ b.status }}"></i>{{ status_text[b.status] }}</span>
+        </div>
+        <div class="sek">Teil <b class="mono">{{ b.teilenummer }}</b>{% if b.charge %} · Ch. {{ b.charge }}{% endif %}{% if b.auftrag %} · FA {{ b.auftrag }}{% endif %}{% if b.anlage %} · {{ b.anlage }}{% endif %}</div>
+        <div class="sek">{% if b.probeid %}<a href="/probe/{{ b.probeid }}">{{ b.probeid }}</a> · {% endif %}{{ b.pruef_text }} · {{ b.eingelagert_am.strftime("%d.%m. %H:%M") }}{% if b.quelle != "manuell" %} · {{ b.quelle }}{% endif %}</div>
+        <details class="b-aktion">
+          <summary>Bearbeiten</summary>
+          <form method="post" action="/lager/{{ lg.ID }}/buchung/{{ b.id }}" class="b-form">
+            <input type="hidden" name="fach" value="{{ ziel }}">
+            <label>Stück<input type="number" name="stueck" min="1" max="{{ b.stueck }}" value="{{ b.stueck }}" inputmode="numeric"></label>
+            <div class="b-zeile">
+              <select name="ziel" aria-label="Neues Fach">
+                <option value="wagen">Wagen</option>
+                {% for (rr, ss), f in faecher.items() %}<option value="{{ rr }}-{{ ss }}">Fach {{ rr }}-{{ ss }}{{ ' (leer)' if not f.buchungen }}</option>{% endfor %}
+              </select>
+              <button class="sekundaer" name="aktion" value="umlagern">Umlagern</button>
+            </div>
+            <div class="b-zeile">
+              <select name="grund_ab" aria-label="Wohin entnommen">{% for key, t in abgaenge.items() if key != "umbuchung" %}<option value="{{ key }}">{{ t }}</option>{% endfor %}</select>
+              <button class="sekundaer" name="aktion" value="entnehmen">Entnehmen</button>
+            </div>
+            <div class="b-zeile">
+              <select name="grund_aus" aria-label="Ausschussgrund">{% for g in gruende %}<option value="{{ g }}">{{ g }}</option>{% endfor %}</select>
+              <button class="sekundaer gefahr" name="aktion" value="ausschuss">Ausschuss</button>
+            </div>
+          </form>
+        </details>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="sek">{% if gewaehlt == "wagen" %}Auf dem Wagen liegt nichts.{% else %}Das Fach ist leer.{% endif %}</p>{% endif %}
+
+    <h3>Einlagern</h3>
+    <form class="gruppe" method="post" action="/lager/{{ lg.ID }}/einlagern">
+      <input type="hidden" name="fach" value="{{ ziel }}">
+      <div class="feldliste">
+        <div class="feld"><label for="l-anlage">Extruder</label>
+          <select id="l-anlage" name="anlage"><option value="">–</option>
+            {% for a in anlagen %}<option value="{{ a.key }}" {{ 'selected' if werte.anlage == a.key }}>{{ a.key }} · {{ a.name }}</option>{% endfor %}</select></div>
+        <div class="feld"><label for="l-teil">Teilenummer</label><input type="text" id="l-teil" name="teilenummer" value="{{ werte.teilenummer }}" required autocomplete="off"></div>
+        <div class="feld"><label for="l-auftrag">Auftrag</label><input type="text" id="l-auftrag" name="auftrag" value="{{ werte.auftrag }}" inputmode="numeric" autocomplete="off"></div>
+        <div class="feld"><label for="l-charge">Charge</label><input type="text" id="l-charge" name="charge" value="{{ werte.charge }}" autocomplete="off"></div>
+        <div class="feld"><label for="l-meter">Produzierte Meter</label><input type="text" id="l-meter" name="meter" value="{{ werte.meter }}" inputmode="decimal" placeholder="oder Stück eingeben" autocomplete="off"></div>
+        <div class="feld"><label for="l-stueck">Stück</label><input type="number" id="l-stueck" name="stueck" value="{{ werte.stueck }}" min="1" inputmode="numeric" placeholder="Stangen à {{ '%g' | format(lg.STANGENLAENGE_M) | replace('.', ',') }} m"></div>
+        <div class="feld"><label for="l-pid">Proben-ID</label><input type="text" id="l-pid" name="probeid" value="{{ werte.probeid }}" placeholder="automatisch über Charge / Auftrag" autocomplete="off"></div>
+      </div>
+      <button class="primaer" type="submit">Einlagern</button>
+    </form>
+    {% else %}
+    <h2>Fach wählen</h2>
+    <p class="sek">Ein Fach antippen, um zu sehen, was darin liegt, und um Stangen einzulagern, umzulagern oder zu entnehmen.</p>
+    {% endif %}
+
+    {% if k.gruende %}
+    <h3>Ausschuss {{ k.tage }} Tage <span class="sek">{{ "%.0f" | format(k.ausschuss_m) }} m von {{ "%.0f" | format(k.produziert_m) }} m</span></h3>
+    <ul class="gruende-liste">
+      {% for g, m in k.gruende %}<li><span>{{ g }}</span><span class="mono">{{ "%.0f" | format(m) }} m</span></li>{% endfor %}
+    </ul>
+    {% endif %}
+  </aside>
+</div>
+
+{% if k.je_teil %}
+<h2>Bestand je Teilenummer</h2>
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Teilenummer</th><th class="zahl">Stück</th><th class="zahl">Meter</th><th class="zahl">frei</th><th class="zahl">gesperrt</th></tr></thead>
+  <tbody>{% for t, w in k.je_teil.items() %}
+    <tr><td class="mono">{{ t }}</td><td class="zahl">{{ w.stueck }}</td><td class="zahl">{{ "%.0f" | format(w.meter) }}</td>
+        <td class="zahl">{{ "%.0f" | format(w.io) }}</td><td class="zahl">{{ "%.0f" | format(w.nio) }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if abgang_liste %}
+<h2>Letzte Abgänge</h2>
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Zeit</th><th>Art</th><th>Teil</th><th class="zahl">Stück</th><th class="zahl">Meter</th><th>Grund</th></tr></thead>
+  <tbody>{% for b in abgang_liste %}
+    <tr><td>{{ b.abgang_am.strftime("%d.%m. %H:%M") if b.abgang_am else "" }}</td><td>{{ "Ausschuss" if b.ort == "ausschuss" else "Entnommen" }}</td>
+        <td class="mono">{{ b.teilenummer }}</td><td class="zahl">{{ b.stueck }}</td><td class="zahl">{{ "%.0f" | format(b.meter) }}</td>
+        <td class="sek">{{ b.abgang_grund }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

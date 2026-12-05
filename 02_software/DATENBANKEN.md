@@ -1,7 +1,7 @@
 # Datenbanken von RAMEX
 
 Kurzfassung: **Es braucht keine neue Datenbank.** RAMEX arbeitet mit den vier Datenbanken weiter, die es heute
-schon gibt. Neu sind nur **17 Tabellen, 1 Sequenz und 2 Sichten**, alle mit dem Präfix `RX_` und alle in der
+schon gibt. Neu sind nur **20 Tabellen, 1 Sequenz und 2 Sichten** (dazu 2 Archivtabellen aus `rohre-import`), alle mit dem Präfix `RX_` und alle in der
 **Materialdatenbank** (zuerst in `EKTB_Materialdatenbank_TEST_MR`). An den bestehenden Tabellen ändert sich nichts:
 keine neuen Spalten, keine gelöschten Spalten, gleiche Schreibweise der Werte wie im VBA. DataViewer, Excel-Reste
 und Power BI laufen also unverändert weiter.
@@ -125,6 +125,18 @@ Anlegen mit `ramex.bat db-init` oder `sql/001_rx_tabellen.sql` (dort mit allen D
 | `RX_KardexTablar` | Tablare im Kardex | `ID, NUMMER, GERAET, FAECHER, TYP_ID, BEMERKUNG` |
 | `RX_Lagerartikel` | Verbrauchsmaterial mit Mindestbestand | `ID, NAME, BESTAND, MINDESTBESTAND, EINHEIT` |
 | `RX_Alt_Tabelle1`, `RX_Alt_Protokoll` | 1:1-Archiv der Access-Tabellen (legt `rohre-import` an) | alle Spalten als Text |
+
+### Stangenlager (neu)
+
+| Tabelle | Inhalt | Wichtige Spalten |
+|---|---|---|
+| `RX_Lager` | Regal: Name, Reihen, Fächer je Reihe, Wabe ja/nein, Stangenlänge | `ID, NAME, BEREICH_ID, REIHEN, FAECHER, VERSATZ, STANGENLAENGE_M, AKTIV` |
+| `RX_LagerReihe` | welche Reihe zu welchem Extruder gehört (Schild links am Regal) | `LAGER_ID, REIHE, ANLAGE, BEZEICHNUNG` |
+| `RX_LagerFach` | vorbereitet: LED-Adresse und Kamerabereich je Fach | `LAGER_ID, REIHE, SPALTE, LED_ADRESSE, KAMERA_BEREICH, GESPERRT` |
+| `RX_LagerBuchung` | jede Einlagerung: Fach oder Wagen, Teil, Charge, Auftrag, Probe, Stück, Länge; Abgang mit Grund (Versand, Ausschuss …) | `ID, LAGER_ID, ORT, REIHE, SPALTE, ANLAGE, AUFTRAG, TEILENUMMER, CHARGE, PROBEID, STUECK, LAENGE_M, EINGELAGERT_AM, EINGELAGERT_VON, QUELLE, ABGANG_AM, ABGANG_VON, ABGANG_GRUND, BEMERKUNG` |
+
+Der Prüfstatus eines Fachs wird nicht gespeichert, sondern aus `RX_Probe` / `RX_Pruefauftrag` der zugeordneten
+Probe gelesen – ein Prüfergebnis färbt das Fach also sofort um.
 
 ### Sichten (für Power BI / Auswertungen)
 

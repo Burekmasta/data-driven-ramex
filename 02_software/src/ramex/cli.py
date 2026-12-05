@@ -182,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
         RohrRepo(repo.rx_engine).init_tabellen()
         from .betrieb import StillstandRepo
         StillstandRepo(repo.rx_engine).init_tabellen()
+        from .lager import LagerRepo
+        LagerRepo(repo.rx_engine).init_tabellen()
         wo = f"lokal in {cfg.lokal_datei}" if repo.getrennt else "in der Materialdatenbank"
         print(f"RX_-Tabellen, Stammdatentabellen und PID-Zähler {wo} angelegt")
     elif args.befehl == "rohre-import":

@@ -1,0 +1,29 @@
+{% extends "basis.html" %}
+{% block titel %}{{ lg.NAME if lg else "Lager einrichten" }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="{{ '/lager/' ~ lg.ID if lg else '/lager' }}">Lager</a></p>
+<h1>{{ lg.NAME ~ " einrichten" if lg else "Lager einrichten" }}</h1>
+<p class="sek">Größe des Regals und welche Reihe zu welchem Extruder gehört. Die Maße kannst du jederzeit anpassen, solange außerhalb der neuen Größe nichts liegt.</p>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+<form class="gruppe" method="post" action="{{ '/lager/' ~ lg.ID ~ '/einrichten' if lg else '/lager/einrichten' }}">
+  <div class="feldliste">
+    <div class="feld"><label for="f-name">Name</label><input type="text" id="f-name" name="name" value="{{ lg.NAME if lg else 'Stangenlager' }}" required></div>
+    <div class="feld"><label for="f-reihen">Reihen</label><input type="number" id="f-reihen" name="reihen" min="1" max="50" value="{{ lg.REIHEN if lg else 7 }}" inputmode="numeric" required></div>
+    <div class="feld"><label for="f-faecher">Fächer je Reihe</label><input type="number" id="f-faecher" name="faecher" min="1" max="60" value="{{ lg.FAECHER if lg else 12 }}" inputmode="numeric" required></div>
+    <div class="feld"><label for="f-laenge">Stangenlänge (m)</label><input type="text" id="f-laenge" name="stangenlaenge" value="{{ ('%g' | format(lg.STANGENLAENGE_M)) | replace('.', ',') if lg else '2' }}" inputmode="decimal"></div>
+    <div class="feld"><label for="f-bereich">Bereich</label>
+      <select id="f-bereich" name="bereich_id"><option value="">–</option>{% for b in bereiche %}<option value="{{ b.ID }}" {{ 'selected' if lg and lg.BEREICH_ID == b.ID }}>{{ b.NAME }}</option>{% endfor %}</select></div>
+    <div class="feld"><label for="f-versatz">Wabe (Reihen versetzt)</label><input type="checkbox" class="schalter" id="f-versatz" name="versatz" value="1" {{ 'checked' if not lg or lg.VERSATZ }}></div>
+  </div>
+  <h2>Reihen</h2>
+  <div class="feldliste">
+    {% for i in range(1, (lg.REIHEN if lg else 7) + 1) %}{% set ra = lg.reihen.get(i) if lg else none %}
+    <div class="feld"><label for="f-r{{ i }}">Reihe {{ i }}</label>
+      <select id="f-r{{ i }}" name="reihe_{{ i }}"><option value="">kein fester Extruder</option>
+        {% for a in anlagen %}<option value="{{ a.key }}" {{ 'selected' if ra and ra.ANLAGE == a.key }}>{{ a.key }} · {{ a.name }}</option>{% endfor %}</select></div>
+    {% endfor %}
+  </div>
+  <p class="sek">Nach dem Ändern der Reihenzahl einmal speichern, dann erscheinen die neuen Reihen hier.</p>
+  <button class="primaer" type="submit">Speichern</button>
+</form>
+{% endblock %}

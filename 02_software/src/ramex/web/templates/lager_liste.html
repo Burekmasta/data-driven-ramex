@@ -1,0 +1,13 @@
+{% extends "basis.html" %}
+{% block titel %}Lager{% endblock %}
+{% block inhalt %}
+<h1>Lager</h1>
+{% if lager_liste %}
+<ul class="aufgaben">
+  {% for x in lager_liste %}<li><a href="/lager/{{ x.ID }}"><span class="a-key">{{ x.NAME }}</span><span class="a-text sek">{{ x.REIHEN }} × {{ x.FAECHER }} Fächer</span></a></li>{% endfor %}
+</ul>
+{% else %}
+<p class="sek">Noch kein Lager eingerichtet.</p>
+{% endif %}
+<p><a class="knopf sekundaer" href="/lager/einrichten">Lager einrichten</a></p>
+{% endblock %}

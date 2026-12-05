@@ -246,6 +246,34 @@ def mini(spitzen: list[tuple[dt.datetime, float | None]], band: list[dict[str, A
     return "".join(o)
 
 
+def zeitstrahl(band: list[dict[str, Any]], von: dt.datetime, bis: dt.datetime) -> str:
+    """Kachel im Hallenplan: Betriebszustand der letzten Stunden als breiter Strahl (wie ein OEE-Board),
+    feine Striche je volle Stunde. Keine Schrift im Bild."""
+    b, h = 300, 20
+    spanne = max((bis - von).total_seconds(), 1.0)
+    o = [f'<svg class="strahl" viewBox="0 0 {b} {h}" preserveAspectRatio="none" aria-hidden="true">',
+         f'<rect class="band b-unbekannt" x="0" y="0" width="{b}" height="{h}"/>']
+    for a in band:
+        ab = a["abschnitt"]
+        o.append(f'<rect class="band b-{ab.betrieb.value}" x="{a["links"] / 100 * b:.2f}" y="0" '
+                 f'width="{max(a["breite"] / 100 * b, .8):.2f}" height="{h}"/>')
+    t = von.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+    while t < bis:
+        x = (t - von).total_seconds() / spanne * b
+        o.append(f'<line class="stunde" x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{h}"/>')
+        t += dt.timedelta(hours=1)
+    o.append("</svg>")
+    return "".join(o)
+
+
+def laufanteil(band: list[dict[str, Any]]) -> float | None:
+    """Anteil 'läuft' am Fenster in Prozent (Verfügbarkeit im Sinne der OEE, ohne geplante Stillstände)."""
+    gesamt = sum(a["breite"] for a in band if a["abschnitt"].betrieb.value != "unbekannt")
+    if gesamt < 1:
+        return None
+    return sum(a["breite"] for a in band if a["abschnitt"].betrieb.value == "laeuft") / gesamt * 100
+
+
 def tooltip_daten(v: Verlauf) -> dict[str, Any]:
     """Stützstellen für Fadenkreuz und Tooltip im Browser."""
     return {"t": [int(t.timestamp() * 1000) for t in v.zeiten],

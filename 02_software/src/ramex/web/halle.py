@@ -18,7 +18,7 @@ from ..betrieb import Signale, StillstandRepo, anteile, gruende_zuordnen, abschn
 from ..config import Konfig
 from ..db import Repository
 from ..hallenplan import LeistungskennwerteRepo, MaschinenStatus, Zustand, hallenstatus
-from ..kurven import Marker, diagramm, mini, tooltip_daten
+from ..kurven import Marker, diagramm, laufanteil, tooltip_daten, zeitstrahl
 from ..prozessdaten import (KANAL_INFO, KANAELE, Betrieb, Prozessdatenquelle, Verlauf, aktuelle_werte, betrieb,
                            verdichten)
 from ..stammdaten import AnlageInfo, StammdatenRepo
@@ -129,20 +129,17 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         try:
             grob = prozess.verlauf(a.maschinennr, jetzt - dt.timedelta(hours=HISTORIE_H), jetzt, schritt_s=120)
             fein = prozess.verlauf(a.maschinennr, jetzt - dt.timedelta(minutes=60), jetzt, schritt_s=10)
-            # Kachelbild: 8 h mit 20 s, damit die Hubspitzen je 10 min sicher getroffen werden
-            bild = prozess.verlauf(a.maschinennr, jetzt - dt.timedelta(hours=UEBERSICHT_H), jetzt, schritt_s=20)
         except Exception as e:
             log.warning("Prozessdaten %s: %s", a.maschinennr, e)
             return Signale(), Verlauf(), {}
         sig = signale(grob, fein, jetzt, stillstandsgruende(a, jetzt - dt.timedelta(hours=HISTORIE_H), jetzt))
-        return sig, bild, aktuelle_werte(fein)
+        return sig, grob, aktuelle_werte(fein)
 
-    def kachelbild(sig: Signale, grob: Verlauf, st: MaschinenStatus | None, jetzt: dt.datetime) -> Markup:
-        von, bis = jetzt - dt.timedelta(hours=UEBERSICHT_H), jetzt + dt.timedelta(hours=UEBERSICHT_ZUKUNFT_H)
-        spitzen = verdichten(grob, UEBERSICHT_H * 6)          # Spitzendruck je 10 min
-        faellig = st.faellig_um if st and st.zustand is not Zustand.STILLSTAND else None
-        return Markup(mini(list(zip(spitzen.zeiten, spitzen.werte["druck"])), anteile(sig.abschnitte, von, bis),
-                           von, bis, jetzt, faellig))
+    def kachelbild(sig: Signale, jetzt: dt.datetime) -> tuple[Markup, float | None]:
+        """Zeitstrahl der letzten 8 h und Laufanteil – das, was man auf dem Hallenmonitor auf einen Blick braucht."""
+        von = jetzt - dt.timedelta(hours=UEBERSICHT_H)
+        band = anteile(sig.abschnitte, von, jetzt)
+        return Markup(zeitstrahl(band, von, jetzt)), laufanteil(band)
 
     def plan_bereiche() -> list[dict[str, Any]]:
         anlagen = [a for a in stamm.anlagen(nur_aktiv=True) if a.pos_x is not None]
@@ -170,10 +167,11 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
             st = hs.status.get(a.maschinennr)
             p = proz[a.key]
             sig = p[0] if p else None
+            bild, lauf = kachelbild(sig, jetzt) if sig and sig.abschnitte else (None, None)
             kacheln.append({
                 "anlage": a, "status": st, "sig": sig,
                 "betrieb": sig.betrieb.value if sig else "unbekannt",
-                "bild": kachelbild(sig, p[1], st, jetzt) if p and p[1].zeiten else None,
+                "bild": bild, "lauf": lauf,
                 "aktuell": p[2] if p else {},
                 "zustand": st.zustand.value if st else ("unbekannt" if hs.fehler else Zustand.KEINE_DATEN.value),
                 "offen": len(offen.get(a.key, [])), "rohr": eingebaut.get(a.key),

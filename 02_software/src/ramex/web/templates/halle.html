@@ -11,7 +11,7 @@
   <header class="ls-kopf">
     <div>
       <h1>{{ bereich.name }}</h1>
-      <p class="sek">{% if prozess_aktiv %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Kurve: Spitzendruck der letzten 8 h{% endif %}</p>
+      <p class="sek">{% if prozess_aktiv %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% endif %}</p>
     </div>
     <div class="legende ls-legende" aria-label="Legende">
       {% if prozess_aktiv %}
@@ -51,16 +51,16 @@
               {% if k.offen %}<span class="m-chip labor" title="{{ k.offen }} offene Laborprüfung(en)">Labor {{ k.offen }}</span>{% endif %}
             </span>
           </div>
-          {% if k.bild %}<div class="m-kurve">{{ k.bild }}</div>{% else %}<div class="m-kurve leer"></div>{% endif %}
+          {% if k.bild %}<div class="m-strahl">{{ k.bild }}</div>{% else %}<div class="m-strahl leer"></div>{% endif %}
           <div class="m-zeile">
             {% if sig and sig.stillstand %}
               {% if sig.grund %}<span class="m-grund">{{ sig.grund }}</span>{% else %}<span class="m-grund fehlt">Grund fehlt</span>{% endif %}
-            {% elif sig and sig.stabil %}
-              <span class="m-stabil s-{{ sig.stabil }}">{{ "schwankt stark" if sig.stabil == "stark" else sig.stabil_text }}</span>
-              <span class="m-werte">{{ "%.0f" | format(sig.druck_spitze or 0) }} bar ±{{ "%.0f" | format(sig.druck_cv or 0) }} % · ±{{ "%.1f" | format(sig.temp_streuung or 0) | replace(".", ",") }} °C</span>
-            {% elif k.aktuell and k.aktuell.druck is not none %}
-              <span class="m-werte">{{ "%.0f" | format(k.aktuell.druck or 0) }} bar · {{ "%.0f" | format(k.aktuell.t1 or 0) }}–{{ "%.0f" | format(k.aktuell.t3 or 0) }} °C</span>
+            {% elif sig and sig.stabil in ("unruhig", "stark") %}
+              <span class="m-stabil s-{{ sig.stabil }}">{{ "schwankt stark" if sig.stabil == "stark" else "schwankt" }}</span>
+            {% elif st and st.messung and st.messung.teilenummer %}
+              <span class="m-teil">Teil {{ st.messung.teilenummer }}</span>
             {% endif %}
+            {% if k.lauf is not none %}<span class="m-lauf" title="Anteil läuft in den letzten 8 h">{{ "%.0f" | format(k.lauf) }} %</span>{% endif %}
           </div>
           <div class="m-fuss">
             {% if k.rohr %}{% set sz = k.rohr.standzeit %}
