@@ -1,0 +1,66 @@
+{% extends "basis.html" %}
+{% block titel %}Planung{% endblock %}
+{% macro zeile(x, nummer=true) %}
+<li class="pl-zeile{{ ' erledigt' if x.erledigt_am }}" id="fa-{{ x.fa }}">
+  {% if nummer %}<span class="pl-prio">{{ x.prio }}</span>{% endif %}
+  <a class="pl-haupt" href="/planung/{{ x.fa | urlencode }}">
+    <span class="pl-kopf"><b class="mono">{{ x.fa }}</b><span class="mono">{{ x.teilenummer or "–" }}</span>
+      {% if x.termin %}<span class="pl-termin t-{{ x.termin_art or 'neutral' }}"><i class="pl-punkt t-{{ x.termin_art or 'neutral' }}"></i>{{ x.termin.strftime("%d.%m.%y") }}</span>{% endif %}
+    </span>
+    <span class="pl-info sek">
+      {% if x.extruder %}{{ x.extruder }}{% elif x.arbeitsplatz %}AP {{ x.arbeitsplatz }}{% else %}kein Extruder{% endif %}
+      {% if x.teil.EXTRUDER %} · möglich {{ x.teil.EXTRUDER }}{% endif %}
+      {% if x.werkzeug or x.teil.WERKZEUG %} · {{ x.werkzeug or x.teil.WERKZEUG }}{% endif %}
+      {% if x.teil.ROHRE %} · {{ x.teil.ROHRE }}{% endif %}
+      {% if x.teil.MATERIAL %} · {{ x.teil.MATERIAL }}{% endif %}
+    </span>
+    {% set rest = x.weitere_hinweise %}
+    {% if rest or x.anmerkung %}<span class="pl-hinweise">
+      {% for h in rest %}<span class="pl-hinweis h-{{ h.art }}">{{ h.text }}</span>{% endfor %}
+      {% if x.anmerkung %}<span class="sek">{{ x.anmerkung }}</span>{% endif %}
+    </span>{% endif %}
+  </a>
+  {% if not x.erledigt_am %}
+  <form method="post" action="/planung/{{ x.fa | urlencode }}/verschieben" class="pl-pfeile">
+    <input type="hidden" name="ansicht" value="{{ ansicht }}">
+    <button name="richtung" value="hoch" aria-label="Nach oben" title="Nach oben">↑</button>
+    <button name="richtung" value="runter" aria-label="Nach unten" title="Nach unten">↓</button>
+  </form>
+  {% endif %}
+</li>
+{% endmacro %}
+{% block inhalt %}
+<div class="mess-kopf">
+  <div>
+    <h1>Auftragsplanung</h1>
+    <p class="sek">Offene Fertigungsaufträge in der Reihenfolge der Dispo. Hinweise wie Termin oder „läuft auf“ berechnet RAMEX selbst.</p>
+  </div>
+  <div class="leiste" style="margin:0">
+    <a class="knopf primaer" href="/planung/neu">Auftrag hinzufügen</a>
+    <a class="knopf sekundaer" href="/belegung">Belegung</a>
+  </div>
+</div>
+<div class="pl-werkzeug">
+  <nav class="segment" aria-label="Ansicht">
+    <a href="?ansicht=prio" {% if ansicht != "extruder" %}aria-current="true"{% endif %}>Reihenfolge</a>
+    <a href="?ansicht=extruder" {% if ansicht == "extruder" %}aria-current="true"{% endif %}>Je Extruder</a>
+  </nav>
+  <a class="sek" href="?ansicht={{ ansicht }}{{ '' if erledigte else '&erledigte=1' }}">{{ "Erledigte ausblenden" if erledigte else "Erledigte zeigen" }}</a>
+</div>
+
+{% if not auftraege %}
+<p class="leer">Keine offenen Aufträge. <a href="/planung/neu">Auftrag hinzufügen</a></p>
+{% elif ansicht == "extruder" %}
+  {% for g in gruppen %}
+  <section class="pl-gruppe">
+    <h2>{% if g.anlage %}{{ g.anlage.key }} <span class="sek mono">{{ g.anlage.maschinennr }}{% if g.anlage.arbeitsplatz %} · AP {{ g.anlage.arbeitsplatz }}{% endif %}</span>{% else %}Ohne Extruder{% endif %}
+      {% if g.belegung and g.belegung.status %}<span class="pl-bel"><i class="bs-punkt bs-{{ g.belegung.art }}"></i>{{ g.belegung.status }}{% if g.belegung.fa %} · FA {{ g.belegung.fa }}{% endif %}</span>{% endif %}
+    </h2>
+    {% if g.auftraege %}<ul class="pl-liste">{% for x in g.auftraege %}{{ zeile(x) }}{% endfor %}</ul>
+    {% else %}<p class="sek">Nichts eingeplant.</p>{% endif %}
+  </section>
+  {% endfor %}
+{% else %}
+<ul class="pl-liste">{% for x in auftraege %}{{ zeile(x) }}{% endfor %}</ul>
+{% endif %}
+{% endblock %}

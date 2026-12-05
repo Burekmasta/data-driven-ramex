@@ -80,6 +80,7 @@ def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
     lk_beispieldaten(repo)
     lager_demo(cfg, repo, stamm)
     belegung_demo(repo, stamm)
+    planung_demo(repo, stamm)
     return cfg, repo, stamm
 
 
@@ -144,6 +145,26 @@ def belegung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
                                  verfahren="RAM-Ex", bereich_id=a.bereich_id, kunde=("Faltenbalg", "Siemens", "Conti")[n % 3],
                                  extruder=f"{a.key}, EX{(n % 14) + 1}", werkzeug=f"{8 + n % 7},{n % 10}x{18 + n}x2000",
                                  rohre=rohre[n % 5])
+
+
+def planung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
+    """Auftragsplanung mit erfundenen FAs: Folge-FAs aus der Belegung, Termine verteilt, ein paar Häkchen."""
+    from ramex.planung import PlanungRepo
+    plan = PlanungRepo(repo.engine)
+    plan.init_tabellen()
+    heute = dt.date.today()
+    eintraege = [  # n (Extruder), FA, Termin in Tagen, Häkchen
+        (1, "9001" + "4712", 0, {}), (4, "9104" + "5004", -2, {"druck_offen": True}),
+        (3, "9103" + "5003", 3, {"geruestet": True}), (6, "9106" + "5006", 5, {}), (6, "9106" + "5106", 12, {"manuell": True}),
+        (9, "9109" + "5009", 20, {}), (12, "9112" + "5012", 1, {"ap_anpassen": True}), (13, "9113" + "5013", 30, {}),
+        (0, "9200" + "0001", 9, {}),
+    ]
+    for n, fa, tage, flags in eintraege:
+        a = stamm.anlage(f"EX{n}")
+        teil = f"700{36000 + 37 * n}" if n else "70036037"
+        plan.speichern(fa, {"teilenummer": teil, "arbeitsplatz": a.arbeitsplatz if a else "",
+                            "termin": heute + dt.timedelta(days=tage), "zustaendig": "Dispo", **flags},
+                       benutzer="Demo")
 
 
 def messplatz_aufbauen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> MessService:

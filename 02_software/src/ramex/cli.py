@@ -77,6 +77,9 @@ def main(argv: list[str] | None = None) -> int:
     bi = sub.add_parser("belegung-import", help="Extruderbelegung aus RAM Planung.xlsx übernehmen")
     bi.add_argument("datei")
 
+    pi = sub.add_parser("planung-import", help="Aufträge aus RAM Planung.xlsx (Blätter Pipeline, Prio-Liste) übernehmen")
+    pi.add_argument("datei")
+
     ti = sub.add_parser("teile-import", help="Teile aus RAM Planung.xlsx (Blatt Extruderzuordnung) übernehmen")
     ti.add_argument("datei")
     ti.add_argument("--verfahren", default="RAM-Ex", help="für neue Teile ohne Verfahren (Standard: RAM-Ex)")
@@ -195,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
         LagerRepo(repo.rx_engine).init_tabellen()
         from .belegung import BelegungRepo
         BelegungRepo(repo.rx_engine).init_tabellen()
+        from .planung import PlanungRepo
+        PlanungRepo(repo.rx_engine).init_tabellen()
         wo = f"lokal in {cfg.lokal_datei}" if repo.getrennt else "in der Materialdatenbank"
         print(f"RX_-Tabellen, Stammdatentabellen und PID-Zähler {wo} angelegt")
     elif args.befehl == "rohre-import":
@@ -220,6 +225,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Belegung übernommen: {', '.join(erg['uebernommen']) or '-'}")
         if erg["unbekannt"]:
             print(f"Nicht zugeordnet (Maschinennummer in den Stammdaten fehlt): {', '.join(erg['unbekannt'])}")
+    elif args.befehl == "planung-import":
+        from .planung import PlanungRepo, importiere_pipeline
+        pl = PlanungRepo(repo.rx_engine)
+        pl.init_tabellen()
+        erg = importiere_pipeline(args.datei, pl, stamm, benutzer=benutzer)
+        print(f"Aufträge: {erg['neu']} neu, {erg['aktualisiert']} aktualisiert")
     elif args.befehl == "teile-import":
         from .belegung import importiere_teile
         stamm.init_tabellen()

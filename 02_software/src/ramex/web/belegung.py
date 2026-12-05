@@ -18,7 +18,7 @@ def hallen_reihenfolge(anlagen: list[Any]) -> list[Any]:
 
 
 def belegung_router(cfg: Konfig, belegung: BelegungRepo, stamm: StammdatenRepo,
-                    seite: Callable[..., Any]) -> APIRouter:
+                    seite: Callable[..., Any], planung: Any = None) -> APIRouter:
     r = APIRouter()
     status_liste = cfg.belegung_status or STATUS_STANDARD
 
@@ -26,7 +26,13 @@ def belegung_router(cfg: Konfig, belegung: BelegungRepo, stamm: StammdatenRepo,
     def uebersicht(request: Request, bereich: int | None = None):
         anlagen = [a for a in stamm.anlagen(nur_aktiv=True) if bereich is None or a.bereich_id == bereich]
         bel = belegung.alle()
-        return seite(request, "belegung.html", anlagen=hallen_reihenfolge(anlagen), bel=bel,
+        geplant: dict[str, list[Any]] = {}
+        if planung is not None:
+            for x in planung.auftraege(stamm=stamm, belegung=belegung):
+                if x.extruder and not x.laeuft_auf:
+                    geplant.setdefault(x.extruder, []).append(x)
+        return seite(request, "belegung.html", anlagen=hallen_reihenfolge(anlagen), bel=bel, geplant=geplant,
+                     planung_aktiv=planung is not None,
                      bereiche=stamm.bereiche(nur_aktiv=True), bereich=bereich)
 
     def formular(request: Request, key: str, fehler: str | None = None, werte: dict[str, Any] | None = None):

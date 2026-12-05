@@ -122,6 +122,7 @@ ramex.bat db-init
 ramex.bat stammdaten-import stammdaten.toml
 ramex.bat belegung-import "K:\...\RAM Planung.xlsx"
 ramex.bat teile-import "K:\...\RAM Planung.xlsx"
+ramex.bat planung-import "K:\...\RAM Planung.xlsx"
 ramex.bat rohre-import "K:\Kf_Inseln\FI4\03 RAMEX\02 Projekte\2019\RAM-Extrusion\Übersicht Zustand WKZ\Bestandsführung\Bestandsführung.accdb"
 ```
 

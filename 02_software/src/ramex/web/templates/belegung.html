@@ -6,6 +6,7 @@
     <h1>Extruderbelegung</h1>
     <p class="sek">Was auf welchem Extruder läuft und was als Nächstes kommt. Extruder antippen zum Bearbeiten.</p>
   </div>
+  {% if planung_aktiv %}<a class="knopf sekundaer" href="/planung?ansicht=extruder">Auftragsplanung</a>{% endif %}
   {% if bereiche | length > 1 %}
   <nav class="segment" aria-label="Bereich">
     <a href="/belegung" {% if not bereich %}aria-current="true"{% endif %}>Alle</a>
@@ -29,6 +30,8 @@
       <div><dt>Rohre</dt><dd>{{ b.rohre if b and b.rohre else "–" }}{% if b and b.werkzeugmasse %} · {{ b.werkzeugmasse }}{% endif %}</dd></div>
       <div><dt>Folge-FA</dt><dd class="mono">{{ b.folge_fa if b and b.folge_fa else "–" }}{% if b and b.folge_fa_manuell %} <span class="sek">({{ b.folge_fa_manuell }})</span>{% endif %}</dd></div>
     </dl>
+    {% set g = geplant.get(a.key, []) %}
+    {% if g %}<p class="bel-info sek">Geplant: {{ g | length }} {{ "Auftrag" if g | length == 1 else "Aufträge" }} · als Nächstes {{ g[0].fa }}{% if g[0].termin %} ({{ g[0].termin.strftime("%d.%m.") }}){% endif %}</p>{% endif %}
     {% if b and (b.info or b.rohr_info) %}<p class="bel-info sek">{{ b.info }}{% if b.info and b.rohr_info %} · {% endif %}{{ b.rohr_info }}</p>{% endif %}
     {% if b and b.geaendert_am %}<p class="bel-stand sek">{{ b.geaendert_am.strftime("%d.%m. %H:%M") }}{% if b.geaendert_von %} · {{ b.geaendert_von }}{% endif %}</p>{% endif %}
   </a>

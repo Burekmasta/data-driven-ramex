@@ -173,8 +173,18 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     except Exception as e:
         log.warning("Belegungstabellen nicht angelegt (%s) – bitte ramex db-init ausführen", e)
         belegung = None
+    from ..planung import PlanungRepo
+    from .planung import planung_router
+    planung: PlanungRepo | None = PlanungRepo(repo.rx_engine)
+    try:
+        planung.init_tabellen()    # neue Tabelle RX_Auftrag (ohne DDL-Rechte: vorher db-init)
+    except Exception as e:
+        log.warning("Planungstabelle nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+        planung = None
     if belegung is not None:
-        app.include_router(belegung_router(cfg, belegung, stamm, seite))
+        app.include_router(belegung_router(cfg, belegung, stamm, seite, planung=planung))
+    if planung is not None:
+        app.include_router(planung_router(cfg, planung, stamm, belegung, seite))
     app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
                                     prozess=prozess, still=still, mw=getattr(mess, "mw", None),
                                     spc=getattr(mess, "spc", None), belegung=belegung))

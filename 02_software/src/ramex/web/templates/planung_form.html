@@ -1,0 +1,56 @@
+{% extends "basis.html" %}
+{% block titel %}{{ "FA " ~ a.fa if a else "Neuer Auftrag" }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/planung">Planung</a></p>
+<h1>{{ "FA " ~ a.fa if a else "Auftrag hinzufügen" }}</h1>
+{% if a %}<p class="sek">{% for h in a.hinweise %}<span class="pl-hinweis h-{{ h.art }}">{{ h.text }}</span> {% endfor %}{% if a.geaendert_am %}<span>Stand {{ a.geaendert_am.strftime("%d.%m. %H:%M") }}{% if a.geaendert_von %} · {{ a.geaendert_von }}{% endif %}</span>{% endif %}</p>{% endif %}
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+<form class="gruppe" method="post" action="/planung/{{ (a.fa if a else 'neu') | urlencode }}">
+  <div class="feldliste">
+    <div class="feld"><label for="p-fa">FA-Nummer</label><input type="text" id="p-fa" name="fa" value="{{ w.fa }}" required inputmode="numeric" autocomplete="off"></div>
+    <div class="feld"><label for="p-teil">Teilenummer</label><input type="text" id="p-teil" name="teilenummer" value="{{ w.teilenummer }}" list="p-teile" autocomplete="off"></div>
+    <p class="sek feld-hinweis" id="p-teil-info" hidden></p>
+    <div class="feld"><label for="p-termin">Termin</label><input type="date" id="p-termin" name="termin" value="{{ w.termin }}"></div>
+    <div class="feld"><label for="p-menge">Menge</label><input type="text" id="p-menge" name="menge" value="{{ w.menge }}" inputmode="decimal" autocomplete="off"></div>
+    <div class="feld"><label for="p-ap">Arbeitsplatz</label><input type="text" id="p-ap" name="arbeitsplatz" value="{{ w.arbeitsplatz }}" inputmode="numeric" placeholder="z. B. 18003" autocomplete="off"></div>
+    <div class="feld"><label for="p-anlage">Extruder</label>
+      <select id="p-anlage" name="anlage"><option value="">über Arbeitsplatz</option>
+        {% for x in anlagen %}<option value="{{ x.key }}" {{ 'selected' if w.anlage == x.key }}>{{ x.key }}{% if x.arbeitsplatz %} · AP {{ x.arbeitsplatz }}{% endif %}</option>{% endfor %}</select></div>
+    <div class="feld"><label for="p-wkz">Werkzeug</label><input type="text" id="p-wkz" name="werkzeug" value="{{ w.werkzeug }}" autocomplete="off"></div>
+    <div class="feld"><label for="p-zust">Zuständig</label><input type="text" id="p-zust" name="zustaendig" value="{{ w.zustaendig }}" autocomplete="off"></div>
+    <div class="feld"><label for="p-anm">Anmerkung</label><input type="text" id="p-anm" name="anmerkung" value="{{ w.anmerkung }}" autocomplete="off"></div>
+  </div>
+  <div class="feldliste pl-flags">
+    {% for k, text in flags.items() %}
+    <label class="check"><input type="checkbox" name="{{ k | lower }}" value="1" {{ 'checked' if w[k | lower] }}> {{ text[:1] | upper }}{{ text[1:] }}</label>
+    {% endfor %}
+  </div>
+  <div class="leiste">
+    <button class="primaer" type="submit" name="aktion" value="speichern">Speichern</button>
+    {% if a %}
+      <button class="sekundaer" type="submit" name="aktion" value="folge">Als Folge-FA eintragen</button>
+      {% if a.erledigt_am %}<button class="sekundaer" type="submit" name="aktion" value="wieder_offen" formnovalidate>Wieder offen</button>
+      {% else %}<button class="sekundaer" type="submit" name="aktion" value="erledigt" formnovalidate>Erledigt</button>{% endif %}
+      <button class="sekundaer gefahr" type="submit" name="aktion" value="loeschen" formnovalidate onclick="return confirm('FA {{ a.fa }} aus der Planung entfernen?')">Entfernen</button>
+    {% endif %}
+  </div>
+</form>
+<datalist id="p-teile">{% for t in teile %}<option value="{{ t.nr }}">{{ t.werkzeug }}</option>{% endfor %}</datalist>
+<script id="p-teile-daten" type="application/json">{{ teile | tojson }}</script>
+<script>
+(function () {
+  var teile = {}; JSON.parse(document.getElementById("p-teile-daten").textContent).forEach(function (t) { teile[t.nr] = t; });
+  var feld = document.getElementById("p-teil"), info = document.getElementById("p-teil-info");
+  function pruefen(fuellen) {
+    var t = teile[feld.value.trim()];
+    if (!t) { info.hidden = true; return; }
+    var wkz = document.getElementById("p-wkz");
+    if (fuellen && !wkz.value && t.werkzeug) wkz.value = t.werkzeug;
+    info.textContent = [t.extruder ? "mögliche Extruder: " + t.extruder : "", t.rohre, t.rohstoff].filter(Boolean).join(" · ");
+    info.hidden = !info.textContent;
+  }
+  feld.addEventListener("change", function () { pruefen(true); });
+  pruefen(false);
+})();
+</script>
+{% endblock %}

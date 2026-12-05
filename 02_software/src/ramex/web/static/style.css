@@ -893,3 +893,32 @@ main:has(.belegung-raster) { max-width: 1440px; }
 .ex-bel-kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .ex-bel-kopf h2 { margin: 0 0 8px; }
 .feldliste > .feld-hinweis { margin: 0; padding: 8px 16px; font-size: 13px; border-bottom: 1px solid var(--hairline); }
+
+/* Auftragsplanung: ruhige Liste, Farbe nur für Termin und Hinweise */
+.pl-werkzeug { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 8px; }
+.pl-liste { list-style: none; margin: 0; padding: 0; }
+.pl-zeile { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.pl-zeile.erledigt { opacity: .55; }
+.pl-prio { flex: none; width: 32px; text-align: right; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pl-haupt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; color: var(--text); }
+.pl-haupt:hover { text-decoration: none; }
+.pl-haupt:hover b { color: var(--accent); }
+.pl-kopf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.pl-info { font-size: 15px; }
+.pl-termin { margin-left: auto; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-termin.t-err { color: var(--err); font-weight: 600; }
+.pl-punkt { display: inline-block; width: .55em; height: .55em; border-radius: 50%; margin-right: .4em; vertical-align: .05em; background: var(--text-3); }
+.pl-punkt.t-err { background: var(--err); } .pl-punkt.t-warn { background: var(--warn); } .pl-punkt.t-ok { background: var(--ok); }
+.pl-hinweise { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.pl-hinweis { font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.pl-hinweis::before { content: ""; display: inline-block; width: .5em; height: .5em; border-radius: 50%; margin-right: .4em; vertical-align: .08em; background: var(--text-3); }
+.pl-hinweis.h-ok::before { background: var(--ok); } .pl-hinweis.h-warn::before { background: var(--warn); }
+.pl-hinweis.h-err::before { background: var(--err); } .pl-hinweis.h-err { color: var(--err); }
+.pl-pfeile { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.pl-pfeile button { width: 40px; height: 28px; padding: 0; border-radius: var(--r-s); background: var(--bg-alt); color: var(--text-2); font-size: 15px; min-height: 0; }
+.pl-pfeile button:hover { color: var(--text); }
+.pl-gruppe h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 40px; }
+.pl-bel { font-size: 15px; font-weight: 400; color: var(--text-2); }
+.pl-flags { padding: 8px 16px; display: grid; gap: 4px; }
+.pl-flags .check { margin: 0; min-height: 40px; }
+@media (max-width: 600px) { .pl-termin { margin-left: 0; } .pl-prio { width: 22px; } }

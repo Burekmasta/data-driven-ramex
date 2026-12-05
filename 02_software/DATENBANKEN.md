@@ -1,7 +1,7 @@
 # Datenbanken von RAMEX
 
 Kurzfassung: **Es braucht keine neue Datenbank.** RAMEX arbeitet mit den vier Datenbanken weiter, die es heute
-schon gibt. Neu sind nur **22 Tabellen, 1 Sequenz und 2 Sichten** (dazu 2 Archivtabellen aus `rohre-import`), alle mit dem Präfix `RX_` und alle in der
+schon gibt. Neu sind nur **23 Tabellen, 1 Sequenz und 2 Sichten** (dazu 2 Archivtabellen aus `rohre-import`), alle mit dem Präfix `RX_` und alle in der
 **Materialdatenbank** (zuerst in `EKTB_Materialdatenbank_TEST_MR`). An den bestehenden Tabellen ändert sich nichts:
 keine neuen Spalten, keine gelöschten Spalten, gleiche Schreibweise der Werte wie im VBA. DataViewer, Excel-Reste
 und Power BI laufen also unverändert weiter.
@@ -138,6 +138,16 @@ Arbeitsplatz und mögliche Werkzeuge gehen in `RX_Anlage`).
 Teile aus dem Blatt „Extruderzuordnung“: `ramex.bat teile-import "…\RAM Planung.xlsx"` (Rohstoff → Material, mögliche
 Extruder, Werkzeug, Rohre, Kunde/Gruppe → `RX_Teil`; ein schon eingetragenes Material wird nur mit
 `--material-ueberschreiben` ersetzt).
+
+### Auftragsplanung (ersetzt Blätter „Pipeline“ und „Prio-Liste“)
+
+| Tabelle | Inhalt | Wichtige Spalten |
+|---|---|---|
+| `RX_Auftrag` | offene Fertigungsaufträge in Reihenfolge der Dispo | `FA, TEILENUMMER, ARBEITSPLATZ, ANLAGE, TERMIN, PRIO, MENGE, WERKZEUG, ZUSTAENDIG, ANMERKUNG, GERUESTET, DRUCK_OFFEN, AP_ANPASSEN, MANUELL, ERLEDIGT_AM, ANGELEGT_AM, GEAENDERT_AM, GEAENDERT_VON` |
+
+Die Farben der Prio-Liste werden berechnet statt gespeichert: Termin überschritten / innerhalb einer Woche /
+Puffer > 2 Wochen, mehrere Aufträge je Teil, läuft gerade (FA in der Belegung), als Folge eingeplant, Extruder
+für das Teil nicht vorgesehen. Übernahme: `ramex.bat planung-import "…\RAM Planung.xlsx"`.
 
 ### Stangenlager (neu)
 
