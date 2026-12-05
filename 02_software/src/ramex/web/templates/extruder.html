@@ -3,6 +3,7 @@
 {% block titel %}{{ detail.anlage.key }}{% endblock %}
 {% block inhalt %}
 {% set a = detail.anlage %}{% set st = detail.status %}{% set sig = detail.sig %}{% set p = {"aktuell": detail.aktuell} %}
+<div id="extruder-seite" data-live="{{ 1 if live else 0 }}">
 <p class="sek"><a href="/halle/{{ bereich.id }}">Hallenplan</a> · {{ bereich.name }}</p>
 <div class="ex-kopf">
   <div>
@@ -57,7 +58,7 @@
     <span class="trenner"></span>
     <label class="auftrag-feld">Auftrag<input type="search" name="auftrag" value="{{ auftrag }}" placeholder="z. B. 8922821" inputmode="numeric"></label>
     <button class="sekundaer" type="submit" formaction="?" onclick="this.form.von.value='';this.form.bis.value=''">Suchen</button>
-    {% if not live %}<a href="?anlage={{ a.key | urlencode }}">Zurück zu „jetzt“</a>{% endif %}
+    {% if not live %}<a class="zurueck-jetzt" href="?anlage={{ a.key | urlencode }}">Zurück zu „jetzt“</a>{% endif %}
   </form>
   {% if hinweis %}<p class="meldung warn">{{ hinweis }}</p>{% endif %}
   <p class="sek zoom-hinweis">Zum Vergrößern im Diagramm einen Bereich mit der Maus oder dem Finger waagrecht aufziehen.</p>
@@ -272,6 +273,7 @@
     {% endif %}
   </section>
 </div>
+</div>
 
 <script>
 (function () {
@@ -282,6 +284,8 @@
     var d = new Date(ms), p = function (n) { return (n < 10 ? "0" : "") + n; };
     return p(d.getDate()) + "." + p(d.getMonth() + 1) + ". " + p(d.getHours()) + ":" + p(d.getMinutes());
   }
+  var start = null;            // Zoom-Geste läuft
+  function init() {
   document.querySelectorAll("td[data-zeit]").forEach(function (td) { td.textContent = hhmm(+td.dataset.zeit); });
 
   var rahmen = document.getElementById("kurve"), quelle = document.getElementById("kurve-daten");
@@ -315,7 +319,7 @@
     svg.addEventListener("pointerleave", verstecke);
 
     // Zoom: Bereich waagrecht aufziehen -> Seite mit diesem Zeitraum neu laden (feinere Abtastung vom Server)
-    var start = null, auswahl = document.createElement("div");
+    var auswahl = document.createElement("div");
     auswahl.className = "zoom-auswahl"; auswahl.hidden = true; rahmen.appendChild(auswahl);
     function vxAus(ev) { var r = svg.getBoundingClientRect(); return (ev.clientX - r.left) / r.width * breite; }
     function iso(ms) {
@@ -346,16 +350,46 @@
       var u = new URL(location.href);
       ["zeitraum", "auftrag", "m", "t"].forEach(function (k) { u.searchParams.delete(k); });
       u.searchParams.set("von", iso(t1)); u.searchParams.set("bis", iso(t2));
-      location.href = u.toString();
+      laden(u.toString(), true);
     }
     svg.addEventListener("pointerup", ende);
     svg.addEventListener("pointercancel", function () { start = null; auswahl.hidden = true; });
   }
-  {% if live %}
-  setTimeout(function () {    // nur im Live-Modus; nicht, während ein Auswahlfeld offen ist
-    if (!document.activeElement || ["SELECT", "INPUT"].indexOf(document.activeElement.tagName) < 0) location.reload();
+  // Links für Zeitraum und „Zurück zu jetzt“ ohne Neuladen der ganzen Seite
+  document.querySelectorAll("#extruder-seite .segment a, #extruder-seite a.zurueck-jetzt").forEach(function (a) {
+    a.addEventListener("click", function (ev) { ev.preventDefault(); laden(a.href, true); });
+  });
+  }
+
+  // Inhalt austauschen statt Seite neu laden: Scrollposition bleibt, nichts springt nach oben
+  function laden(url, merken) {
+    return fetch(url, { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (html) {
+      if (!html) return;
+      var neu = new DOMParser().parseFromString(html, "text/html").getElementById("extruder-seite");
+      var alt = document.getElementById("extruder-seite");
+      if (!neu || !alt) { if (merken) location.href = url; return; }
+      alt.replaceWith(neu);
+      if (merken) history.pushState(null, "", url);
+      init();
+    }).catch(function () { if (merken) location.href = url; });
+  }
+  window.addEventListener("popstate", function () { laden(location.href, false); });
+  init();
+
+  // Live-Modus: Werte regelmäßig auffrischen – aber nicht, solange jemand gerade etwas tut
+  function beschaeftigt() {
+    var ae = document.activeElement, tip = document.querySelector("#kurve .kurve-tooltip");
+    if (ae && ["SELECT", "INPUT", "TEXTAREA"].indexOf(ae.tagName) >= 0) return true;
+    if ([].some.call(document.querySelectorAll("#extruder-seite input[type=text]"), function (i) { return i.value; })) return true;
+    if (start || (tip && !tip.hidden)) return true;                       // Zoom-Geste oder Werte-Anzeige offen
+    if (window.visualViewport && visualViewport.scale > 1.01) return true;  // mit zwei Fingern vergrößert
+    return false;
+  }
+  setInterval(function () {
+    var seite = document.getElementById("extruder-seite");
+    if (document.hidden || !seite || seite.dataset.live !== "1" || beschaeftigt()) return;
+    laden(location.href, false);
   }, {{ intervall_s * 1000 }});
-  {% endif %}
 })();
 </script>
 {% endblock %}
