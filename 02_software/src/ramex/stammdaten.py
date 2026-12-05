@@ -71,6 +71,8 @@ RX_ANLAGE = sa.Table(
     sa.Column("MASCHINENNR", sa.Unicode(30)),
     sa.Column("SAP_NR", sa.Unicode(30)),                            # Equipment-/Anlagennummer in SAP
     sa.Column("BEMERKUNG", sa.Unicode(200)),                        # z. B. Typ, Baujahr, Besonderheiten
+    sa.Column("ARBEITSPLATZ", sa.Unicode(20)),                      # SAP-Arbeitsplatz ("Hierarchie"), z. B. 18001
+    sa.Column("WERKZEUGE", sa.Unicode(60)),                         # mögliche Werkzeuge, z. B. 1/4/6/10/12-Fach
     sa.Column("PRUEFUNGEN", sa.Unicode(200), nullable=False),      # kommagetrennt
     sa.Column("LABELS_PRO_PRUEFUNG", sa.Integer, nullable=False, default=1),
     sa.Column("DRUCKER_ID", sa.Integer, sa.ForeignKey("RX_Drucker.ID")),
@@ -101,7 +103,10 @@ RX_TEIL = sa.Table(
 
 STAMM_TABELLEN = [RX_ABTEILUNG, RX_DRUCKER, RX_BEREICH, RX_ANLAGE, RX_TEIL]
 # Tabellen mit Spalte ANLAGE = Kürzel; beim Umbenennen werden sie mitgezogen
-VERWEISE_AUF_ANLAGE = ("RX_Probe", "RX_StillstandGrund", "RX_Messauftrag", "RX_Rohrsatz", "RX_RohrEreignis")
+VERWEISE_AUF_ANLAGE = ("RX_Probe", "RX_StillstandGrund", "RX_Messauftrag", "RX_Rohrsatz", "RX_RohrEreignis",
+                       "RX_Belegung", "RX_BelegungVerlauf", "RX_LagerReihe", "RX_LagerBuchung")
+NEUE_SPALTEN = (("SAP_NR", "NVARCHAR(30)"), ("BEMERKUNG", "NVARCHAR(200)"), ("ARBEITSPLATZ", "NVARCHAR(20)"),
+                ("WERKZEUGE", "NVARCHAR(60)"))
 DRUCKER_ARTEN = ("netzwerk", "datei")
 _KEY = re.compile(r"^[A-Za-z0-9_-]{1,30}$")
 
@@ -141,6 +146,8 @@ class AnlageInfo:
     mw_insel: str = ""
     sap_nr: str = ""
     bemerkung: str = ""
+    arbeitsplatz: str = ""
+    werkzeuge: str = ""
 
 
 @dataclass
@@ -205,7 +212,7 @@ class StammdatenRepo:
         # später ergänzte Spalten in bestehenden Datenbanken nachziehen (nur hinzufügen, nie ändern)
         vorhanden = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Anlage")}
         with self.engine.begin() as c:
-            for name, typ in (("SAP_NR", "NVARCHAR(30)"), ("BEMERKUNG", "NVARCHAR(200)")):
+            for name, typ in NEUE_SPALTEN:
                 if name not in vorhanden:
                     c.execute(sa.text(f"ALTER TABLE RX_Anlage ADD {name} {typ} NULL"))
         self._fehlende = None
@@ -217,7 +224,7 @@ class StammdatenRepo:
                 da = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Anlage")}
             except Exception:
                 da = set()
-            self._fehlende = {n for n in ("SAP_NR", "BEMERKUNG") if da and n not in da}
+            self._fehlende = {n for n, _ in NEUE_SPALTEN if da and n not in da}
         return self._fehlende
 
     def _ohne_fehlende(self, werte: dict[str, Any]) -> dict[str, Any]:
@@ -292,7 +299,8 @@ class StammdatenRepo:
             pos_x=a["POS_X"], pos_y=a["POS_Y"], lk_abteilung=a["LK_ABTEILUNG"] or "",
             mw_kommentar_esp=bool(a["MW_KOMMENTAR_ESP"]), mw_zeitstempel=int(a["MW_ZEITSTEMPEL"] or 0),
             mw_gemeinsame_zeit=bool(a["MW_GEMEINSAME_ZEIT"]), mw_lk_senden=bool(a["MW_LK_SENDEN"]),
-            mw_insel=a["MW_INSEL"] or "", sap_nr=a.get("SAP_NR") or "", bemerkung=a.get("BEMERKUNG") or "")
+            mw_insel=a["MW_INSEL"] or "", sap_nr=a.get("SAP_NR") or "", bemerkung=a.get("BEMERKUNG") or "",
+            arbeitsplatz=a.get("ARBEITSPLATZ") or "", werkzeuge=a.get("WERKZEUGE") or "")
 
     def _anlagen_query(self) -> sa.Select:
         spalten = [c for c in RX_ANLAGE.c if c.name not in self.fehlende_spalten()]
@@ -373,7 +381,8 @@ class StammdatenRepo:
                          pos_x: Any = None, pos_y: Any = None, aktiv: bool = True, neu: bool = False,
                          mw_kommentar_esp: bool = True, mw_zeitstempel: Any = 1, mw_gemeinsame_zeit: bool = False,
                          mw_lk_senden: bool = True, mw_insel: str = "", sap_nr: str | None = None,
-                         bemerkung: str | None = None) -> str:
+                         bemerkung: str | None = None, arbeitsplatz: str | None = None,
+                         werkzeuge: str | None = None) -> str:
         key = _text(key).upper()
         if not _KEY.match(key):
             raise StammdatenFehler("Kürzel: 1–30 Zeichen, nur Buchstaben, Ziffern, - und _")
@@ -399,7 +408,20 @@ class StammdatenRepo:
             werte["SAP_NR"] = _text(sap_nr)
         if bemerkung is not None:
             werte["BEMERKUNG"] = _text(bemerkung)[:200]
+        if arbeitsplatz is not None:
+            werte["ARBEITSPLATZ"] = _text(arbeitsplatz)[:20]
+        if werkzeuge is not None:
+            werte["WERKZEUGE"] = _text(werkzeuge)[:60]
         return self._speichern(RX_ANLAGE, key, self._ohne_fehlende(werte))[0]
+
+    def setze_anlage_felder(self, key: str, **felder: str) -> None:
+        """Einzelne Felder einer Anlage setzen (Import), z. B. arbeitsplatz="18001", werkzeuge="1/4/6-Fach"."""
+        spalten = {"arbeitsplatz": ("ARBEITSPLATZ", 20), "werkzeuge": ("WERKZEUGE", 60), "maschinennr": ("MASCHINENNR", 30)}
+        werte = {spalten[k][0]: _text(v)[:spalten[k][1]] for k, v in felder.items() if k in spalten and v is not None}
+        werte = self._ohne_fehlende(werte)
+        if werte:
+            with self.engine.begin() as c:
+                c.execute(RX_ANLAGE.update().where(RX_ANLAGE.c.KEY == key).values(**werte))
 
     # ------------------------------------------------------------------ Hallenplan bearbeiten
     def umbenennen(self, alt: str, neu: str, c: sa.Connection | None = None) -> str:

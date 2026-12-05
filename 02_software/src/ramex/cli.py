@@ -74,6 +74,9 @@ def main(argv: list[str] | None = None) -> int:
     si = sub.add_parser("stammdaten-import", help="Abteilungen, Bereiche, Anlagen, Drucker, Teile aus TOML einlesen")
     si.add_argument("datei")
 
+    bi = sub.add_parser("belegung-import", help="Extruderbelegung aus RAM Planung.xlsx übernehmen")
+    bi.add_argument("datei")
+
     sub.add_parser("db-check", help="Firmendatenbanken nur lesend prüfen (Tabellen, Spalten, Dezimaltrennzeichen)")
 
     ri = sub.add_parser("rohre-import", help="Rohrsätze aus Bestandsführung.accdb übernehmen")
@@ -184,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
         StillstandRepo(repo.rx_engine).init_tabellen()
         from .lager import LagerRepo
         LagerRepo(repo.rx_engine).init_tabellen()
+        from .belegung import BelegungRepo
+        BelegungRepo(repo.rx_engine).init_tabellen()
         wo = f"lokal in {cfg.lokal_datei}" if repo.getrennt else "in der Materialdatenbank"
         print(f"RX_-Tabellen, Stammdatentabellen und PID-Zähler {wo} angelegt")
     elif args.befehl == "rohre-import":
@@ -200,6 +205,15 @@ def main(argv: list[str] | None = None) -> int:
         from .kardex import KardexRepo
         k = KardexRepo(rr).aus_bestand_anlegen()
         print(f"Kardex: {k['tablare']} Tablare angelegt, {k['zugeordnet']} Sätze zugeordnet (Fach im Browser bestätigen)")
+    elif args.befehl == "belegung-import":
+        from .belegung import BelegungRepo, importiere_planung
+        bel = BelegungRepo(repo.rx_engine)
+        bel.init_tabellen()
+        stamm.init_tabellen()
+        erg = importiere_planung(args.datei, stamm, bel, benutzer=benutzer)
+        print(f"Belegung übernommen: {', '.join(erg['uebernommen']) or '-'}")
+        if erg["unbekannt"]:
+            print(f"Nicht zugeordnet (Maschinennummer in den Stammdaten fehlt): {', '.join(erg['unbekannt'])}")
     elif args.befehl == "stammdaten-import":
         print(stamm.importiere_toml(args.datei))
     return 0

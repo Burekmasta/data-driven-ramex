@@ -34,6 +34,24 @@
 </section>
 {% endif %}
 
+{% set bl = detail.belegung %}
+<section class="ex-belegung">
+  <div class="ex-bel-kopf">
+    <h2>Belegung</h2>
+    <a href="/belegung/{{ a.key | urlencode }}?zurueck={{ ('/halle/' ~ bereich.id ~ '?anlage=' ~ a.key) | urlencode }}">Bearbeiten</a>
+  </div>
+  {% if bl and not bl.leer %}
+  <dl class="eckdaten">
+    <div><dt>Status</dt><dd>{% if bl.status %}<i class="bs-punkt bs-{{ bl.art }}"></i>{{ bl.status }}{% else %}–{% endif %}</dd></div>
+    <div><dt>FA · Teil</dt><dd class="mono">{{ bl.fa or "–" }} · {{ bl.teilenummer or "–" }}</dd></div>
+    <div><dt>Rohstoff</dt><dd>{{ bl.rohstoff or "–" }}</dd></div>
+    <div><dt>Rohre · Werkzeug</dt><dd>{{ bl.rohre or "–" }}{% if bl.werkzeugmasse %} · {{ bl.werkzeugmasse }}{% endif %}</dd></div>
+    <div><dt>Folge-FA</dt><dd class="mono">{{ bl.folge_fa or "–" }}{% if bl.folge_fa_manuell %} <span class="sek">({{ bl.folge_fa_manuell }})</span>{% endif %}</dd></div>
+    {% if bl.info or bl.rohr_info %}<div><dt>Info</dt><dd>{{ bl.info }}{% if bl.info and bl.rohr_info %} · {% endif %}{{ bl.rohr_info }}</dd></div>{% endif %}
+  </dl>
+  {% else %}<p class="sek">Noch nichts eingetragen.</p>{% endif %}
+</section>
+
 <div class="aktionen-leiste">
   {% if messung_aktiv %}<a class="knopf primaer" href="/messung/{{ a.key }}">Messung erfassen</a>{% endif %}
   <a class="knopf {{ 'sekundaer' if messung_aktiv else 'primaer' }}" href="/anlage/{{ a.key }}{% if st and st.messung and st.messung.teilenummer %}?teil={{ st.messung.teilenummer | urlencode }}{% endif %}">Prüfung starten</a>

@@ -85,7 +85,7 @@ def offene_gruppiert(zeilen: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: LeistungskennwerteRepo | None,
                  seite: Callable[..., Any], messung_aktiv: bool = False, rohre: Any = None,
                  prozess: Prozessdatenquelle | None = None, still: StillstandRepo | None = None,
-                 mw: Any = None, spc: Any = None) -> APIRouter:
+                 mw: Any = None, spc: Any = None, belegung: Any = None) -> APIRouter:
     r = APIRouter()
     gruende_liste = tuple(cfg.stillstandsgruende)
 
@@ -162,6 +162,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         for p in repo.offene_pruefauftraege():
             offen.setdefault(p["ANLAGE"] or "", []).append(p)
         geo = kachel_geometrie({a.key: (a.pos_x, a.pos_y) for a in anlagen})
+        bel = belegung.alle() if belegung is not None else {}
         kacheln = []
         for a in anlagen:
             st = hs.status.get(a.maschinennr)
@@ -171,7 +172,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
             kacheln.append({
                 "anlage": a, "status": st, "sig": sig,
                 "betrieb": sig.betrieb.value if sig else "unbekannt",
-                "bild": bild, "lauf": lauf,
+                "bild": bild, "lauf": lauf, "belegung": bel.get(a.key),
                 "aktuell": p[2] if p else {},
                 "zustand": st.zustand.value if st else ("unbekannt" if hs.fehler else Zustand.KEINE_DATEN.value),
                 "offen": len(offen.get(a.key, [])), "rohr": eingebaut.get(a.key),

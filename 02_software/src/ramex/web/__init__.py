@@ -127,7 +127,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
 
     def seite(request: Request, name: str, **ctx: Any) -> HTMLResponse:
         code = request.query_params.get("m")
-        if code in ("rohr_ok", "rohr_err", "demo_ok", "demo_err", "plan_ok", "lager_ok"):
+        if code in ("rohr_ok", "rohr_err", "demo_ok", "demo_err", "plan_ok", "lager_ok", "beleg_ok"):
             ctx.setdefault("meldung", ("err" if code.endswith("_err") else "ok",
                                        request.query_params.get("t", "Gespeichert.")[:300]))
         ctx.setdefault("meldung", MELDUNGEN.get(code) if code else None)
@@ -165,9 +165,19 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     except Exception as e:
         log.warning("Lagertabellen nicht angelegt (%s) – bitte ramex db-init ausführen", e)
     app.include_router(lager_router(cfg, lager, stamm, repo, seite))
+    from ..belegung import BelegungRepo
+    from .belegung import belegung_router
+    belegung: BelegungRepo | None = BelegungRepo(repo.rx_engine)
+    try:
+        belegung.init_tabellen()   # neue Tabellen RX_Belegung* (ohne DDL-Rechte: vorher db-init)
+    except Exception as e:
+        log.warning("Belegungstabellen nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+        belegung = None
+    if belegung is not None:
+        app.include_router(belegung_router(cfg, belegung, stamm, seite))
     app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
                                     prozess=prozess, still=still, mw=getattr(mess, "mw", None),
-                                    spc=getattr(mess, "spc", None)))
+                                    spc=getattr(mess, "spc", None), belegung=belegung))
     if rohre is not None:
         from .kardex import kardex_router
         from .rohre import rohre_router

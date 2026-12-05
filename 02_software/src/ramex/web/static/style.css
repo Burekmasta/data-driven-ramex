@@ -864,3 +864,31 @@ button.gefahr { color: var(--err); }
   .plan .maschine { aspect-ratio: 3; }
   .m-strahl { max-height: 18cqh; min-height: 12cqh; }
 }
+
+/* Extruderbelegung: Karten wie das Excel-Blatt, Status als Punkt + Text */
+:root { --bs-laeuft: var(--b-laeuft); --bs-anlauf: var(--b-aufheizen); --bs-pruefung: var(--b-bereit); --bs-nio: var(--err); --bs-steht: var(--b-steht); }
+.bs-punkt { display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: .45em; vertical-align: .05em; background: var(--hairline); }
+.bs-punkt.bs-laeuft { background: var(--bs-laeuft); } .bs-punkt.bs-anlauf { background: var(--bs-anlauf); }
+.bs-punkt.bs-pruefung { background: var(--bs-pruefung); } .bs-punkt.bs-nio { background: var(--bs-nio); }
+.bs-punkt.bs-steht { background: var(--bs-steht); }
+main:has(.belegung-raster) { max-width: 1440px; }
+.belegung-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-top: 24px; }
+.bel-karte { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: var(--r-l); background: var(--bg-alt);
+             color: var(--text); border: 2px solid transparent; }
+.bel-karte:hover { text-decoration: none; border-color: var(--text-3); }
+.bel-karte.bs-laeuft { border-color: var(--bs-laeuft); } .bel-karte.bs-anlauf { border-color: var(--bs-anlauf); }
+.bel-karte.bs-pruefung { border-color: var(--bs-pruefung); } .bel-karte.bs-nio { border-color: var(--bs-nio); }
+.bel-kopf { display: flex; align-items: baseline; gap: 10px; }
+.bel-key { font-size: 21px; font-weight: 700; }
+.bel-prio { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.bel-status { font-weight: 600; }
+.bel-daten { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 0; }
+.bel-daten div { min-width: 0; }
+.bel-daten dt { font-size: 12px; color: var(--text-3); }
+.bel-daten dd { margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bel-info, .bel-stand { margin: 0; font-size: 13px; }
+.m-bstatus { font-size: 9cqh; font-weight: 600; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.m-bstatus.bs-nio { color: var(--err); } .m-bstatus.bs-pruefung { color: var(--b-bereit); } .m-bstatus.bs-anlauf { color: var(--b-aufheizen); }
+.ex-belegung { margin-top: 32px; }
+.ex-bel-kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.ex-bel-kopf h2 { margin: 0 0 8px; }

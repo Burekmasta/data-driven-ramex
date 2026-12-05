@@ -1,0 +1,37 @@
+{% extends "basis.html" %}
+{% block titel %}Belegung{% endblock %}
+{% block inhalt %}
+<div class="mess-kopf">
+  <div>
+    <h1>Extruderbelegung</h1>
+    <p class="sek">Was auf welchem Extruder läuft und was als Nächstes kommt. Extruder antippen zum Bearbeiten.</p>
+  </div>
+  {% if bereiche | length > 1 %}
+  <nav class="segment" aria-label="Bereich">
+    <a href="/belegung" {% if not bereich %}aria-current="true"{% endif %}>Alle</a>
+    {% for b in bereiche %}<a href="?bereich={{ b.ID }}" {% if bereich == b.ID %}aria-current="true"{% endif %}>{{ b.NAME }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+</div>
+<div class="belegung-raster">
+  {% for a in anlagen %}{% set b = bel.get(a.key) %}
+  <a class="bel-karte{% if b and b.art %} bs-{{ b.art }}{% endif %}" href="/belegung/{{ a.key | urlencode }}">
+    <div class="bel-kopf">
+      <span class="bel-key">{{ a.key }}</span>
+      <span class="sek mono">{{ a.maschinennr }}{% if a.arbeitsplatz %} · AP {{ a.arbeitsplatz }}{% endif %}</span>
+      {% if b and b.prio %}<span class="bel-prio" title="Prio Dispo">Prio {{ b.prio }}</span>{% endif %}
+    </div>
+    <div class="bel-status">{% if b and b.status %}<i class="bs-punkt bs-{{ b.art }}"></i>{{ b.status }}{% else %}<span class="sek">kein Status</span>{% endif %}</div>
+    <dl class="bel-daten">
+      <div><dt>FA</dt><dd class="mono">{{ b.fa if b and b.fa else "–" }}</dd></div>
+      <div><dt>Teil</dt><dd class="mono">{{ b.teilenummer if b and b.teilenummer else "–" }}</dd></div>
+      <div><dt>Rohstoff</dt><dd>{{ b.rohstoff if b and b.rohstoff else "–" }}</dd></div>
+      <div><dt>Rohre</dt><dd>{{ b.rohre if b and b.rohre else "–" }}{% if b and b.werkzeugmasse %} · {{ b.werkzeugmasse }}{% endif %}</dd></div>
+      <div><dt>Folge-FA</dt><dd class="mono">{{ b.folge_fa if b and b.folge_fa else "–" }}{% if b and b.folge_fa_manuell %} <span class="sek">({{ b.folge_fa_manuell }})</span>{% endif %}</dd></div>
+    </dl>
+    {% if b and (b.info or b.rohr_info) %}<p class="bel-info sek">{{ b.info }}{% if b.info and b.rohr_info %} · {% endif %}{{ b.rohr_info }}</p>{% endif %}
+    {% if b and b.geaendert_am %}<p class="bel-stand sek">{{ b.geaendert_am.strftime("%d.%m. %H:%M") }}{% if b.geaendert_von %} · {{ b.geaendert_von }}{% endif %}</p>{% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

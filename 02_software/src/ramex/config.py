@@ -83,6 +83,7 @@ class Konfig:
         "Prüfung", "Qualitätsprobleme", "Hubrisse", "Kein Auftrag", "Rohrwechsel", "Wartung / Reparatur",
         "Materialmangel", "Personalmangel", "Sonstiges"])
     messwerterfassung_pfad: str = r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"
+    belegung_status: list[str] = field(default_factory=list)   # leer = Liste aus RAM Planung.xlsx
 
 
 def _pfad(basis: Path, wert: Any, default: str) -> Path:
@@ -145,6 +146,8 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
             "messwerterfassung_pfad", r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"),
         admin_passwort=os.environ.get("RAMEX_ADMIN_PASSWORT", roh.get("web", {}).get("admin_passwort", "")),
     )
+    if roh.get("belegung", {}).get("status"):
+        k.belegung_status = [str(s) for s in roh["belegung"]["status"]]
     if roh.get("hallenplan", {}).get("stillstandsgruende"):
         k.stillstandsgruende = [str(g) for g in roh["hallenplan"]["stillstandsgruende"]]
     if "kugel_kommentar" in tr:

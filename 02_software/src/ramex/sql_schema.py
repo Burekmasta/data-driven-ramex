@@ -45,7 +45,7 @@ GO
 
 
 def skript() -> str:
-    from . import betrieb, db, lager, messwerterfassung, rohre, stammdaten  # noqa: F401  (registrieren ihre Tabellen)
+    from . import belegung, betrieb, db, lager, messwerterfassung, rohre, stammdaten  # noqa: F401  (registrieren ihre Tabellen)
 
     dialekt = mssql.dialect(deprecate_large_types=True)   # NVARCHAR(MAX) statt veraltetem NTEXT (ab SQL Server 2012)
     teile = [KOPF, SEQUENZ]

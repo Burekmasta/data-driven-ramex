@@ -1,0 +1,46 @@
+{% extends "basis.html" %}
+{% block titel %}Belegung {{ a.key }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="{{ zurueck }}">Zurück</a> · <a href="/belegung">Belegung</a></p>
+<h1>{{ a.key }} <span class="sek mono">{{ a.maschinennr }}</span></h1>
+<p class="sek">{{ a.name }}{% if a.arbeitsplatz %} · Arbeitsplatz {{ a.arbeitsplatz }}{% endif %}{% if a.werkzeuge %} · Werkzeuge {{ a.werkzeuge }}{% endif %}</p>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+<form class="gruppe" method="post" action="/belegung/{{ a.key | urlencode }}">
+  <input type="hidden" name="zurueck" value="{{ zurueck }}">
+  <div class="feldliste">
+    <div class="feld"><label for="b-status">Status der Maschine</label>
+      <select id="b-status" name="status"><option value="">–</option>
+        {% for s in status_liste %}<option {{ 'selected' if w.status == s }}>{{ s }}</option>{% endfor %}
+        {% if w.status and w.status not in status_liste %}<option selected>{{ w.status }}</option>{% endif %}
+      </select></div>
+    <div class="feld"><label for="b-fa">Aktueller FA</label><input type="text" id="b-fa" name="fa" value="{{ w.fa }}" inputmode="numeric" autocomplete="off"></div>
+    <div class="feld"><label for="b-teil">Teilenummer</label><input type="text" id="b-teil" name="teilenummer" value="{{ w.teilenummer }}" autocomplete="off"></div>
+    <div class="feld"><label for="b-roh">Rohstoff</label><input type="text" id="b-roh" name="rohstoff" value="{{ w.rohstoff }}" autocomplete="off"></div>
+    <div class="feld"><label for="b-rohre">Rohre</label><input type="text" id="b-rohre" name="rohre" value="{{ w.rohre }}" placeholder="z. B. 6-Fach" autocomplete="off"></div>
+    <div class="feld"><label for="b-wkz">Werkzeugmaße</label><input type="text" id="b-wkz" name="werkzeugmasse" value="{{ w.werkzeugmasse }}" placeholder="z. B. 8,3x18,5x3000" autocomplete="off"></div>
+    <div class="feld"><label for="b-rinfo">Rohre (Info)</label><input type="text" id="b-rinfo" name="rohr_info" value="{{ w.rohr_info }}" placeholder="z. B. Neue Rohre 26.11" autocomplete="off"></div>
+    <div class="feld"><label for="b-info">Infozeile</label><input type="text" id="b-info" name="info" value="{{ w.info }}" autocomplete="off"></div>
+  </div>
+  <h2>Als Nächstes</h2>
+  <div class="feldliste">
+    <div class="feld"><label for="b-ffa">Folge-FA laut System</label><input type="text" id="b-ffa" name="folge_fa" value="{{ w.folge_fa }}" inputmode="numeric" autocomplete="off"></div>
+    <div class="feld"><label for="b-ffam">FA manuelle Absprache</label><input type="text" id="b-ffam" name="folge_fa_manuell" value="{{ w.folge_fa_manuell }}" autocomplete="off"></div>
+    <div class="feld"><label for="b-prio">Prio Dispo</label><input type="number" id="b-prio" name="prio" value="{{ w.prio if w.prio is not none else '' }}" min="0" inputmode="numeric"></div>
+  </div>
+  <button class="primaer" type="submit">Speichern</button>
+</form>
+
+{% if verlauf %}
+<h2>Verlauf</h2>
+<div class="tabelle-rahmen">
+<table>
+  <thead><tr><th>Zeit</th><th>Status</th><th>FA</th><th>Teil</th><th>Infozeile</th><th>von</th></tr></thead>
+  <tbody>{% for v in verlauf %}
+    <tr><td>{{ v.ZEIT.strftime("%d.%m. %H:%M") }}</td><td>{{ v.STATUS or "" }}</td><td class="mono">{{ v.FA or "" }}</td>
+        <td class="mono">{{ v.TEILENUMMER or "" }}</td><td class="sek">{{ v.INFO or "" }}</td>
+        <td class="sek">{{ v.BENUTZER or "" }}{% if v.QUELLE != "manuell" %} · {{ v.QUELLE }}{% endif %}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

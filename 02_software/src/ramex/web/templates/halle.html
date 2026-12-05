@@ -11,7 +11,7 @@
   <header class="ls-kopf">
     <div>
       <h1>{{ bereich.name }}</h1>
-      <p class="sek">{% if prozess_aktiv %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% endif %}</p>
+      <p class="sek">{% if prozess_aktiv %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% endif %} · <a href="/belegung?bereich={{ bereich.id }}">Belegung</a></p>
     </div>
     <div class="legende ls-legende" aria-label="Legende">
       {% if prozess_aktiv %}
@@ -57,6 +57,10 @@
               {% if sig.grund %}<span class="m-grund">{{ sig.grund }}</span>{% else %}<span class="m-grund fehlt">Grund fehlt</span>{% endif %}
             {% elif sig and sig.stabil in ("unruhig", "stark") %}
               <span class="m-stabil s-{{ sig.stabil }}">{{ "schwankt stark" if sig.stabil == "stark" else "schwankt" }}</span>
+            {% elif k.belegung and k.belegung.status and k.belegung.art != "laeuft" %}
+              <span class="m-bstatus bs-{{ k.belegung.art }}">{{ k.belegung.status }}</span>
+            {% elif k.belegung and k.belegung.teilenummer %}
+              <span class="m-teil">Teil {{ k.belegung.teilenummer }}</span>
             {% elif st and st.messung and st.messung.teilenummer %}
               <span class="m-teil">Teil {{ st.messung.teilenummer }}</span>
             {% endif %}

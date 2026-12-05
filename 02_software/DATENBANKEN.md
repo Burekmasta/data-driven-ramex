@@ -1,7 +1,7 @@
 # Datenbanken von RAMEX
 
 Kurzfassung: **Es braucht keine neue Datenbank.** RAMEX arbeitet mit den vier Datenbanken weiter, die es heute
-schon gibt. Neu sind nur **20 Tabellen, 1 Sequenz und 2 Sichten** (dazu 2 Archivtabellen aus `rohre-import`), alle mit dem Präfix `RX_` und alle in der
+schon gibt. Neu sind nur **22 Tabellen, 1 Sequenz und 2 Sichten** (dazu 2 Archivtabellen aus `rohre-import`), alle mit dem Präfix `RX_` und alle in der
 **Materialdatenbank** (zuerst in `EKTB_Materialdatenbank_TEST_MR`). An den bestehenden Tabellen ändert sich nichts:
 keine neuen Spalten, keine gelöschten Spalten, gleiche Schreibweise der Werte wie im VBA. DataViewer, Excel-Reste
 und Power BI laufen also unverändert weiter.
@@ -94,7 +94,7 @@ Anlegen mit `ramex.bat db-init` oder `sql/001_rx_tabellen.sql` (dort mit allen D
 |---|---|---|---|
 | `RX_Abteilung` | – | Abteilungen | `ID, NAME, AKTIV` |
 | `RX_Bereich` | – | Bereiche/Inseln mit Labeldrucker und Abteilungsname in Leistungskennwerte | `ID, ABTEILUNG_ID, NAME, DRUCKER_ID, LK_ABTEILUNG, AKTIV` |
-| `RX_Anlage` | MAIN_RAM Hallenplan, Excel `<MaschNr>.xlsm` | Maschinen: Kürzel, Name, Maschinen-/SAP-Nr., Position im Hallenplan, Prüfungen, Einstellungen der Messwerterfassung | `KEY, NAME, BEREICH_ID, MASCHINENNR, SAP_NR, BEMERKUNG, PRUEFUNGEN, LABELS_PRO_PRUEFUNG, DRUCKER_ID, POS_X, POS_Y, MW_KOMMENTAR_ESP, MW_ZEITSTEMPEL, MW_GEMEINSAME_ZEIT, MW_LK_SENDEN, MW_INSEL, AKTIV` |
+| `RX_Anlage` | MAIN_RAM Hallenplan, Excel `<MaschNr>.xlsm` | Maschinen: Kürzel, Name, Maschinen-/SAP-Nr., Position im Hallenplan, Prüfungen, Einstellungen der Messwerterfassung | `KEY, NAME, BEREICH_ID, MASCHINENNR, SAP_NR, BEMERKUNG, ARBEITSPLATZ, WERKZEUGE, PRUEFUNGEN, LABELS_PRO_PRUEFUNG, DRUCKER_ID, POS_X, POS_Y, MW_KOMMENTAR_ESP, MW_ZEITSTEMPEL, MW_GEMEINSAME_ZEIT, MW_LK_SENDEN, MW_INSEL, AKTIV` |
 | `RX_Teil` | MAIN_RAM „Settings“ (Intervalle) | Teilenummern mit Material, Verfahren, Prüfintervall | `TEILENUMMER, BEZEICHNUNG, MATERIAL, VERFAHREN, BEREICH_ID, PRUEF_INTERVALL_H, AKTIV` |
 | `RX_Drucker` | VBA (fester Drucker) | Labeldrucker (Zebra im Netz oder Datei) | `ID, NAME, ART, HOST, PORT, ORDNER, BREITE_MM, HOEHE_MM, DPI, STANDORT, AKTIV` |
 
@@ -125,6 +125,16 @@ Anlegen mit `ramex.bat db-init` oder `sql/001_rx_tabellen.sql` (dort mit allen D
 | `RX_KardexTablar` | Tablare im Kardex | `ID, NUMMER, GERAET, FAECHER, TYP_ID, BEMERKUNG` |
 | `RX_Lagerartikel` | Verbrauchsmaterial mit Mindestbestand | `ID, NAME, BESTAND, MINDESTBESTAND, EINHEIT` |
 | `RX_Alt_Tabelle1`, `RX_Alt_Protokoll` | 1:1-Archiv der Access-Tabellen (legt `rohre-import` an) | alle Spalten als Text |
+
+### Extruderbelegung (ersetzt Blatt „Extruderbelegung“ in RAM Planung.xlsx)
+
+| Tabelle | Inhalt | Wichtige Spalten |
+|---|---|---|
+| `RX_Belegung` | aktueller Stand je Extruder | `ANLAGE, STATUS, FA, TEILENUMMER, ROHSTOFF, ROHRE, WERKZEUGMASSE, ROHR_INFO, INFO, FOLGE_FA, FOLGE_FA_MANUELL, PRIO, GEAENDERT_AM, GEAENDERT_VON` |
+| `RX_BelegungVerlauf` | jeder gespeicherte Stand (wer, wann, Quelle manuell/import) – für spätere Auswertung von Werkzeugwechseln, Störungen | `ID, ANLAGE, ZEIT, …dieselben Felder…, BENUTZER, QUELLE` |
+
+Übernahme aus der Excel: `ramex.bat belegung-import "…\RAM Planung.xlsx"` (Zuordnung über die Maschinennummer;
+Arbeitsplatz und mögliche Werkzeuge gehen in `RX_Anlage`).
 
 ### Stangenlager (neu)
 

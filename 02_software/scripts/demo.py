@@ -79,6 +79,7 @@ def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
     svc.verarbeite(exp, "17469")
     lk_beispieldaten(repo)
     lager_demo(cfg, repo, stamm)
+    belegung_demo(repo, stamm)
     return cfg, repo, stamm
 
 
@@ -116,6 +117,28 @@ def lager_demo(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> None:
     b = lager.einlagern(lid, reihe=7, spalte=2, anlage="EX4", teilenummer="70037852", charge="2611-0430",
                         auftrag="4720", stueck=40, benutzer="Demo", zeit=jetzt - dt.timedelta(days=3))
     lager.abgang(b, art="entnommen", grund="Versand", benutzer="Demo")
+
+
+def belegung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
+    """Extruderbelegung mit erfundenen Aufträgen (Aufbau wie RAM Planung.xlsx)."""
+    from ramex.belegung import BelegungRepo
+    bel = BelegungRepo(repo.engine)
+    bel.init_tabellen()
+    status = {1: "Läuft", 2: "Steht", 3: "Läuft", 4: "Werkzeugwechsel", 5: "Steht", 6: "Läuft", 7: "Steht",
+              8: "Materialprüfung", 9: "Läuft", 10: "Läuft", 11: "Anlauf neuer FA", 12: "Fehlender Rohstoff",
+              13: "Läuft", 14: "Läuft"}
+    rohre = ["1-Fach lang", "4-Fach lang", "6-Fach kurz", "10-Fach lang", "12-Fach"]
+    for a in stamm.anlagen():
+        n = int(a.key[2:]) if a.key[2:].isdigit() else 0
+        stamm.setze_anlage_felder(a.key, arbeitsplatz=f"180{n:02d}", werkzeuge="1/4/6/10/12-Fach")
+        st = status.get(n, "Läuft")
+        laeuft = st not in ("Steht",)
+        bel.speichern(a.key, {
+            "status": st, "fa": f"90{n:02d}{4711 + n}" if laeuft else "", "teilenummer": f"700{36000 + 37 * n}" if laeuft else "",
+            "rohstoff": ("HS22116", "TF4215", "807NX", "HS22219")[n % 4] if laeuft else "",
+            "rohre": rohre[n % 5] if laeuft else "", "werkzeugmasse": f"{8 + n % 7},{n % 10}x{18 + n}x2000" if laeuft else "",
+            "rohr_info": "Neue Rohre 01.12" if n % 3 == 0 else "", "info": "Update Temperatur erl." if n % 4 == 1 else "",
+            "folge_fa": f"91{n:02d}{5000 + n}", "prio": str(1 + n % 3)}, benutzer="Demo", quelle="import")
 
 
 def messplatz_aufbauen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> MessService:

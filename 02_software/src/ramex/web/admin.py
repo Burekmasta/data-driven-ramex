@@ -224,6 +224,8 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
                   hinweis="Wie in der Messwerterfassung (ZeitArchiv.Maschine), z. B. 17469."),
             _feld("sap_nr", "SAP-Nummer", w.get("SAP_NR"), hinweis="Equipment- bzw. Anlagennummer in SAP."),
             _feld("bemerkung", "Bemerkung", w.get("BEMERKUNG"), hinweis="z. B. Typ, Baujahr, Besonderheiten."),
+            _feld("arbeitsplatz", "Arbeitsplatz", w.get("ARBEITSPLATZ"), hinweis="SAP-Arbeitsplatz (Hierarchie), z. B. 18001."),
+            _feld("werkzeuge", "Mögliche Werkzeuge", w.get("WERKZEUGE"), hinweis="z. B. 1/4/6/10/12-Fach."),
             _feld("pruefungen", "Prüfungen", pruef, "checkboxes",
                   optionen=[(m, m) for m in pp.PRUEFMETHODEN],
                   hinweis="Standardprüfungen. Ringzug/Rückstellverhalten kommen automatisch dazu, "
@@ -280,9 +282,11 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
                                    mw_zeitstempel=f.get("mw_zeitstempel", "1"),
                                    mw_gemeinsame_zeit=bool(f.get("mw_gemeinsame_zeit")),
                                    mw_lk_senden=bool(f.get("mw_lk_senden")), mw_insel=f.get("mw_insel", ""),
-                                   sap_nr=f.get("sap_nr", ""), bemerkung=f.get("bemerkung", ""))
+                                   sap_nr=f.get("sap_nr", ""), bemerkung=f.get("bemerkung", ""),
+                                   arbeitsplatz=f.get("arbeitsplatz", ""), werkzeuge=f.get("werkzeuge", ""))
         except StammdatenFehler as e:
-            w = {"KEY": f.get("key", schluessel), "SAP_NR": f.get("sap_nr"), "BEMERKUNG": f.get("bemerkung"), "NAME": f.get("name"), "BEREICH_ID": f.get("bereich_id"),
+            w = {"KEY": f.get("key", schluessel), "SAP_NR": f.get("sap_nr"), "BEMERKUNG": f.get("bemerkung"),
+                 "ARBEITSPLATZ": f.get("arbeitsplatz"), "WERKZEUGE": f.get("werkzeuge"), "NAME": f.get("name"), "BEREICH_ID": f.get("bereich_id"),
                  "MASCHINENNR": f.get("maschinennr"), "PRUEFUNGEN": f.getlist("pruefungen"),
                  "LABELS_PRO_PRUEFUNG": f.get("labels_pro_pruefung"), "DRUCKER_ID": f.get("drucker_id"),
                  "POS_X": f.get("pos_x"), "POS_Y": f.get("pos_y"), "AKTIV": bool(f.get("aktiv")),
