@@ -1,0 +1,91 @@
+{% extends "basis.html" %}
+{% block titel %}Ablieferungen{% endblock %}
+{% macro pz(x, stellen=1) %}{% if x is not none %}{{ ("%." ~ stellen ~ "f") | format(x) | replace(".", ",") }} %{% else %}–{% endif %}{% endmacro %}
+{% macro n(x) %}{{ "{:,.0f}".format(x or 0).replace(",", ".") }}{% endmacro %}
+{% macro balken(q, max_q=10) %}<span class="ab-balken" title="Ausschuss {{ pz(q) }}"><span style="width: {{ [((q or 0) / max_q * 100), 100] | min }}%"></span></span>{% endmacro %}
+{% block inhalt %}
+<div class="mess-kopf">
+  <div>
+    <h1>Ablieferungen</h1>
+    <p class="sek">Liefermengen, Ausschuss und Rohstoffverbrauch je Auftrag. Das Gesamtergebnis wird berechnet, nicht mehr gepflegt.</p>
+  </div>
+  <div class="leiste" style="margin:0">
+    <a class="knopf primaer" href="/ablieferung/neu">Ablieferung erfassen</a>
+    <a class="knopf sekundaer" href="/planung">Planung</a>
+  </div>
+</div>
+<form method="get" class="filterleiste">
+  <nav class="segment" aria-label="Zeitraum">
+    {% for k, z in zeitraeume.items() %}<a href="?zeitraum={{ k }}&anlage={{ anlage | urlencode }}&q={{ q | urlencode }}" {% if k == zeitraum %}aria-current="true"{% endif %}>{{ z[0] }}</a>{% endfor %}
+  </nav>
+  <input type="hidden" name="zeitraum" value="{{ zeitraum }}">
+  <select name="anlage" aria-label="Extruder" onchange="this.form.submit()"><option value="">Alle Extruder</option>
+    {% for x in anlagen %}<option value="{{ x.key }}" {{ 'selected' if anlage == x.key }}>{{ x.key }}</option>{% endfor %}</select>
+  <input type="search" name="q" value="{{ q }}" placeholder="FA, Teil oder Rohstoff" aria-label="Suche">
+</form>
+
+{% set g = a.gesamt %}
+<div class="kennzahlen">
+  <div><span class="zahl">{{ n(g.menge) }}</span><span class="sek">geliefert · {{ a.anzahl }} Buchungen</span></div>
+  <div><span class="zahl">{{ n(g.ausschuss) }}</span><span class="sek">Ausschuss</span></div>
+  <div><span class="zahl">{{ pz(g.quote) }}</span><span class="sek">Ausschussquote</span></div>
+  <div><span class="zahl">{% if g.roh_abweichung is not none %}{{ "%+.1f" | format(g.roh_abweichung) | replace(".", ",") }} %{% else %}–{% endif %}</span><span class="sek">Rohstoff Ist zu Soll{% if g.roh_unplausibel %} · {{ g.roh_unplausibel }} unplausible Werte nicht gezählt{% endif %}</span></div>
+</div>
+
+{% if a.anzahl %}
+<div class="ab-raster">
+  <section>
+    <h2>Je Monat</h2>
+    <div class="tabelle-rahmen"><table>
+      <thead><tr><th>Monat</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th class="zahl">Quote</th><th></th></tr></thead>
+      <tbody>{% for m, s in a.monate | reverse %}{% if loop.index <= 18 %}
+        <tr><td>{{ m[5:] }}.{{ m[:4] }}</td><td class="zahl">{{ n(s.menge) }}</td><td class="zahl">{{ n(s.ausschuss) }}</td>
+            <td class="zahl">{{ pz(s.quote) }}</td><td>{{ balken(s.quote) }}</td></tr>{% endif %}{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Je Extruder</h2>
+    <div class="tabelle-rahmen"><table>
+      <thead><tr><th>Extruder</th><th class="zahl">Geliefert</th><th class="zahl">Quote</th><th class="zahl">Rohstoff</th><th></th></tr></thead>
+      <tbody>{% for k, s in a.extruder %}
+        <tr><td><a href="?zeitraum={{ zeitraum }}&anlage={{ k | urlencode }}">{{ k }}</a></td><td class="zahl">{{ n(s.menge) }}</td>
+            <td class="zahl">{{ pz(s.quote) }}</td>
+            <td class="zahl">{% if s.roh_abweichung is not none %}{{ "%+.0f" | format(s.roh_abweichung) }} %{% else %}–{% endif %}</td>
+            <td>{{ balken(s.quote) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>
+
+<h2>Je Auftrag <span class="sek">wie „Gesamtergebnis der Aufträge“</span></h2>
+<div class="tabelle-rahmen"><table>
+  <thead><tr><th>Letzte Lieferung</th><th>FA</th><th>Teil</th><th>Extruder</th><th class="zahl">Soll</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th class="zahl">Quote</th><th class="zahl">Rohstoff Ist/Soll (kg)</th><th></th></tr></thead>
+  <tbody>{% for fa, x in a.auftraege %}{% if loop.index <= 60 %}{% set s = x.summe %}
+    <tr><td>{{ x.datum.strftime("%d.%m.%y") if x.datum else "" }}</td><td class="mono">{{ fa }}</td><td class="mono">{{ x.teil or "" }}</td>
+        <td>{{ x.anlage or "" }}</td><td class="zahl">{{ n(x.soll) if x.soll else "" }}</td><td class="zahl">{{ n(s.menge) }}</td>
+        <td class="zahl">{{ n(s.ausschuss) }}</td><td class="zahl">{{ pz(s.quote) }}</td>
+        <td class="zahl">{% if s.roh_soll %}{{ n(s.roh_ist) }} / {{ n(s.roh_soll) }}{% endif %}</td>
+        <td class="sek">{{ "Teillieferung" if x.offen }}</td></tr>{% endif %}{% endfor %}</tbody>
+</table></div>
+{% if a.auftraege | length > 60 %}<p class="sek">{{ a.auftraege | length - 60 }} weitere Aufträge – Zeitraum oder Suche eingrenzen.</p>{% endif %}
+
+<h2>Je Teil</h2>
+<div class="tabelle-rahmen"><table>
+  <thead><tr><th>Teil</th><th class="zahl">Buchungen</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th class="zahl">Quote</th><th></th></tr></thead>
+  <tbody>{% for t, s in a.teile %}{% if loop.index <= 25 %}
+    <tr><td class="mono"><a href="?zeitraum={{ zeitraum }}&q={{ t | urlencode }}">{{ t }}</a></td><td class="zahl">{{ s.anzahl }}</td>
+        <td class="zahl">{{ n(s.menge) }}</td><td class="zahl">{{ n(s.ausschuss) }}</td><td class="zahl">{{ pz(s.quote) }}</td><td>{{ balken(s.quote) }}</td></tr>{% endif %}{% endfor %}</tbody>
+</table></div>
+
+<h2>Buchungen</h2>
+<div class="tabelle-rahmen"><table>
+  <thead><tr><th>Datum</th><th>FA</th><th>Teil</th><th>Extruder</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th>Rohstoff</th><th>Bemerkung</th><th></th></tr></thead>
+  <tbody>{% for e in liste %}
+    <tr><td>{{ e.DATUM.strftime("%d.%m.%y") if e.DATUM else "" }}</td><td class="mono"><a href="/ablieferung/{{ e.ID }}">{{ e.FA or "–" }}</a></td>
+        <td class="mono">{{ e.TEILENUMMER or "" }}</td><td>{{ e.ANLAGE or "" }}</td><td class="zahl">{{ n(e.MENGE) if e.MENGE is not none else "" }}</td>
+        <td class="zahl">{{ n(e.AUSSCHUSS) if e.AUSSCHUSS is not none else "" }}</td><td>{{ e.ROHSTOFF or "" }}</td>
+        <td class="sek">{{ (e.BEMERKUNG or "")[:60] }}</td><td class="sek">{{ "Teil" if e.TEILLIEFERUNG }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}
+<p class="leer">Keine Ablieferungen im gewählten Zeitraum. <a href="/ablieferung/neu">Ablieferung erfassen</a></p>
+{% endif %}
+{% endblock %}

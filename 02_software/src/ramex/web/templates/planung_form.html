@@ -29,6 +29,7 @@
     <button class="primaer" type="submit" name="aktion" value="speichern">Speichern</button>
     {% if a %}
       <button class="sekundaer" type="submit" name="aktion" value="folge">Als Folge-FA eintragen</button>
+      <a class="knopf sekundaer" href="/ablieferung/neu?fa={{ a.fa | urlencode }}">Ablieferung erfassen</a>
       {% if a.erledigt_am %}<button class="sekundaer" type="submit" name="aktion" value="wieder_offen" formnovalidate>Wieder offen</button>
       {% else %}<button class="sekundaer" type="submit" name="aktion" value="erledigt" formnovalidate>Erledigt</button>{% endif %}
       <button class="sekundaer gefahr" type="submit" name="aktion" value="loeschen" formnovalidate onclick="return confirm('FA {{ a.fa }} aus der Planung entfernen?')">Entfernen</button>

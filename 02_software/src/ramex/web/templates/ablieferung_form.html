@@ -1,0 +1,55 @@
+{% extends "basis.html" %}
+{% block titel %}{{ "Ablieferung bearbeiten" if e else "Ablieferung erfassen" }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/ablieferung">Ablieferungen</a></p>
+<h1>{{ "Ablieferung bearbeiten" if e else "Ablieferung erfassen" }}</h1>
+{% if e and e.QUELLE == "excel" %}<p class="sek">Aus der Excel übernommen. Ein erneuter Import überschreibt Änderungen an solchen Zeilen.</p>{% endif %}
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+<form class="gruppe" method="post" action="/ablieferung/{{ e.ID if e else 'neu' }}">
+  <div class="feldliste">
+    <div class="feld"><label for="a-datum">Datum</label><input type="date" id="a-datum" name="datum" value="{{ w.datum }}"></div>
+    <div class="feld"><label for="a-fa">FA</label><input type="text" id="a-fa" name="fa" value="{{ w.fa }}" inputmode="numeric" autocomplete="off"></div>
+    <div class="feld"><label for="a-teil">Teilenummer</label><input type="text" id="a-teil" name="teilenummer" value="{{ w.teilenummer }}" list="a-teile" autocomplete="off"></div>
+    <div class="feld"><label for="a-anlage">Extruder</label>
+      <select id="a-anlage" name="anlage"><option value="">–</option>
+        {% for x in anlagen %}<option value="{{ x.key }}" {{ 'selected' if w.anlage == x.key }}>{{ x.key }}</option>{% endfor %}
+        {% if w.anlage and w.anlage not in anlagen | map(attribute='key') | list %}<option selected>{{ w.anlage }}</option>{% endif %}</select></div>
+    <div class="feld"><label for="a-menge">Liefermenge</label><input type="text" id="a-menge" name="menge" value="{{ w.menge }}" inputmode="decimal" autocomplete="off"></div>
+    <div class="feld"><label for="a-aus">Ausschuss</label><input type="text" id="a-aus" name="ausschuss" value="{{ w.ausschuss }}" inputmode="decimal" autocomplete="off"></div>
+    <div class="feld"><label for="a-soll">Soll gesamt</label><input type="text" id="a-soll" name="soll" value="{{ w.soll }}" inputmode="decimal" autocomplete="off"></div>
+    <div class="feld"><label for="a-roh">Rohstoff</label><input type="text" id="a-roh" name="rohstoff" value="{{ w.rohstoff }}" autocomplete="off"></div>
+    <div class="feld"><label for="a-rsoll">Rohstoff Soll (kg)</label><input type="text" id="a-rsoll" name="rohstoff_soll_kg" value="{{ w.rohstoff_soll_kg }}" inputmode="decimal" autocomplete="off"></div>
+    <div class="feld"><label for="a-rist">Rohstoff Ist (kg)</label><input type="text" id="a-rist" name="rohstoff_ist_kg" value="{{ w.rohstoff_ist_kg }}" inputmode="decimal" autocomplete="off"></div>
+    <div class="feld"><label for="a-gew">Ist gewogen (kg)</label><input type="text" id="a-gew" name="gewogen_kg" value="{{ w.gewogen_kg }}" inputmode="decimal" autocomplete="off"></div>
+    <div class="feld"><label for="a-name">Name</label><input type="text" id="a-name" name="name" value="{{ w.name }}" autocomplete="off"></div>
+    <div class="feld"><label for="a-bem">Bemerkung</label><input type="text" id="a-bem" name="bemerkung" value="{{ w.bemerkung }}" autocomplete="off"></div>
+  </div>
+  <div class="feldliste pl-flags">
+    <label class="check"><input type="checkbox" name="teillieferung" value="1" id="a-teill" {{ 'checked' if w.teillieferung }}> Teillieferung</label>
+    {% if planung_aktiv and not e %}<label class="check" id="a-abschl-zeile"><input type="checkbox" name="abschliessen" value="1" {{ 'checked' if w.abschliessen }}> Auftrag in der Planung abschließen</label>{% endif %}
+  </div>
+  <div class="leiste">
+    <button class="primaer" type="submit">Speichern</button>
+    {% if e %}<button class="sekundaer gefahr" type="submit" name="aktion" value="loeschen" formnovalidate onclick="return confirm('Ablieferung löschen?')">Löschen</button>{% endif %}
+  </div>
+</form>
+{% if bisher %}
+<h2>Bisher zu FA {{ w.fa }}</h2>
+<div class="tabelle-rahmen"><table>
+  <thead><tr><th>Datum</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th></th></tr></thead>
+  <tbody>{% for b in bisher %}<tr><td>{{ b.DATUM.strftime("%d.%m.%y") if b.DATUM else "" }}</td><td class="zahl">{{ "%g" | format(b.MENGE or 0) }}</td>
+    <td class="zahl">{{ "%g" | format(b.AUSSCHUSS or 0) }}</td><td class="sek">{{ "Teillieferung" if b.TEILLIEFERUNG }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+<datalist id="a-teile">{% for t in teile %}<option value="{{ t.nr }}">{{ t.rohstoff }}</option>{% endfor %}</datalist>
+<script id="a-teile-daten" type="application/json">{{ teile | tojson }}</script>
+<script>
+(function () {
+  var teile = {}; JSON.parse(document.getElementById("a-teile-daten").textContent).forEach(function (t) { teile[t.nr] = t; });
+  var teil = document.getElementById("a-teil"), roh = document.getElementById("a-roh");
+  teil.addEventListener("change", function () { var t = teile[teil.value.trim()]; if (t && !roh.value) roh.value = t.rohstoff; });
+  var tl = document.getElementById("a-teill"), z = document.querySelector("#a-abschl-zeile input");
+  if (tl && z) tl.addEventListener("change", function () { z.checked = !tl.checked; });
+})();
+</script>
+{% endblock %}

@@ -81,6 +81,7 @@ def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
     lager_demo(cfg, repo, stamm)
     belegung_demo(repo, stamm)
     planung_demo(repo, stamm)
+    ablieferung_demo(repo)
     return cfg, repo, stamm
 
 
@@ -165,6 +166,25 @@ def planung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
         plan.speichern(fa, {"teilenummer": teil, "arbeitsplatz": a.arbeitsplatz if a else "",
                             "termin": heute + dt.timedelta(days=tage), "zustaendig": "Dispo", **flags},
                        benutzer="Demo")
+
+
+def ablieferung_demo(repo: Repository) -> None:
+    """Erfundene Ablieferungen der letzten 8 Monate (Aufbau wie Blatt "Aufträge abgeliefert")."""
+    from ramex.ablieferung import AblieferungRepo
+    ab = AblieferungRepo(repo.engine)
+    ab.init_tabellen()
+    heute = dt.date.today()
+    for i in range(140):
+        n = 1 + (i * 5) % 14
+        menge = 200 + (i * 137) % 1800
+        aus = round(menge * ((i * 7) % 9) / 100 * (2 if n in (3, 12) else 1))
+        soll_kg = round(menge * 0.38, 1)
+        ab.speichern(None, {
+            "datum": (heute - dt.timedelta(days=240 - i * 1.7)).isoformat(), "fa": f"89{n:02d}{3000 + i}",
+            "teilenummer": f"700{36000 + 37 * n}", "anlage": f"EX{n}", "menge": menge, "ausschuss": aus,
+            "rohstoff": ("HS22116", "TF4215", "807NX", "HS22219")[n % 4], "soll": menge - (i % 3) * 50,
+            "rohstoff_soll_kg": soll_kg, "rohstoff_ist_kg": round(soll_kg * (0.97 + (i % 8) / 100), 1),
+            "teillieferung": i % 6 == 0}, benutzer="Demo")
 
 
 def messplatz_aufbauen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> MessService:

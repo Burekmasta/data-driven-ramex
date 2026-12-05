@@ -1,7 +1,7 @@
 # Datenbanken von RAMEX
 
 Kurzfassung: **Es braucht keine neue Datenbank.** RAMEX arbeitet mit den vier Datenbanken weiter, die es heute
-schon gibt. Neu sind nur **23 Tabellen, 1 Sequenz und 2 Sichten** (dazu 2 Archivtabellen aus `rohre-import`), alle mit dem Präfix `RX_` und alle in der
+schon gibt. Neu sind nur **24 Tabellen, 1 Sequenz und 2 Sichten** (dazu 2 Archivtabellen aus `rohre-import`), alle mit dem Präfix `RX_` und alle in der
 **Materialdatenbank** (zuerst in `EKTB_Materialdatenbank_TEST_MR`). An den bestehenden Tabellen ändert sich nichts:
 keine neuen Spalten, keine gelöschten Spalten, gleiche Schreibweise der Werte wie im VBA. DataViewer, Excel-Reste
 und Power BI laufen also unverändert weiter.
@@ -148,6 +148,16 @@ Extruder, Werkzeug, Rohre, Kunde/Gruppe → `RX_Teil`; ein schon eingetragenes M
 Die Farben der Prio-Liste werden berechnet statt gespeichert: Termin überschritten / innerhalb einer Woche /
 Puffer > 2 Wochen, mehrere Aufträge je Teil, läuft gerade (FA in der Belegung), als Folge eingeplant, Extruder
 für das Teil nicht vorgesehen. Übernahme: `ramex.bat planung-import "…\RAM Planung.xlsx"`.
+
+### Ablieferungen (ersetzt „Aufträge abgeliefert“ und „Gesamtergebnis der Aufträge“)
+
+| Tabelle | Inhalt | Wichtige Spalten |
+|---|---|---|
+| `RX_Ablieferung` | jede (Teil-)Lieferung eines Auftrags | `ID, DATUM, NAME, TEILLIEFERUNG, TEILENUMMER, FA, MENGE, AUSSCHUSS, ANLAGE, ROHSTOFF, SOLL, ROHSTOFF_SOLL_KG, ROHSTOFF_IST_KG, GEWOGEN_KG, BEMERKUNG, QUELLE, ERFASST_AM, ERFASST_VON` |
+
+Gesamtergebnis je Auftrag, Ausschussquote und Rohstoffabweichung (je Monat, Extruder, Teil) werden berechnet.
+Übernahme: `ramex.bat ablieferung-import "…\RAM Planung.xlsx"` – ein erneuter Import ersetzt nur die aus der
+Excel übernommenen Zeilen.
 
 ### Stangenlager (neu)
 
