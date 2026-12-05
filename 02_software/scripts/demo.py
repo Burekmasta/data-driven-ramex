@@ -139,6 +139,11 @@ def belegung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
             "rohre": rohre[n % 5] if laeuft else "", "werkzeugmasse": f"{8 + n % 7},{n % 10}x{18 + n}x2000" if laeuft else "",
             "rohr_info": "Neue Rohre 01.12" if n % 3 == 0 else "", "info": "Update Temperatur erl." if n % 4 == 1 else "",
             "folge_fa": f"91{n:02d}{5000 + n}", "prio": str(1 + n % 3)}, benutzer="Demo", quelle="import")
+        if laeuft:   # Teil auch in den Stammdaten (wie aus Blatt Extruderzuordnung)
+            stamm.speichere_teil(f"700{36000 + 37 * n}", material=("HS22116", "TF4215", "807NX", "HS22219")[n % 4],
+                                 verfahren="RAM-Ex", bereich_id=a.bereich_id, kunde=("Faltenbalg", "Siemens", "Conti")[n % 3],
+                                 extruder=f"{a.key}, EX{(n % 14) + 1}", werkzeug=f"{8 + n % 7},{n % 10}x{18 + n}x2000",
+                                 rohre=rohre[n % 5])
 
 
 def messplatz_aufbauen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> MessService:

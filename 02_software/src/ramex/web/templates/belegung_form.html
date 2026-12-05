@@ -14,7 +14,8 @@
         {% if w.status and w.status not in status_liste %}<option selected>{{ w.status }}</option>{% endif %}
       </select></div>
     <div class="feld"><label for="b-fa">Aktueller FA</label><input type="text" id="b-fa" name="fa" value="{{ w.fa }}" inputmode="numeric" autocomplete="off"></div>
-    <div class="feld"><label for="b-teil">Teilenummer</label><input type="text" id="b-teil" name="teilenummer" value="{{ w.teilenummer }}" autocomplete="off"></div>
+    <div class="feld"><label for="b-teil">Teilenummer</label><input type="text" id="b-teil" name="teilenummer" value="{{ w.teilenummer }}" autocomplete="off" list="b-teile"></div>
+    <p class="sek feld-hinweis" id="b-teil-info" hidden></p>
     <div class="feld"><label for="b-roh">Rohstoff</label><input type="text" id="b-roh" name="rohstoff" value="{{ w.rohstoff }}" autocomplete="off"></div>
     <div class="feld"><label for="b-rohre">Rohre</label><input type="text" id="b-rohre" name="rohre" value="{{ w.rohre }}" placeholder="z. B. 6-Fach" autocomplete="off"></div>
     <div class="feld"><label for="b-wkz">Werkzeugmaße</label><input type="text" id="b-wkz" name="werkzeugmasse" value="{{ w.werkzeugmasse }}" placeholder="z. B. 8,3x18,5x3000" autocomplete="off"></div>
@@ -29,6 +30,30 @@
   </div>
   <button class="primaer" type="submit">Speichern</button>
 </form>
+<datalist id="b-teile">{% for t in teile %}<option value="{{ t.nr }}">{{ t.kunde }}{% if t.kunde and t.werkzeug %} · {% endif %}{{ t.werkzeug }}</option>{% endfor %}</datalist>
+<script id="b-teile-daten" type="application/json">{{ teile | tojson }}</script>
+<script>
+(function () {
+  // Teil gewählt: Rohstoff, Rohre und Werkzeug aus den Stammdaten vorschlagen (nur leere Felder füllen)
+  var teile = {}; JSON.parse(document.getElementById("b-teile-daten").textContent).forEach(function (t) { teile[t.nr] = t; });
+  var feld = document.getElementById("b-teil"), info = document.getElementById("b-teil-info"), key = {{ a.key | tojson }};
+  function pruefen(fuellen) {
+    var t = teile[feld.value.trim()];
+    if (!t) { info.hidden = true; return; }
+    if (fuellen) {
+      [["b-roh", t.rohstoff], ["b-rohre", t.rohre], ["b-wkz", t.werkzeug]].forEach(function (x) {
+        var el = document.getElementById(x[0]); if (el && !el.value && x[1]) el.value = x[1];
+      });
+    }
+    var ex = t.extruder ? t.extruder.split(/,\s*/) : [];
+    info.textContent = (t.kunde ? t.kunde + " · " : "") + (ex.length ? "mögliche Extruder: " + t.extruder : "keine Extruder hinterlegt")
+      + (ex.length && ex.indexOf(key) < 0 ? " – " + key + " ist nicht dabei" : "");
+    info.hidden = false;
+  }
+  feld.addEventListener("change", function () { pruefen(true); });
+  pruefen(false);
+})();
+</script>
 
 {% if verlauf %}
 <h2>Verlauf</h2>

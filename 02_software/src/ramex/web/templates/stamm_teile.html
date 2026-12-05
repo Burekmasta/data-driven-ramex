@@ -13,14 +13,17 @@
 {% if teile %}
 <div class="tabelle-rahmen">
 <table>
-  <thead><tr><th>Teilenummer</th><th>Bezeichnung</th><th>Material</th><th>Verfahren</th><th>Messintervall</th><th>Bereich</th></tr></thead>
+  <thead><tr><th>Teilenummer</th><th>Bezeichnung</th><th>Kunde</th><th>Material</th><th>Verfahren</th><th>Extruder</th><th>Werkzeug · Rohre</th><th>Messintervall</th><th>Bereich</th></tr></thead>
   <tbody>
   {% for t in teile %}
     <tr class="{{ '' if t.AKTIV else 'inaktiv' }}">
       <td class="mono"><a href="/stammdaten/teil/{{ t.TEILENUMMER | urlencode }}">{{ t.TEILENUMMER }}</a></td>
       <td>{{ t.BEZEICHNUNG or "" }}{% if not t.AKTIV %} <span class="sek">deaktiviert</span>{% endif %}</td>
+      <td>{{ t.KUNDE or "" }}</td>
       <td>{{ t.MATERIAL or "" }}</td>
       <td>{{ t.VERFAHREN or "" }}</td>
+      <td>{{ t.EXTRUDER or "" }}</td>
+      <td>{{ t.WERKZEUG or "" }}{% if t.WERKZEUG and t.ROHRE %} · {% endif %}{{ t.ROHRE or "" }}</td>
       <td>{{ (t.PRUEF_INTERVALL_H | round(1) | string | replace(".0", "")) ~ " h" if t.PRUEF_INTERVALL_H else "24 h (Standard)" }}</td>
       <td>{{ t.BEREICH or "Alle" }}</td>
     </tr>

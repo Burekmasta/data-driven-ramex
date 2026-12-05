@@ -35,7 +35,10 @@ def belegung_router(cfg: Konfig, belegung: BelegungRepo, stamm: StammdatenRepo,
             raise HTTPException(404, "Anlage nicht gefunden")
         b = belegung.fuer(a.key)
         w = werte or {f: getattr(b, f) for f in BELEGUNG_FELDER}
-        return seite(request, "belegung_form.html", a=a, b=b, w=w, fehler=fehler, status_liste=status_liste,
+        teile = [{"nr": t["TEILENUMMER"], "rohstoff": t.get("MATERIAL") or "", "rohre": t.get("ROHRE") or "",
+                  "werkzeug": t.get("WERKZEUG") or "", "extruder": t.get("EXTRUDER") or "", "kunde": t.get("KUNDE") or ""}
+                 for t in stamm.teile(nur_aktiv=True, limit=5000)]
+        return seite(request, "belegung_form.html", a=a, b=b, w=w, fehler=fehler, status_liste=status_liste, teile=teile,
                      verlauf=belegung.verlauf(a.key), zurueck=request.query_params.get("zurueck", "/belegung"))
 
     @r.get("/belegung/{key}")

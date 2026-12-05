@@ -892,3 +892,4 @@ main:has(.belegung-raster) { max-width: 1440px; }
 .ex-belegung { margin-top: 32px; }
 .ex-bel-kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .ex-bel-kopf h2 { margin: 0 0 8px; }
+.feldliste > .feld-hinweis { margin: 0; padding: 8px 16px; font-size: 13px; border-bottom: 1px solid var(--hairline); }

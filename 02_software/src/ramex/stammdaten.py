@@ -98,6 +98,11 @@ RX_TEIL = sa.Table(
     sa.Column("BEREICH_ID", sa.Integer, sa.ForeignKey("RX_Bereich.ID")),
     # Messintervall in Stunden (MAIN_RAM Blatt "Settings"); leer = Standard (24 h)
     sa.Column("PRUEF_INTERVALL_H", sa.Float),
+    # aus RAM Planung.xlsx, Blatt "Extruderzuordnung"
+    sa.Column("KUNDE", sa.Unicode(60)),                             # Gruppe/Kunde, z. B. "Faltenbalg"
+    sa.Column("EXTRUDER", sa.Unicode(60)),                          # mögliche Extruder, z. B. "EX5, EX6"
+    sa.Column("WERKZEUG", sa.Unicode(60)),                          # Werkzeugmaße, z. B. 35,5x2000
+    sa.Column("ROHRE", sa.Unicode(40)),                             # z. B. 4-Fach lang
     sa.Column("AKTIV", sa.Boolean, nullable=False, default=True),
 )
 
@@ -105,6 +110,8 @@ STAMM_TABELLEN = [RX_ABTEILUNG, RX_DRUCKER, RX_BEREICH, RX_ANLAGE, RX_TEIL]
 # Tabellen mit Spalte ANLAGE = Kürzel; beim Umbenennen werden sie mitgezogen
 VERWEISE_AUF_ANLAGE = ("RX_Probe", "RX_StillstandGrund", "RX_Messauftrag", "RX_Rohrsatz", "RX_RohrEreignis",
                        "RX_Belegung", "RX_BelegungVerlauf", "RX_LagerReihe", "RX_LagerBuchung")
+NEUE_SPALTEN_TEIL = (("KUNDE", "NVARCHAR(60)"), ("EXTRUDER", "NVARCHAR(60)"), ("WERKZEUG", "NVARCHAR(60)"),
+                     ("ROHRE", "NVARCHAR(40)"))
 NEUE_SPALTEN = (("SAP_NR", "NVARCHAR(30)"), ("BEMERKUNG", "NVARCHAR(200)"), ("ARBEITSPLATZ", "NVARCHAR(20)"),
                 ("WERKZEUGE", "NVARCHAR(60)"))
 DRUCKER_ARTEN = ("netzwerk", "datei")
@@ -206,6 +213,7 @@ class StammdatenRepo:
         self.engine = engine
         self.label_ordner = label_ordner
         self._fehlende: set[str] | None = None    # später ergänzte Spalten, die in dieser DB (noch) fehlen
+        self._fehlende_teil: set[str] | None = None
 
     def init_tabellen(self) -> None:
         metadata.create_all(self.engine, tables=STAMM_TABELLEN)
@@ -215,7 +223,12 @@ class StammdatenRepo:
             for name, typ in NEUE_SPALTEN:
                 if name not in vorhanden:
                     c.execute(sa.text(f"ALTER TABLE RX_Anlage ADD {name} {typ} NULL"))
-        self._fehlende = None
+        vorhanden = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Teil")}
+        with self.engine.begin() as c:
+            for name, typ in NEUE_SPALTEN_TEIL:
+                if name not in vorhanden:
+                    c.execute(sa.text(f"ALTER TABLE RX_Teil ADD {name} {typ} NULL"))
+        self._fehlende = self._fehlende_teil = None
 
     def fehlende_spalten(self) -> set[str]:
         """Neue Spalten, die in einer alten Datenbank noch fehlen (ohne db-init). RAMEX läuft dann ohne sie weiter."""
@@ -226,6 +239,18 @@ class StammdatenRepo:
                 da = set()
             self._fehlende = {n for n, _ in NEUE_SPALTEN if da and n not in da}
         return self._fehlende
+
+    def fehlende_spalten_teil(self) -> set[str]:
+        if self._fehlende_teil is None:
+            try:
+                da = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Teil")}
+            except Exception:
+                da = set()
+            self._fehlende_teil = {n for n, _ in NEUE_SPALTEN_TEIL if da and n not in da}
+        return self._fehlende_teil
+
+    def _teil_spalten(self) -> list[sa.Column]:
+        return [c for c in RX_TEIL.c if c.name not in self.fehlende_spalten_teil()]
 
     def _ohne_fehlende(self, werte: dict[str, Any]) -> dict[str, Any]:
         f = self.fehlende_spalten()
@@ -260,7 +285,7 @@ class StammdatenRepo:
         return {normalisiere_teilenummer(t): float(h) for t, h in rows}
 
     def teile(self, suche: str = "", nur_aktiv: bool = False, limit: int = 500) -> list[dict[str, Any]]:
-        q = (sa.select(RX_TEIL, RX_BEREICH.c.NAME.label("BEREICH"))
+        q = (sa.select(*self._teil_spalten(), RX_BEREICH.c.NAME.label("BEREICH"))
              .outerjoin(RX_BEREICH, RX_TEIL.c.BEREICH_ID == RX_BEREICH.c.ID)
              .order_by(RX_TEIL.c.TEILENUMMER).limit(limit))
         if suche:
@@ -271,8 +296,9 @@ class StammdatenRepo:
 
     def zeile(self, tabelle: sa.Table, schluessel: Any) -> dict[str, Any] | None:
         pk = list(tabelle.primary_key.columns)[0]
+        spalten = self._teil_spalten() if tabelle is RX_TEIL else list(tabelle.c)
         with self.engine.connect() as c:
-            r = c.execute(sa.select(tabelle).where(pk == schluessel)).mappings().first()
+            r = c.execute(sa.select(*spalten).where(pk == schluessel)).mappings().first()
             return dict(r) if r else None
 
     def drucker(self, drucker_id: int | None) -> DruckerInfo | None:
@@ -494,17 +520,24 @@ class StammdatenRepo:
 
     def speichere_teil(self, teilenummer: str, *, bezeichnung: str = "", material: str = "", verfahren: str = "",
                        bereich_id: Any = None, pruef_intervall_h: Any = None, aktiv: bool = True,
-                       neu: bool = False) -> str:
+                       neu: bool = False, kunde: str | None = None, extruder: str | None = None,
+                       werkzeug: str | None = None, rohre: str | None = None) -> str:
         nr = _text(teilenummer)
         if not nr:
             raise StammdatenFehler("Teilenummer fehlt")
         if neu and self.zeile(RX_TEIL, nr) is not None:
             raise StammdatenFehler(f"Teilenummer {nr} ist bereits angelegt")
         b = int(bereich_id) if bereich_id not in (None, "", 0, "0") else None
-        return self._speichern(RX_TEIL, nr, {"BEZEICHNUNG": _text(bezeichnung), "MATERIAL": _text(material),
-                                             "VERFAHREN": _text(verfahren), "BEREICH_ID": b, "AKTIV": aktiv,
-                                             "PRUEF_INTERVALL_H": None if _text(pruef_intervall_h) == "" else
-                                             _zahl(pruef_intervall_h, "Messintervall", float, 0.5, 8760)})[0]
+        werte = {"BEZEICHNUNG": _text(bezeichnung), "MATERIAL": _text(material), "VERFAHREN": _text(verfahren),
+                 "BEREICH_ID": b, "AKTIV": aktiv,
+                 "PRUEF_INTERVALL_H": None if _text(pruef_intervall_h) == "" else
+                 _zahl(pruef_intervall_h, "Messintervall", float, 0.5, 8760)}
+        for spalte, wert, laenge in (("KUNDE", kunde, 60), ("EXTRUDER", extruder, 60), ("WERKZEUG", werkzeug, 60),
+                                     ("ROHRE", rohre, 40)):
+            if wert is not None:                # None = unverändert lassen
+                werte[spalte] = _text(wert)[:laenge]
+        f = self.fehlende_spalten_teil()
+        return self._speichern(RX_TEIL, nr, {k: v for k, v in werte.items() if k not in f})[0]
 
     # ------------------------------------------------------------------ Import
     def _id_nach_name(self, tabelle: sa.Table, name: str, **filter_: Any) -> int | None:

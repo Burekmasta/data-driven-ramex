@@ -246,4 +246,87 @@ def importiere_planung(datei: str | Path, stamm: Any, belegung: BelegungRepo, be
     return ergebnis
 
 
+# ---------------------------------------------------------------------- Teile aus Blatt "Extruderzuordnung"
+@dataclass
+class TeilZeile:
+    teilenummer: str
+    rohstoff: str
+    extruder: list[int]
+    werkzeug: str
+    rohre: str
+    gruppe: str            # Kunde/Produktgruppe (Zwischenüberschrift, z. B. "Faltenbalg")
+    insel: str             # letzte Überschrift "Insel …"
+
+
+def _extruder_nummern(wert: Any) -> list[int]:
+    """'5, 6' -> [5, 6]; Excel macht aus '1, 13' gern die Zahl 1.13 -> [1, 13]."""
+    if wert is None:
+        return []
+    out = []
+    for t in re.split(r"[^0-9]+", str(wert)):
+        if t and int(t) not in out:
+            out.append(int(t))
+    return out
+
+
+def _rohre(wert: Any) -> str:
+    return re.sub(r"\s*-\s*", "-", re.sub(r"\s+", " ", str(wert or ""))).strip()
+
+
+def lese_zuordnung(datei: str | Path, blatt: str = "Extruderzuordnung") -> list[TeilZeile]:
+    import openpyxl
+    wb = openpyxl.load_workbook(datei, data_only=True, read_only=True)
+    if blatt not in wb.sheetnames:
+        raise BelegungFehler(f"Blatt „{blatt}“ nicht gefunden")
+    out: list[TeilZeile] = []
+    gruppe = insel = ""
+    for r in wb[blatt].iter_rows(values_only=True):
+        r = list(r) + [None] * 6
+        a = r[0]
+        if a is None or str(a).strip() == "":
+            continue
+        nr = str(int(a)) if isinstance(a, float) and a.is_integer() else str(a).strip()
+        if not re.fullmatch(r"\d{5,}", nr):           # Zwischenüberschrift
+            if r[1] is None and r[2] is None:
+                if nr.lower().startswith("insel"):
+                    insel, gruppe = nr, ""
+                else:
+                    gruppe = nr
+            continue
+        out.append(TeilZeile(nr, re.sub(r"\s+", " ", str(r[1] or "")).strip(), _extruder_nummern(r[2]),
+                             re.sub(r"\s+", " ", str(r[3] or "")).strip(), _rohre(r[4]), gruppe, insel))
+    return out
+
+
+def importiere_teile(datei: str | Path, stamm: Any, verfahren: str = "RAM-Ex",
+                     material_ueberschreiben: bool = False) -> dict[str, Any]:
+    """Teile anlegen bzw. ergänzen: Rohstoff -> Material (nur wenn leer, außer material_ueberschreiben),
+    mögliche Extruder, Werkzeug, Rohre, Kunde/Gruppe. Bereich über "Insel …" bzw. den ersten Extruder.
+    Bezeichnung, Messintervall und Aktiv bleiben, wie sie sind."""
+    from .stammdaten import RX_TEIL
+    anlagen = {a.key: a for a in stamm.anlagen()}
+    bereiche = stamm.bereiche()
+    erg: dict[str, Any] = {"neu": 0, "aktualisiert": 0, "material_abweichend": []}
+    for z in lese_zuordnung(datei):
+        alt = stamm.zeile(RX_TEIL, z.teilenummer)
+        keys = [f"EX{n}" for n in z.extruder]
+        bereich_id = alt["BEREICH_ID"] if alt and alt["BEREICH_ID"] else None
+        if bereich_id is None and z.insel:
+            bereich_id = next((b["ID"] for b in bereiche if b["NAME"].lower().startswith(z.insel.lower())), None)
+        if bereich_id is None:
+            bereich_id = next((anlagen[k].bereich_id for k in keys if k in anlagen), None)
+        material = (alt or {}).get("MATERIAL") or ""
+        if z.rohstoff and material and material != z.rohstoff and not material_ueberschreiben:
+            erg["material_abweichend"].append(f"{z.teilenummer}: {material} ≠ {z.rohstoff}")
+        elif z.rohstoff:
+            material = z.rohstoff
+        stamm.speichere_teil(
+            z.teilenummer, bezeichnung=(alt or {}).get("BEZEICHNUNG") or "", material=material,
+            verfahren=(alt or {}).get("VERFAHREN") or verfahren, bereich_id=bereich_id,
+            pruef_intervall_h=(alt or {}).get("PRUEF_INTERVALL_H"), aktiv=bool(alt["AKTIV"]) if alt else True,
+            kunde=z.gruppe, extruder=", ".join(keys), werkzeug=z.werkzeug, rohre=z.rohre)
+        erg["aktualisiert" if alt else "neu"] += 1
+    return erg
+
+
 BELEGUNG_FELDER = [f.name for f in fields(Belegung) if f.name not in ("anlage", "geaendert_am", "geaendert_von")]

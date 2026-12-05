@@ -77,6 +77,12 @@ def main(argv: list[str] | None = None) -> int:
     bi = sub.add_parser("belegung-import", help="Extruderbelegung aus RAM Planung.xlsx übernehmen")
     bi.add_argument("datei")
 
+    ti = sub.add_parser("teile-import", help="Teile aus RAM Planung.xlsx (Blatt Extruderzuordnung) übernehmen")
+    ti.add_argument("datei")
+    ti.add_argument("--verfahren", default="RAM-Ex", help="für neue Teile ohne Verfahren (Standard: RAM-Ex)")
+    ti.add_argument("--material-ueberschreiben", action="store_true",
+                    help="Material durch den Rohstoff aus der Excel ersetzen, auch wenn schon eins eingetragen ist")
+
     sub.add_parser("db-check", help="Firmendatenbanken nur lesend prüfen (Tabellen, Spalten, Dezimaltrennzeichen)")
 
     ri = sub.add_parser("rohre-import", help="Rohrsätze aus Bestandsführung.accdb übernehmen")
@@ -214,6 +220,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Belegung übernommen: {', '.join(erg['uebernommen']) or '-'}")
         if erg["unbekannt"]:
             print(f"Nicht zugeordnet (Maschinennummer in den Stammdaten fehlt): {', '.join(erg['unbekannt'])}")
+    elif args.befehl == "teile-import":
+        from .belegung import importiere_teile
+        stamm.init_tabellen()
+        erg = importiere_teile(args.datei, stamm, verfahren=args.verfahren,
+                               material_ueberschreiben=args.material_ueberschreiben)
+        print(f"Teile: {erg['neu']} neu, {erg['aktualisiert']} ergänzt")
+        for x in erg["material_abweichend"]:
+            print("  Material weicht ab (nicht geändert, siehe --material-ueberschreiben):", x)
     elif args.befehl == "stammdaten-import":
         print(stamm.importiere_toml(args.datei))
     return 0

@@ -100,3 +100,42 @@ def test_belegung_im_browser(cfg, repo, stamm, bel):
     assert 'class="m-bstatus bs-steht"' in plan
     assert "Prio: bitte eine Zahl" in c.post("/belegung/EX1", data={"prio": "x"}).text
     assert c.get("/belegung/GIBTSNICHT").status_code == 404
+
+
+def zuordnung(pfad):
+    """Nachbau des Blatts Extruderzuordnung: Überschriften (Insel, Kunde) und Teilezeilen."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Extruderzuordnung"
+    for z in [(None, "Rohstoff", "Extruder", "Werkzeug", "Anzahl Rohre"), ("Insel 4",), (), ("Faltenbalg",),
+              (70045708, "807NX", "5, 6", "35,5x2000", "4-Fach lang"), (70036068, "807NX", 4, "19,4x1580", "6-Fach  kurz"),
+              ("Siemens",), (70036093, "TF4303", 1.13, "9x18x2000", "1 - Fach"), (70050497, "HS17019EM", None, "9x21,5", None)]:
+        ws.append(list(z))
+    wb.save(pfad)
+    return pfad
+
+
+def test_teile_aus_extruderzuordnung(tmp_path, stamm):
+    from ramex.belegung import importiere_teile, lese_zuordnung
+    datei = zuordnung(tmp_path / "RAM Planung.xlsx")
+    z = lese_zuordnung(datei)
+    assert [(t.teilenummer, t.extruder, t.rohre, t.gruppe, t.insel) for t in z] == [
+        ("70045708", [5, 6], "4-Fach lang", "Faltenbalg", "Insel 4"), ("70036068", [4], "6-Fach kurz", "Faltenbalg", "Insel 4"),
+        ("70036093", [1, 13], "1-Fach", "Siemens", "Insel 4"), ("70050497", [], "", "Siemens", "Insel 4")]
+    stamm.speichere_teil("70036068", bezeichnung="Faltenbalg klein", material="ANDERS", pruef_intervall_h=8, neu=True)
+    erg = importiere_teile(datei, stamm)
+    assert (erg["neu"], erg["aktualisiert"]) == (3, 1) and erg["material_abweichend"] == ["70036068: ANDERS ≠ 807NX"]
+    t = stamm.zeile(__import__("ramex.stammdaten", fromlist=["RX_TEIL"]).RX_TEIL, "70036068")
+    assert (t["BEZEICHNUNG"], t["MATERIAL"], t["PRUEF_INTERVALL_H"], t["EXTRUDER"], t["ROHRE"], t["KUNDE"]) == \
+        ("Faltenbalg klein", "ANDERS", 8, "EX4", "6-Fach kurz", "Faltenbalg")
+    neu = {x["TEILENUMMER"]: x for x in stamm.teile()}
+    assert neu["70045708"]["MATERIAL"] == "807NX" and neu["70045708"]["VERFAHREN"] == "RAM-Ex"
+    assert neu["70036093"]["EXTRUDER"] == "EX1, EX13" and neu["70036093"]["BEREICH_ID"] == stamm.anlage("EX1").bereich_id
+    importiere_teile(datei, stamm, material_ueberschreiben=True)
+    assert {x["TEILENUMMER"]: x for x in stamm.teile()}["70036068"]["MATERIAL"] == "807NX"
+
+
+def test_alte_db_ohne_neue_teilespalten(repo, stamm):
+    stamm._fehlende_teil = {"KUNDE", "EXTRUDER", "WERKZEUG", "ROHRE"}
+    stamm.speichere_teil("T-ALT", material="X", kunde="egal", neu=True)
+    assert any(t["TEILENUMMER"] == "T-ALT" for t in stamm.teile())
