@@ -163,16 +163,26 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
             offen.setdefault(p["ANLAGE"] or "", []).append(p)
         geo = kachel_geometrie({a.key: (a.pos_x, a.pos_y) for a in anlagen})
         bel = belegung.alle() if belegung is not None else {}
+        # Ohne Prozessdaten: Zeitstrahl aus dem Status der Belegung (jede Statusänderung = ein Abschnitt)
+        bel_von = jetzt - dt.timedelta(hours=UEBERSICHT_H)
+        bel_abschn = belegung.status_abschnitte([a.key for a in anlagen if not (proz[a.key] and proz[a.key][0].abschnitte)],
+                                                bel_von, jetzt) if belegung is not None else {}
         kacheln = []
         for a in anlagen:
             st = hs.status.get(a.maschinennr)
             p = proz[a.key]
             sig = p[0] if p else None
-            bild, lauf = kachelbild(sig, jetzt) if sig and sig.abschnitte else (None, None)
+            bild, lauf, bel_seit = None, None, None
+            if sig and sig.abschnitte:
+                bild, lauf = kachelbild(sig, jetzt)
+            elif bel_abschn.get(a.key):
+                ab = bel_abschn[a.key]
+                band = anteile(ab, bel_von, jetzt)
+                bild, lauf, bel_seit = Markup(zeitstrahl(band, bel_von, jetzt)), laufanteil(band), ab[-1].beginn
             kacheln.append({
                 "anlage": a, "status": st, "sig": sig,
                 "betrieb": sig.betrieb.value if sig else "unbekannt",
-                "bild": bild, "lauf": lauf, "belegung": bel.get(a.key),
+                "bild": bild, "lauf": lauf, "belegung": bel.get(a.key), "bel_seit": bel_seit,
                 "aktuell": p[2] if p else {},
                 "zustand": st.zustand.value if st else ("unbekannt" if hs.fehler else Zustand.KEINE_DATEN.value),
                 "offen": len(offen.get(a.key, [])), "rohr": eingebaut.get(a.key),
@@ -200,8 +210,11 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         return {"offene": offene_gruppiert(alle_offen), "bereich": bereich, "kacheln": kacheln, "aufgaben": aufgaben,
                 "ohne_grund": ohne_grund, "fehler": hs.fehler, "stand": hs.stand,
                 "verhaeltnis": geo["verhaeltnis"], "offen": offen, "jetzt": jetzt,
-                "laufen": sum(1 for k in kacheln if k["betrieb"] == "laeuft"),
-                "stehen": sum(1 for k in kacheln if k["sig"] and k["sig"].stillstand)}
+                "laufen": sum(1 for k in kacheln if k["betrieb"] == "laeuft"
+                              or (not k["sig"] and k["belegung"] and k["belegung"].art == "laeuft")),
+                "stehen": sum(1 for k in kacheln if (k["sig"] and k["sig"].stillstand)
+                              or (not k["sig"] and k["belegung"] and k["belegung"].art in ("steht", "nio"))),
+                "status_aus_belegung": prozess is None and any(k["belegung"] and k["belegung"].status for k in kacheln)}
 
     @r.get("/halle")
     def halle_start(request: Request):

@@ -800,6 +800,7 @@ main:has(.he) { max-width: 1440px; }
 .strahl { display: block; width: 100%; height: 100%; }
 .strahl .band { opacity: 1; }
 .strahl .band.b-unbekannt { fill: var(--hairline); }
+.strahl .band.b-nio { fill: var(--err); }
 .strahl .stunde { stroke: var(--kachel); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .9; }
 .m-teil { font-size: 9cqh; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .m-lauf { margin-left: auto; font-size: 11cqh; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -929,3 +930,5 @@ main:has(.belegung-raster) { max-width: 1440px; }
 .ab-balken span { display: block; height: 100%; background: var(--text-2); }
 .filterleiste .segment { flex: none; }
 @media (max-width: 600px) { .ab-raster { grid-template-columns: 1fr; } }
+/* Messstatus (ohne Prozessdaten): Farbe nur im Rahmen, Fläche ruhig wie alle Kacheln */
+.maschine[class*=" z-"] { background: var(--kachel); }

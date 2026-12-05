@@ -11,7 +11,7 @@
   <header class="ls-kopf">
     <div>
       <h1>{{ bereich.name }}</h1>
-      <p class="sek">{% if prozess_aktiv %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% endif %} · <a href="/belegung?bereich={{ bereich.id }}">Belegung</a> · <a href="/planung?ansicht=extruder">Planung</a> · <a href="/ablieferung">Ablieferungen</a></p>
+      <p class="sek">{% if prozess_aktiv or status_aus_belegung %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% elif status_aus_belegung %} · Strahl: Status der Belegung, letzte 8 h{% endif %} · <a href="/belegung?bereich={{ bereich.id }}">Belegung</a> · <a href="/planung?ansicht=extruder">Planung</a> · <a href="/ablieferung">Ablieferungen</a></p>
     </div>
     <div class="legende ls-legende" aria-label="Legende">
       {% if prozess_aktiv %}
@@ -22,6 +22,14 @@
       <span><i class="b-feld b-steht"></i>steht</span>
       <span><i class="m-mess-punkt mz-faellig"></i>rot: Messung fällig oder n.i.O.</span>
       {% else %}
+      {% if status_aus_belegung %}
+      <span><i class="b-feld b-laeuft"></i>läuft</span>
+      <span><i class="b-feld b-aufheizen"></i>Anlauf</span>
+      <span><i class="b-feld b-bereit"></i>Prüfung</span>
+      <span><i class="b-feld b-steht"></i>steht</span>
+      <span class="trenner"></span>
+      <span>Rahmen:</span>
+      {% endif %}
       <span><span class="punkt z-keine_daten"></span>Neuer FA</span>
       <span><span class="punkt z-io"></span>i.O.</span>
       <span><span class="punkt z-nio"></span>n.i.O. / fällig</span>
@@ -45,6 +53,8 @@
             <span class="m-key">{{ a.key }}</span>
             {% if sig %}
             <span class="m-betrieb"><span class="m-btext">{{ sig.betrieb.text }}</span>{% if sig.seit %}<span class="m-dauer">&nbsp;· {% if sig.seit_offen %}&gt; 24 h{% else %}{{ (jetzt - sig.seit) | dauer_kurz }}{% endif %}</span>{% endif %}</span>
+            {% elif k.belegung and k.belegung.status %}
+            <span class="m-betrieb"><span class="m-btext">{{ k.belegung.status }}</span>{% if k.bel_seit %}<span class="m-dauer">&nbsp;· {{ (jetzt - k.bel_seit) | dauer_kurz }}</span>{% endif %}</span>
             {% else %}<span class="m-betrieb mono">{{ a.maschinennr }}</span>{% endif %}
             <span class="m-chips">
               {% if sig and sig.anlauf %}<span class="m-chip anlauf">Anlauf</span>{% endif %}
@@ -57,7 +67,7 @@
               {% if sig.grund %}<span class="m-grund">{{ sig.grund }}</span>{% else %}<span class="m-grund fehlt">Grund fehlt</span>{% endif %}
             {% elif sig and sig.stabil in ("unruhig", "stark") %}
               <span class="m-stabil s-{{ sig.stabil }}">{{ "schwankt stark" if sig.stabil == "stark" else "schwankt" }}</span>
-            {% elif k.belegung and k.belegung.status and k.belegung.art != "laeuft" %}
+            {% elif sig and k.belegung and k.belegung.status and k.belegung.art != "laeuft" %}
               <span class="m-bstatus bs-{{ k.belegung.art }}">{{ k.belegung.status }}</span>
             {% elif k.belegung and k.belegung.teilenummer %}
               <span class="m-teil">Teil {{ k.belegung.teilenummer }}</span>

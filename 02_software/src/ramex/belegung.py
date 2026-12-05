@@ -73,6 +73,33 @@ def status_art(status: str) -> str:
     return "steht"
 
 
+# Farbe im Zeitstrahl der Kachel (dieselben Klassen wie bei Prozessdaten, dazu n.i.O.)
+STRAHL_KLASSE = {"laeuft": "laeuft", "anlauf": "aufheizen", "pruefung": "bereit", "nio": "nio", "steht": "steht",
+                 "": "unbekannt"}
+
+
+@dataclass
+class _Klasse:
+    value: str
+
+
+@dataclass
+class StatusAbschnitt:
+    """Zeitraum mit demselben Belegungs-Status – für Zeitstrahl und Laufzeitanteil ohne Prozessdaten."""
+    von: dt.datetime
+    bis: dt.datetime
+    status: str
+    beginn: dt.datetime            # tatsächlicher Beginn (kann vor dem Fenster liegen)
+
+    @property
+    def art(self) -> str:
+        return status_art(self.status)
+
+    @property
+    def betrieb(self) -> _Klasse:
+        return _Klasse(STRAHL_KLASSE[self.art])
+
+
 @dataclass
 class Belegung:
     anlage: str
@@ -157,6 +184,33 @@ class BelegungRepo:
                 ANLAGE=anlage, ZEIT=zeit, BENUTZER=benutzer[:100] or None, QUELLE=quelle[:20],
                 **{n: stand[n] for n, _ in _FELDER}, PRIO=stand["PRIO"]))
         return True
+
+    def status_abschnitte(self, anlagen: list[str], von: dt.datetime, bis: dt.datetime) -> dict[str, list[StatusAbschnitt]]:
+        """Je Anlage die Status-Abschnitte im Fenster [von, bis] aus dem Verlauf. Vor dem ersten bekannten
+        Stand gibt es keinen Abschnitt (im Strahl grau = unbekannt)."""
+        if not anlagen:
+            return {}
+        q = (sa.select(RX_BELEGUNG_VERLAUF.c.ANLAGE, RX_BELEGUNG_VERLAUF.c.ZEIT, RX_BELEGUNG_VERLAUF.c.STATUS)
+             .where(RX_BELEGUNG_VERLAUF.c.ANLAGE.in_(anlagen), RX_BELEGUNG_VERLAUF.c.ZEIT <= bis)
+             .order_by(RX_BELEGUNG_VERLAUF.c.ANLAGE, RX_BELEGUNG_VERLAUF.c.ZEIT, RX_BELEGUNG_VERLAUF.c.ID))
+        staende: dict[str, list[tuple[dt.datetime, str]]] = {}
+        with self.engine.connect() as c:
+            for anlage, zeit, status in c.execute(q):
+                liste = staende.setdefault(anlage, [])
+                status = status or ""
+                if liste and liste[-1][1] == status:      # nur FA o. Ä. geändert -> derselbe Abschnitt
+                    continue
+                liste.append((zeit, status))
+        out: dict[str, list[StatusAbschnitt]] = {}
+        for anlage, liste in staende.items():
+            abschn = []
+            for i, (zeit, status) in enumerate(liste):
+                ende = liste[i + 1][0] if i + 1 < len(liste) else bis
+                if ende <= von or not status:
+                    continue
+                abschn.append(StatusAbschnitt(max(zeit, von), min(ende, bis), status, zeit))
+            out[anlage] = abschn
+        return out
 
     def verlauf(self, anlage: str, limit: int = 30) -> list[dict[str, Any]]:
         with self.engine.connect() as c:

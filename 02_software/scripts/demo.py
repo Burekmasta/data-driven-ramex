@@ -2,6 +2,7 @@
 
     python scripts/demo.py            -> http://localhost:8765
     python scripts/demo.py --netz     -> auch vom iPhone im selben WLAN: http://<IP des Rechners>:8765
+    python scripts/demo.py --ohne-prozessdaten  -> Hallenplan nur mit Belegung/Messstatus (wie heute in der Firma)
 Labels landen als .zpl in demo/labels, Mails als .eml in demo/mails.
 Stammdaten (/stammdaten): Passwort "demo", Benutzername beliebig.
 """
@@ -135,12 +136,20 @@ def belegung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
         stamm.setze_anlage_felder(a.key, arbeitsplatz=f"180{n:02d}", werkzeuge="1/4/6/10/12-Fach")
         st = status.get(n, "Läuft")
         laeuft = st not in ("Steht",)
+        jetzt = dt.datetime.now()
+        # Verlauf der letzten Stunden, damit der Zeitstrahl auch ohne Prozessdaten etwas zeigt
+        bel.speichern(a.key, {"status": "Läuft"}, benutzer="Demo", zeit=jetzt - dt.timedelta(hours=10))
+        if n % 4 == 2 and st == "Läuft":
+            bel.speichern(a.key, {"status": "Werkzeugwechsel"}, benutzer="Demo", zeit=jetzt - dt.timedelta(hours=5))
+            bel.speichern(a.key, {"status": "Anlauf neuer FA"}, benutzer="Demo", zeit=jetzt - dt.timedelta(hours=4))
+            bel.speichern(a.key, {"status": "Läuft"}, benutzer="Demo", zeit=jetzt - dt.timedelta(hours=3, minutes=20))
+        seit = jetzt - dt.timedelta(hours=1 + n % 5, minutes=10 * (n % 6)) if st != "Läuft" else jetzt
         bel.speichern(a.key, {
             "status": st, "fa": f"90{n:02d}{4711 + n}" if laeuft else "", "teilenummer": f"700{36000 + 37 * n}" if laeuft else "",
             "rohstoff": ("HS22116", "TF4215", "807NX", "HS22219")[n % 4] if laeuft else "",
             "rohre": rohre[n % 5] if laeuft else "", "werkzeugmasse": f"{8 + n % 7},{n % 10}x{18 + n}x2000" if laeuft else "",
             "rohr_info": "Neue Rohre 01.12" if n % 3 == 0 else "", "info": "Update Temperatur erl." if n % 4 == 1 else "",
-            "folge_fa": f"91{n:02d}{5000 + n}", "prio": str(1 + n % 3)}, benutzer="Demo", quelle="import")
+            "folge_fa": f"91{n:02d}{5000 + n}", "prio": str(1 + n % 3)}, benutzer="Demo", quelle="import", zeit=seit)
         if laeuft:   # Teil auch in den Stammdaten (wie aus Blatt Extruderzuordnung)
             stamm.speichere_teil(f"700{36000 + 37 * n}", material=("HS22116", "TF4215", "807NX", "HS22219")[n % 4],
                                  verfahren="RAM-Ex", bereich_id=a.bereich_id, kunde=("Faltenbalg", "Siemens", "Conti")[n % 3],
@@ -282,5 +291,7 @@ if __name__ == "__main__":
     still = StillstandRepo(repo.engine)
     still.init_tabellen()
     still.setze("EX7", "Kein Auftrag", zeit=dt.datetime.now() - dt.timedelta(hours=20), benutzer="Demo")
+    if "--ohne-prozessdaten" in sys.argv:    # so sieht es heute in der Firma aus (noch kein PM Quality Live)
+        prozess = None
     uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre, demo=True, prozess=prozess),
                 host="0.0.0.0" if "--netz" in sys.argv else "127.0.0.1", port=8765)

@@ -97,7 +97,7 @@ def test_belegung_im_browser(cfg, repo, stamm, bel):
     assert r.status_code == 303 and "beleg_ok" in r.headers["location"]
     assert "Werkzeugwechsel" in c.get("/belegung").text
     plan = c.get(f"/halle/{stamm.anlage('EX1').bereich_id}").text
-    assert 'class="m-bstatus bs-steht"' in plan
+    assert '<span class="m-btext">Werkzeugwechsel</span>' in plan          # ohne Prozessdaten: Status im Kopf
     assert "Prio: bitte eine Zahl" in c.post("/belegung/EX1", data={"prio": "x"}).text
     assert c.get("/belegung/GIBTSNICHT").status_code == 404
 
@@ -139,3 +139,30 @@ def test_alte_db_ohne_neue_teilespalten(repo, stamm):
     stamm._fehlende_teil = {"KUNDE", "EXTRUDER", "WERKZEUG", "ROHRE"}
     stamm.speichere_teil("T-ALT", material="X", kunde="egal", neu=True)
     assert any(t["TEILENUMMER"] == "T-ALT" for t in stamm.teile())
+
+
+def test_status_abschnitte(bel):
+    import datetime as dt
+    t0 = dt.datetime(2026, 12, 5, 0, 0)
+    bel.speichern("EX1", {"status": "Läuft"}, zeit=t0)
+    bel.speichern("EX1", {"fa": "123"}, zeit=t0 + dt.timedelta(hours=3))           # gleicher Status
+    bel.speichern("EX1", {"status": "Werkzeugwechsel"}, zeit=t0 + dt.timedelta(hours=6))
+    bel.speichern("EX1", {"status": "Anlauf neuer FA"}, zeit=t0 + dt.timedelta(hours=7))
+    ab = bel.status_abschnitte(["EX1", "EX9"], t0 + dt.timedelta(hours=2), t0 + dt.timedelta(hours=8))
+    assert [(a.status, a.von.hour, a.bis.hour) for a in ab["EX1"]] == [("Läuft", 2, 6), ("Werkzeugwechsel", 6, 7),
+                                                                      ("Anlauf neuer FA", 7, 8)]
+    assert ab["EX1"][0].beginn == t0 and ab["EX1"][1].betrieb.value == "steht" and "EX9" not in ab
+
+
+def test_kachel_strahl_aus_belegung_ohne_prozessdaten(cfg, repo, stamm, bel):
+    import datetime as dt
+    stamm.speichere_anlage("EX1", name="Extruder 1", bereich_id=stamm.anlage("EX1").bereich_id,
+                           pruefungen=["Flachzug"], pos_x=10, pos_y=10)
+    jetzt = dt.datetime.now()
+    bel.speichern("EX1", {"status": "Läuft", "teilenummer": "70064858"}, zeit=jetzt - dt.timedelta(hours=6))
+    bel.speichern("EX1", {"status": "Werkzeugwechsel"}, zeit=jetzt - dt.timedelta(hours=2))
+    c = TestClient(create_app(cfg, repo, stamm))
+    plan = c.get(f"/halle/{stamm.anlage('EX1').bereich_id}").text
+    assert 'class="strahl"' in plan and "Strahl: Status der Belegung" in plan
+    assert ">Werkzeugwechsel</span>" in plan and "2 h" in plan and "67 %" in plan
+    assert "<b>0</b> laufen · <b>1</b> stehen" in plan
