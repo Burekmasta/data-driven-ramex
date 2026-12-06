@@ -403,6 +403,34 @@ class LagerRepo:
                 ABGANG_GRUND=grund.strip()[:100] or None))
         return n
 
+    def inhalt(self, lager_id: int, ziele: list[str]) -> list[Buchung]:
+        """Alle Buchungen in den gewählten Fächern ('2-5') bzw. auf dem Wagen ('wagen')."""
+        faecher = set()
+        wagen = False
+        for z in ziele:
+            z = z.strip().lower()
+            if z == "wagen":
+                wagen = True
+            elif "-" in z:
+                r, s = z.split("-", 1)
+                if r.isdigit() and s.isdigit():
+                    faecher.add((int(r), int(s)))
+        return [b for b in self.bestand(lager_id)
+                if (b.ort == "fach" and (b.reihe, b.spalte) in faecher) or (b.ort == "wagen" and wagen)]
+
+    def abliefern(self, lager_id: int, ziele: list[str], *, benutzer: str = "") -> list[Buchung]:
+        """Inhalt der gewählten Fächer als abgeliefert buchen – die Fächer sind danach leer."""
+        inhalt = self.inhalt(lager_id, ziele)
+        if not inhalt:
+            raise LagerFehler("In den gewählten Fächern liegt nichts")
+        jetzt = dt.datetime.now()
+        with self.engine.begin() as c:
+            for b in inhalt:
+                c.execute(RX_LAGER_BUCHUNG.update().where(RX_LAGER_BUCHUNG.c.ID == b.id,
+                                                          RX_LAGER_BUCHUNG.c.ORT.in_(IM_LAGER)).values(
+                    ORT="entnommen", ABGANG_AM=jetzt, ABGANG_VON=benutzer[:100] or None, ABGANG_GRUND="Ablieferung"))
+        return inhalt
+
     def zaehlung(self, lager_id: int, reihe: int, spalte: int, stueck: int, quelle: str = "kamera") -> str:
         """Gezählte Stückzahl eines Fachs übernehmen (vorbereitet für Kamera/KI). Abweichung wird bei der
         jüngsten Buchung des Fachs korrigiert; ein leeres Fach mit Zählung > 0 kann nicht zugeordnet werden."""

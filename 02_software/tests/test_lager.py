@@ -129,3 +129,36 @@ def test_probe_aus_transfer_und_spaeter_angelegt(repo, lager, lid):
     assert f.status == "nio" and f.buchungen[0].probeid == "P0999001"          # nachträglich zugeordnet
     b2 = lager.einlagern(lid, reihe=1, spalte=2, anlage="EX1", teilenummer="T-FRR", charge="C9", stueck=2)
     assert lager.buchung(b2).probeid == "P0999001"                             # sofort gefunden
+
+
+def test_mehrere_faecher_abliefern(cfg, repo, stamm, lager, lid):
+    from ramex.ablieferung import AblieferungRepo
+    from ramex.planung import PlanungRepo
+    ab, plan = AblieferungRepo(repo.rx_engine), PlanungRepo(repo.rx_engine)
+    ab.init_tabellen(), plan.init_tabellen()
+    plan.speichern("4711", {"teilenummer": "T-FRR", "anlage": "EX1", "menge": "16"})
+    pid = _probe(cfg, repo, stamm, charge="C1")
+    with repo.rx_transaktion() as c:                                  # alles i.O.
+        for a in repo.pruefauftraege(pid):
+            repo.setze_pruefauftrag(c, pid, a["PRUEFMETHODE"], "io", "17469", "")
+    for s in (1, 2):
+        lager.einlagern(lid, reihe=1, spalte=s, anlage="EX1", teilenummer="T-FRR", charge="C1", auftrag="4711", stueck=4)
+    lager.einlagern(lid, reihe=None, spalte=None, anlage="EX1", teilenummer="T-X", charge="ohne", stueck=1)  # Wagen, ohne Probe
+    c = TestClient(create_app(cfg, repo, stamm))
+    seite = c.get(f"/lager/{lid}").text
+    assert 'data-fach="1-1"' in seite and "Mehrere auswählen" in seite
+    r = c.post(f"/lager/{lid}/abliefern", data={"faecher": "1-1,1-2", "abschliessen": "1"}, follow_redirects=False)
+    assert r.status_code == 303 and "Abgeliefert" in r.headers["location"]            # alles frei -> sofort
+    assert lager.faecher(lid)[(1, 1)].status == "leer" and lager.faecher(lid)[(1, 2)].status == "leer"
+    a = ab.liste()[0]
+    assert (a["FA"], a["MENGE"], a["TEILLIEFERUNG"]) == ("4711", 16.0, False) and "aus Lager: 1-1, 1-2" in a["BEMERKUNG"]
+    assert plan.auftrag("4711").erledigt_am is not None                               # FA abgeschlossen
+    r = c.post(f"/lager/{lid}/abliefern", data={"faecher": "wagen"})                   # ohne Freigabe -> Rückfrage
+    assert "Wirklich abliefern?" in r.text and "Trotzdem alles abliefern" in r.text
+    assert "Nur freigegebene" not in r.text                                         # nur der Wagen gewählt
+    assert sum(b.stueck for b in lager.kennzahlen(lid)["wagen"]) == 1                 # noch nichts gebucht
+    r = c.post(f"/lager/{lid}/abliefern", data={"faecher": "wagen", "bestaetigt": "1"}, follow_redirects=False)
+    assert r.status_code == 303 and lager.kennzahlen(lid)["wagen"] == []
+    neu = ab.liste(suche="T-X")[0]
+    assert "OHNE FREIGABE" in neu["BEMERKUNG"] and neu["TEILLIEFERUNG"] is True
+    assert "Bitte Fächer" in c.post(f"/lager/{lid}/abliefern", data={"faecher": "3-3"}).text

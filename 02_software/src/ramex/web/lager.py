@@ -49,8 +49,37 @@ def _fach_param(wert: str) -> tuple[int, int] | None:
         return None
 
 
+def ablieferung_aus_lager(inhalt: list[Any], *, einheit: str, abschliessen: bool, ablieferung: Any, planung: Any,
+                          benutzer: str) -> list[str]:
+    """Je FA (sonst je Teil/Charge) eine Ablieferung anlegen. Gibt Kurztexte für die Meldung zurück."""
+    gruppen: dict[tuple[str, str, str], list[Any]] = {}
+    for b in inhalt:
+        gruppen.setdefault((b.auftrag, b.teilenummer, b.anlage), []).append(b)
+    texte = []
+    for (fa, teil, anlage), bs in gruppen.items():
+        meter = sum(b.meter for b in bs)
+        stueck = sum(b.stueck for b in bs)
+        menge = meter if einheit == "meter" else stueck
+        ohne_io = [b for b in bs if b.status != "io"]
+        faecher = ", ".join(sorted({"Wagen" if b.ort == "wagen" else f"{b.reihe}-{b.spalte}" for b in bs}))
+        bem = f"aus Lager: {faecher} · {stueck} Stk / {meter:g} m"
+        chargen = sorted({b.charge for b in bs if b.charge})
+        if chargen:
+            bem += f" · Ch. {', '.join(chargen)}"
+        if ohne_io:
+            bem += f" · OHNE FREIGABE ({', '.join(sorted({b.status for b in ohne_io}))})"
+        if ablieferung is not None:
+            ablieferung.speichern(None, {"fa": fa, "teilenummer": teil, "anlage": anlage, "menge": menge,
+                                         "ausschuss": 0, "teillieferung": not abschliessen, "bemerkung": bem,
+                                         "name": benutzer}, benutzer=benutzer)
+        if abschliessen and fa and planung is not None and planung.auftrag(fa) is not None:
+            planung.erledigen(fa, True, benutzer)
+        texte.append(f"{'FA ' + fa if fa else 'Teil ' + teil}: {stueck} Stk / {meter:g} m")
+    return texte
+
+
 def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Repository,
-                 seite: Callable[..., Any]) -> APIRouter:
+                 seite: Callable[..., Any], ablieferung: Any = None, planung: Any = None) -> APIRouter:
     r = APIRouter()
     admin = admin_abhaengigkeit(cfg)
 
@@ -188,6 +217,36 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
             return ansicht(request, lager_id, w["fach"], fehler=str(e))
         return RedirectResponse(f"/lager/{lager_id}?fach={quote(w['fach'])}&m=lager_ok&t={quote(text)}#fach",
                                 status_code=303)
+
+    @r.post("/lager/{lager_id}/abliefern")
+    async def abliefern(request: Request, lager_id: int):
+        """Mehrere Fächer auf einmal abliefern. Ist nicht alles geprüft und i.O., erst nachfragen."""
+        f = await request.form()
+        ziele = [z for z in str(f.get("faecher", "")).split(",") if z.strip()]
+        abschliessen = bool(f.get("abschliessen"))
+        lg = lager.lager(lager_id)
+        if lg is None:
+            raise HTTPException(404, "Lager nicht gefunden")
+        inhalt = lager.inhalt(lager_id, ziele)
+        if not inhalt:
+            return ansicht(request, lager_id, fehler="Bitte Fächer mit Inhalt auswählen")
+        nicht_frei = [b for b in inhalt if b.status != "io"]
+        if nicht_frei and not f.get("bestaetigt"):
+            def ziel(b: Any) -> str:
+                return "wagen" if b.ort == "wagen" else f"{b.reihe}-{b.spalte}"
+            gesperrt = {ziel(b) for b in nicht_frei}
+            nur_frei = sorted({ziel(b) for b in inhalt} - gesperrt)     # Fächer, in denen alles freigegeben ist
+            return seite(request, "lager_abliefern.html", lg=lg, inhalt=inhalt, nicht_frei=nicht_frei,
+                         ziele=",".join(ziele), nur_frei=",".join(nur_frei), abschliessen=abschliessen,
+                         status_text=STATUS_TEXT, einheit=cfg.lager_ablieferung_einheit)
+        try:
+            lager.abliefern(lager_id, ziele, benutzer=bediener(request))
+        except LagerFehler as e:
+            return ansicht(request, lager_id, fehler=str(e))
+        texte = ablieferung_aus_lager(inhalt, einheit=cfg.lager_ablieferung_einheit, abschliessen=abschliessen,
+                                      ablieferung=ablieferung, planung=planung, benutzer=bediener(request))
+        text = "Abgeliefert: " + "; ".join(texte) + (" – ohne Freigabe!" if nicht_frei else "")
+        return RedirectResponse(f"/lager/{lager_id}?m=lager_ok&t={quote(text)}", status_code=303)
 
     # -------------------------------------------------------------- API (Kamera, LED-Steuerung)
     def api_schluessel(x_api_key: str | None = Header(default=None)) -> None:

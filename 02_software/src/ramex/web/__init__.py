@@ -164,7 +164,6 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         lager.init_tabellen()      # neue Tabellen RX_Lager* (ohne DDL-Rechte: vorher db-init)
     except Exception as e:
         log.warning("Lagertabellen nicht angelegt (%s) – bitte ramex db-init ausführen", e)
-    app.include_router(lager_router(cfg, lager, stamm, repo, seite))
     from ..belegung import BelegungRepo
     from .belegung import belegung_router
     belegung: BelegungRepo | None = BelegungRepo(repo.rx_engine)
@@ -195,6 +194,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         app.include_router(planung_router(cfg, planung, stamm, belegung, seite, ablieferung=ablieferung, mess=mess))
     if ablieferung is not None:
         app.include_router(ablieferung_router(cfg, ablieferung, stamm, planung, seite))
+    app.include_router(lager_router(cfg, lager, stamm, repo, seite, ablieferung=ablieferung, planung=planung))
     halle = halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
                          prozess=prozess, still=still, mw=getattr(mess, "mw", None),
                          spc=getattr(mess, "spc", None), belegung=belegung, lager=lager, planung=planung)

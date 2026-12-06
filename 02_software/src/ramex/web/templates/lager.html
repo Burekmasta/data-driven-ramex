@@ -8,7 +8,8 @@
   <text class="w-reihe sek" x="-0.6" y="{{ geo.reihe_y[rh.nr] + 0.62 }}" text-anchor="end">{% if rh.stueck %}{{ rh.stueck }} Stk · {{ "%.0f" | format(rh.meter) }} m{% elif rh.anlage %}{{ rh.anlage }}{% endif %}</text>
   {% endfor %}{% endif %}
   {% for (rr, ss), f in faecher.items() %}{% set p = geo.punkte[(rr, ss)] %}
-  <a href="?fach={{ rr }}-{{ ss }}#fach" class="w-fach s-{{ f.status }}{{ ' gewaehlt' if gewaehlt == (rr, ss) }}">
+  <a href="?fach={{ rr }}-{{ ss }}#fach" class="w-fach s-{{ f.status }}{{ ' gewaehlt' if gewaehlt == (rr, ss) }}"
+     data-fach="{{ rr }}-{{ ss }}" data-stueck="{{ f.stueck }}" data-meter="{{ f.meter }}" data-status="{{ f.status }}">
     <title>Fach {{ rr }}-{{ ss }}: {% if f.buchungen %}{{ f.stueck }} Stk – {{ "%.0f" | format(f.meter) }} m · {{ status_text[f.status] }}{% else %}leer{% endif %}</title>
     <circle cx="{{ p[0] }}" cy="{{ p[1] }}" r="0.92"/>
     {% if f.stueck %}<text x="{{ p[0] }}" y="{{ p[1] + 0.22 }}" text-anchor="middle" class="w-zahl">{{ f.stueck }}</text>{% endif %}
@@ -38,13 +39,19 @@
 </div>
 
 <div class="lager-haupt">
-  <section class="lager-plan">
+  <section class="lager-plan" id="lager-plan">
+    <div class="lager-werkzeug">
+      <button type="button" class="sekundaer" id="auswahl-start">Mehrere auswählen</button>
+      <span class="sek" id="auswahl-hinweis" hidden>Fächer antippen, die abgeliefert werden sollen.</span>
+    </div>
     <div class="wabe-rahmen">
       {{ wabe(true) }}
       {{ wabe(false) }}
     </div>
     <div class="lager-unten">
-      <a href="?fach=wagen#fach" class="wagen{{ ' gewaehlt' if gewaehlt == 'wagen' }}">
+      {% set ws = "nio" if k.wagen | selectattr("status", "equalto", "nio") | list else ("ausstehend" if k.wagen | rejectattr("status", "equalto", "io") | list else "io") %}
+      <a href="?fach=wagen#fach" class="wagen{{ ' gewaehlt' if gewaehlt == 'wagen' }}"
+         data-fach="wagen" data-stueck="{{ k.wagen | sum(attribute='stueck') }}" data-meter="{{ k.wagen | sum(attribute='meter') }}" data-status="{{ ws if k.wagen else 'leer' }}">
         <span>Wagen</span>
         <span class="sek">{% if k.wagen %}{{ menge(k.wagen | sum(attribute='stueck'), k.wagen | sum(attribute='meter')) }}{% else %}leer{% endif %}</span>
       </a>
@@ -57,6 +64,16 @@
       </div>
     </div>
   </section>
+
+  <form method="post" action="/lager/{{ lg.ID }}/abliefern" class="abliefer-leiste" id="abliefer-leiste" hidden>
+    <input type="hidden" name="faecher" id="abliefer-faecher">
+    <div class="al-text"><b id="al-summe">0 Fächer</b><span class="sek" id="al-warnung"></span></div>
+    <label class="check al-check"><input type="checkbox" name="abschliessen" value="1"> FA damit abgeschlossen</label>
+    <div class="al-knoepfe">
+      <button type="button" class="sekundaer" id="auswahl-ende">Abbrechen</button>
+      <button type="submit" class="primaer" id="al-abliefern" disabled>Abliefern</button>
+    </div>
+  </form>
 
   <aside class="lager-seite" id="fach">
     {% if gewaehlt %}
@@ -155,4 +172,48 @@
 </table>
 </div>
 {% endif %}
+<script>
+(function () {
+  var plan = document.getElementById("lager-plan"), leiste = document.getElementById("abliefer-leiste");
+  if (!plan || !leiste) return;
+  var gewaehlt = {};
+  function elemente(f) { return document.querySelectorAll('[data-fach="' + f + '"]'); }
+  function zeigen() {
+    var faecher = Object.keys(gewaehlt), stk = 0, m = 0, offen = 0, nio = 0;
+    faecher.forEach(function (f) {
+      var e = elemente(f)[0]; stk += +e.dataset.stueck; m += +e.dataset.meter;
+      if (e.dataset.status === "nio") nio++; else if (e.dataset.status !== "io") offen++;
+    });
+    document.getElementById("al-summe").textContent = faecher.length + (faecher.length === 1 ? " Fach" : " Fächer") +
+      " · " + stk + " Stk · " + Math.round(m) + " m";
+    var w = [];
+    if (nio) w.push(nio + " mit Prüfung n.i.O.");
+    if (offen) w.push(offen + " ohne Freigabe");
+    document.getElementById("al-warnung").textContent = w.length ? " – " + w.join(", ") : "";
+    document.getElementById("abliefer-faecher").value = faecher.join(",");
+    document.getElementById("al-abliefern").disabled = !faecher.length;
+  }
+  function modus(an) {
+    plan.classList.toggle("auswahl-modus", an);
+    leiste.hidden = !an;
+    document.getElementById("auswahl-hinweis").hidden = !an;
+    document.getElementById("auswahl-start").hidden = an;
+    if (!an) { gewaehlt = {}; document.querySelectorAll(".markiert").forEach(function (e) { e.classList.remove("markiert"); }); }
+    zeigen();
+  }
+  document.getElementById("auswahl-start").addEventListener("click", function () { modus(true); });
+  document.getElementById("auswahl-ende").addEventListener("click", function () { modus(false); });
+  plan.addEventListener("click", function (ev) {
+    if (!plan.classList.contains("auswahl-modus")) return;
+    var e = ev.target.closest("[data-fach]");
+    if (!e) return;
+    ev.preventDefault();
+    if (!+e.dataset.stueck) return;                    // leeres Fach: nichts abzuliefern
+    var f = e.dataset.fach, an = !gewaehlt[f];
+    if (an) gewaehlt[f] = true; else delete gewaehlt[f];
+    elemente(f).forEach(function (x) { x.classList.toggle("markiert", an); });
+    zeigen();
+  });
+})();
+</script>
 {% endblock %}

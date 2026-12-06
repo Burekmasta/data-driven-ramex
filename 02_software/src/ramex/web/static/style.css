@@ -1019,3 +1019,22 @@ main:has(.belegung-raster) { max-width: 1440px; }
 .ls-todo li.a-err .a-punkt { background: var(--err); }
 .ls-todo li.a-warn .a-punkt { background: var(--warn); }
 .m-chip.labor { color: var(--accent); }
+
+/* Lager: mehrere Fächer abliefern */
+.lager-werkzeug { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.auswahl-modus .w-fach { cursor: pointer; }
+.w-fach.markiert circle { stroke: var(--accent); stroke-width: .26; }
+.w-fach.markiert .w-zahl { fill: #fff; text-decoration: underline; }
+.wagen.markiert { border-color: var(--accent); }
+.abliefer-leiste { position: sticky; bottom: 12px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+                   margin: 16px 0; padding: 14px 18px; border-radius: var(--r-l); background: var(--bg); box-shadow: var(--shadow);
+                   border: 1px solid var(--hairline); grid-column: 1 / -1; }
+.abliefer-leiste[hidden] { display: none; }
+.al-text { flex: 1 1 240px; }
+.al-text .sek { color: var(--warn); font-weight: 600; }
+.al-check { margin: 0; }
+.al-knoepfe { display: flex; gap: 8px; }
+tr.al-problem td { color: var(--text); }
+button.gefahr-voll { background: var(--err); }
+@media (prefers-color-scheme: dark) { .abliefer-leiste { background: #1c1c1e; } }
+@media (max-width: 600px) { .abliefer-leiste { bottom: calc(60px + env(safe-area-inset-bottom)); } .al-knoepfe { width: 100%; } .al-knoepfe button { flex: 1; } }

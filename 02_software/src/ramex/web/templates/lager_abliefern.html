@@ -1,0 +1,31 @@
+{% extends "basis.html" %}
+{% block titel %}Abliefern – {{ lg.NAME }}{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/lager/{{ lg.ID }}">{{ lg.NAME }}</a></p>
+<h1>Wirklich abliefern?</h1>
+<p class="meldung warn">{{ nicht_frei | length }} von {{ inhalt | length }} Buchungen sind nicht freigegeben – die Prüfung ist n.i.O. oder noch nicht da.</p>
+<div class="tabelle-rahmen"><table>
+  <thead><tr><th>Fach</th><th>Teil</th><th>FA</th><th>Charge</th><th class="zahl">Stück</th><th class="zahl">Meter</th><th>Prüfung</th></tr></thead>
+  <tbody>{% for b in inhalt %}
+    <tr class="{{ 'al-problem' if b.status != 'io' }}"><td>{{ "Wagen" if b.ort == "wagen" else b.reihe ~ "-" ~ b.spalte }}</td><td class="mono">{{ b.teilenummer }}</td>
+      <td class="mono">{{ b.auftrag or "–" }}</td><td>{{ b.charge or "–" }}</td><td class="zahl">{{ b.stueck }}</td><td class="zahl">{{ "%g" | format(b.meter) }}</td>
+      <td><span class="status-text s-{{ b.status }}"><i class="l-punkt s-{{ b.status }}"></i>{{ status_text[b.status] }}</span>{% if b.status != "io" and b.pruef_text %}<br><span class="sek">{{ b.pruef_text }}</span>{% endif %}</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+<form method="post" action="/lager/{{ lg.ID }}/abliefern" class="leiste">
+  <input type="hidden" name="faecher" value="{{ ziele }}">
+  <input type="hidden" name="bestaetigt" value="1">
+  {% if abschliessen %}<input type="hidden" name="abschliessen" value="1">{% endif %}
+  <a class="knopf sekundaer" href="/lager/{{ lg.ID }}">Abbrechen</a>
+  <button class="primaer gefahr-voll" type="submit">Trotzdem alles abliefern</button>
+</form>
+{% if nur_frei %}
+<form method="post" action="/lager/{{ lg.ID }}/abliefern" class="leiste">
+  <input type="hidden" name="faecher" value="{{ nur_frei }}">
+  {% if abschliessen %}<input type="hidden" name="abschliessen" value="1">{% endif %}
+  <button class="primaer" type="submit">Nur freigegebene abliefern ({{ nur_frei.split(",") | length }} {{ "Fach" if nur_frei.split(",") | length == 1 else "Fächer" }})</button>
+  <span class="sek">Die übrigen Fächer bleiben im Lager.</span>
+</form>
+{% endif %}
+<p class="sek">Die Ablieferung wird mit dem Vermerk „OHNE FREIGABE“ gespeichert, die Fächer werden geleert.</p>
+{% endblock %}
