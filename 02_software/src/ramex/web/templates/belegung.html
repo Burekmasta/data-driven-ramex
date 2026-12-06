@@ -1,12 +1,13 @@
 {% extends "basis.html" %}
 {% block titel %}Belegung{% endblock %}
+{% from "_makros.html" import planung_nav %}
 {% block inhalt %}
+{{ planung_nav(pfad) }}
 <div class="mess-kopf">
   <div>
     <h1>Extruderbelegung</h1>
     <p class="sek">Was auf welchem Extruder läuft und was als Nächstes kommt. Extruder antippen zum Bearbeiten.</p>
   </div>
-  {% if planung_aktiv %}<a class="knopf sekundaer" href="/planung?ansicht=extruder">Auftragsplanung</a>{% endif %}
   {% if bereiche | length > 1 %}
   <nav class="segment" aria-label="Bereich">
     <a href="/belegung" {% if not bereich %}aria-current="true"{% endif %}>Alle</a>

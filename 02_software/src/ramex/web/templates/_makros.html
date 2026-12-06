@@ -7,3 +7,11 @@
 {% elif sz.meter %}<span class="mono sek">{{ '%.0f' | format(sz.meter) }} m</span>
 {% else %}<span class="sek">–</span>{% endif %}
 {% endmacro %}
+
+{# Unternavigation innerhalb eines Bereichs (Halle: Hallenplan | Jetzt zu tun; Planung: Belegung | Aufträge | Ablieferungen) #}
+{% macro unternav(punkte, pfad) %}
+<nav class="segment unternav" aria-label="Ansicht">
+  {% for href, text, praefix in punkte %}<a href="{{ href }}" {% if pfad.startswith(praefix) %}aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}
+</nav>
+{% endmacro %}
+{% macro planung_nav(pfad) %}{{ unternav([("/belegung", "Belegung", "/belegung"), ("/planung", "Aufträge", "/planung"), ("/ablieferung", "Ablieferungen", "/ablieferung")], pfad) }}{% endmacro %}

@@ -91,10 +91,10 @@ def client(cfg, repo, stamm, lk):
 
 def test_hallenplan_seite(client, stamm):
     r = client.get("/halle", follow_redirects=True)
-    assert r.status_code == 200 and "EX4" in r.text and "z-stillstand" in r.text and "z-io" in r.text
+    assert r.status_code == 200 and "EX4" in r.text and "Nächste Messungen" in r.text and "z-io" in r.text
     bid = stamm.bereiche()[0]["ID"]
     d = client.get(f"/halle/{bid}?anlage=EX1")
-    assert "Prüfung starten" in d.text and "/anlage/EX1?teil=70789518" in d.text and "17469.xlsm" in d.text
+    assert "Laborprobe & Labels" in d.text and "/anlage/EX1?teil=70789518" in d.text and "17469.xlsm" in d.text
     api = client.get(f"/api/halle/{bid}").json()
     assert {a["key"]: a["zustand"] for a in api["anlagen"]} == {"EX1": "io", "EX2": "nio", "EX4": "stillstand"}
 

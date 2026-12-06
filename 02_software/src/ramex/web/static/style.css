@@ -1005,3 +1005,17 @@ main:has(.belegung-raster) { max-width: 1440px; }
 .ic-liste li.s-warn .ic-stufe, .ic-warn { color: var(--warn); }
 .ic-liste li.s-ok .ic-stufe { color: var(--ok); }
 .ic-ok summary { cursor: pointer; color: var(--text-2); font-size: 15px; padding: 8px 0; }
+
+/* UX-Aufräumen: Unternavigation, eine Farbbedeutung (Betrieb), Messstatus als Text */
+.unternav { margin: 0 0 20px; }
+.ls-kopf .unternav { margin: 0 0 .2em; font-size: .95em; }
+.b-feld.b-nio { background: var(--err); }
+.maschine.b-nio { border-color: var(--err); background: var(--kachel); }
+.leg-mess { color: var(--err); font-weight: 600; }
+.ls-todo li a { align-items: baseline; }
+.ls-todo li.a-err .a-text { color: var(--err); font-weight: 600; }
+.ls-todo .a-key { flex: none; width: 4em; white-space: nowrap; }
+.ls-todo .a-punkt { display: inline-block; width: .5em; height: .5em; border-radius: 50%; margin-right: .45em; vertical-align: .1em; background: var(--text-3); }
+.ls-todo li.a-err .a-punkt { background: var(--err); }
+.ls-todo li.a-warn .a-punkt { background: var(--warn); }
+.m-chip.labor { color: var(--accent); }

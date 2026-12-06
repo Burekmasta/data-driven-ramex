@@ -82,6 +82,9 @@ def offene_gruppiert(zeilen: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(gruppen.values())
 
 
+BELEGUNG_RAHMEN = {"laeuft": "laeuft", "anlauf": "aufheizen", "pruefung": "bereit", "nio": "nio", "steht": "steht"}
+
+
 def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: LeistungskennwerteRepo | None,
                  seite: Callable[..., Any], messung_aktiv: bool = False, rohre: Any = None,
                  prozess: Prozessdatenquelle | None = None, still: StillstandRepo | None = None,
@@ -184,6 +187,9 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                 "anlage": a, "status": st, "sig": sig,
                 "betrieb": sig.betrieb.value if sig else "unbekannt",
                 "bild": bild, "lauf": lauf, "belegung": bel.get(a.key), "bel_seit": bel_seit,
+                # Rahmenfarbe = Betrieb: aus Prozessdaten, sonst aus dem Status der Belegung
+                "rahmen": (sig.betrieb.value if sig else
+                           BELEGUNG_RAHMEN.get(bel[a.key].art, "unbekannt") if bel.get(a.key) else "unbekannt"),
                 "aktuell": p[2] if p else {},
                 "zustand": st.zustand.value if st else ("unbekannt" if hs.fehler else Zustand.KEINE_DATEN.value),
                 "offen": len(offen.get(a.key, [])), "rohr": eingebaut.get(a.key),
@@ -227,7 +233,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
 
         def neu(prio: int, art: str, anlage: str, text: str, link: str, kennung: str, zeit: Any = None) -> None:
             out.append({"prio": prio, "art": art, "anlage": anlage, "text": text, "link": link, "id": kennung,
-                        "zeit": zeit})
+                        "zeit": zeit, "typ": kennung.split("-")[0]})
         for k in d["kacheln"]:
             a, st, sig = k["anlage"], k["status"], k["sig"]
             link = f"/halle/{bereich['id']}?anlage={quote(a.key)}"
@@ -242,8 +248,8 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                 elif st.faellig_um and st.faellig_um <= jetzt + dt.timedelta(hours=1) and st.zustand is not Zustand.STILLSTAND:
                     neu(2, "warn", a.key, f"Messung fällig um {st.faellig_um:%H:%M}", f"/messung/{quote(a.key)}",
                         f"mess-{a.key}-{st.faellig_um:%d%H%M}", st.faellig_um)
-            if sig and sig.stillstand and not sig.grund:
-                neu(1, "warn", a.key, f"{sig.betrieb.text} seit {dauer_text(jetzt - sig.seit) if sig.seit else '?'} – Grund fehlt",
+            if sig and sig.stillstand and not sig.grund:          # nur zur Info – kein Muss für die Schicht
+                neu(3, "info", a.key, f"{sig.betrieb.text} seit {dauer_text(jetzt - sig.seit) if sig.seit else '?'} – Grund fehlt",
                     link + "#stillstand", f"still-{a.key}-{sig.seit:%d%H%M}" if sig.seit else f"still-{a.key}")
             if k["rohr"]:
                 sz = k["rohr"]["standzeit"]
@@ -353,8 +359,10 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         d = daten(bereich)
         k = next((k for k in d["kacheln"] if k["anlage"].key == anlage), None) if anlage else None
         if k is None:
+            todo = aufgaben_der_schicht(d, bereich)
             return seite(request, "halle.html", **d, intervall_s=cfg.hallenplan_aktualisierung_s,
-                         prozess_aktiv=prozess is not None, gruende=gruende_liste)
+                         prozess_aktiv=prozess is not None, gruende=gruende_liste, todo=todo,
+                         todo_dringend=sum(1 for x in todo if x["prio"] <= 1))
         a: AnlageInfo = k["anlage"]
         jetzt = d["jetzt"]
 

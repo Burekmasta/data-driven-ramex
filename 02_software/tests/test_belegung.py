@@ -163,6 +163,6 @@ def test_kachel_strahl_aus_belegung_ohne_prozessdaten(cfg, repo, stamm, bel):
     bel.speichern("EX1", {"status": "Werkzeugwechsel"}, zeit=jetzt - dt.timedelta(hours=2))
     c = TestClient(create_app(cfg, repo, stamm))
     plan = c.get(f"/halle/{stamm.anlage('EX1').bereich_id}").text
-    assert 'class="strahl"' in plan and "Strahl: Status der Belegung" in plan
+    assert 'class="strahl"' in plan and "Balken = letzte 8 h" in plan
     assert ">Werkzeugwechsel</span>" in plan and "2 h" in plan and "67 %" in plan
     assert "<b>0</b> laufen · <b>1</b> stehen" in plan

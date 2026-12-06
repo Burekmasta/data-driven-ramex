@@ -5,14 +5,16 @@
 {% elif st.zustand.value == "keine_daten" %}Neuer FA{% if not kurz %} – messen{% endif %}
 {% elif st.zustand.value == "nio" %}n.i.O. – nachmessen
 {% else %}{{ st.faellig_um | faellig_kurz }}{% endif %}{% endmacro %}
+{% from "_makros.html" import unternav %}
 {% block inhalt %}
 {# Leitstand: füllt genau den Bildschirm (85-Zoll-Monitor), kein Scrollen. Kleine Bildschirme scrollen normal. #}
 <div class="leitstand" id="leitstand">
   <header class="ls-kopf">
     <div>
       <h1>{{ bereich.name }}</h1>
-      <p class="sek">{% if prozess_aktiv or status_aus_belegung %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% elif status_aus_belegung %} · Strahl: Status der Belegung, letzte 8 h{% endif %} · <a href="/halle/{{ bereich.id }}/schicht">Jetzt zu tun</a> · <a href="/belegung?bereich={{ bereich.id }}">Belegung</a> · <a href="/planung?ansicht=extruder">Planung</a> · <a href="/ablieferung">Ablieferungen</a></p>
+      <p class="sek">{% if prozess_aktiv or status_aus_belegung %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M") }}{% if prozess_aktiv or status_aus_belegung %} · Balken = letzte 8 h{% endif %}</p>
     </div>
+    {{ unternav([("/halle/" ~ bereich.id, "Hallenplan", "/halle/" ~ bereich.id ~ "§"), ("/halle/" ~ bereich.id ~ "/schicht", "Jetzt zu tun" ~ (" (" ~ todo_dringend ~ ")" if todo_dringend else ""), "/halle/" ~ bereich.id ~ "/schicht")], pfad ~ ("§" if pfad == "/halle/" ~ bereich.id else "")) }}
     <div class="legende ls-legende" aria-label="Legende">
       {% if prozess_aktiv %}
       <span><i class="b-feld b-laeuft"></i>läuft</span>
@@ -20,21 +22,14 @@
       <span><i class="b-feld b-bereit"></i>warm, ohne Druck</span>
       <span><i class="b-feld b-abkuehlen"></i>kühlt ab</span>
       <span><i class="b-feld b-steht"></i>steht</span>
-      <span><i class="m-mess-punkt mz-faellig"></i>rot: Messung fällig oder n.i.O.</span>
-      {% else %}
-      {% if status_aus_belegung %}
+      {% elif status_aus_belegung %}
       <span><i class="b-feld b-laeuft"></i>läuft</span>
       <span><i class="b-feld b-aufheizen"></i>Anlauf</span>
       <span><i class="b-feld b-bereit"></i>Prüfung</span>
+      <span><i class="b-feld b-nio"></i>n.i.O.</span>
       <span><i class="b-feld b-steht"></i>steht</span>
-      <span class="trenner"></span>
-      <span>Rahmen:</span>
       {% endif %}
-      <span><span class="punkt z-keine_daten"></span>Neuer FA</span>
-      <span><span class="punkt z-io"></span>i.O.</span>
-      <span><span class="punkt z-nio"></span>n.i.O. / fällig</span>
-      <span><span class="punkt z-stillstand"></span>Stillstand</span>
-      {% endif %}
+      <span class="leg-mess">Messung fällig</span>
     </div>
     <div class="uhr mono" id="uhr">{{ jetzt.strftime("%H:%M") }}</div>
   </header>
@@ -44,7 +39,7 @@
     <div class="plan-flaeche">
       <div class="plan" style="--r: {{ '%.4f' | format(verhaeltnis) }}">
         {% for k in kacheln %}{% set a = k.anlage %}{% set sig = k.sig %}{% set st = k.status %}
-        <a class="maschine {{ 'b-' ~ k.betrieb if prozess_aktiv else 'z-' ~ k.zustand }}{% if sig and sig.stillstand and not sig.grund %} ohne-grund{% endif %}"
+        <a class="maschine b-{{ k.rahmen }}"
            href="?anlage={{ a.key | urlencode }}"
            style="left: {{ k.links }}%; top: {{ k.oben }}%; width: {{ k.breite }}%; height: {{ k.hoehe }}%; --reihe: {{ k.reihe }}"
            title="{{ a.name }} · {{ sig.betrieb.text ~ ' · ' if sig }}{{ st.zustand.text if st else 'kein Messstatus' }}">
@@ -58,13 +53,13 @@
             {% else %}<span class="m-betrieb mono">{{ a.maschinennr }}</span>{% endif %}
             <span class="m-chips">
               {% if sig and sig.anlauf %}<span class="m-chip anlauf">Anlauf</span>{% endif %}
-              {% if k.offen %}<span class="m-chip labor" title="{{ k.offen }} offene Laborprüfung(en)">Labor {{ k.offen }}</span>{% endif %}
+              {% if k.offen %}<span class="m-chip labor" title="{{ k.offen }} offene Laborprüfung(en)">{{ k.offen }} {{ "Probe" if k.offen == 1 else "Proben" }}</span>{% endif %}
             </span>
           </div>
           {% if k.bild %}<div class="m-strahl">{{ k.bild }}</div>{% else %}<div class="m-strahl leer"></div>{% endif %}
           <div class="m-zeile">
-            {% if sig and sig.stillstand %}
-              {% if sig.grund %}<span class="m-grund">{{ sig.grund }}</span>{% else %}<span class="m-grund fehlt">Grund fehlt</span>{% endif %}
+            {% if sig and sig.stillstand and sig.grund %}
+              <span class="m-grund">{{ sig.grund }}</span>
             {% elif sig and sig.stabil in ("unruhig", "stark") %}
               <span class="m-stabil s-{{ sig.stabil }}">{{ "schwankt stark" if sig.stabil == "stark" else "schwankt" }}</span>
             {% elif sig and k.belegung and k.belegung.status and k.belegung.art != "laeuft" %}
@@ -74,10 +69,10 @@
             {% elif st and st.messung and st.messung.teilenummer %}
               <span class="m-teil">Teil {{ st.messung.teilenummer }}</span>
             {% endif %}
-            {% if k.lauf is not none %}<span class="m-lauf" title="Anteil läuft in den letzten 8 h">{{ "%.0f" | format(k.lauf) }} %</span>{% endif %}
+            {% if k.lauf is not none %}<span class="m-lauf" title="Anteil läuft in den letzten 8 h">{{ "%.0f" | format(k.lauf) }} % Lauf</span>{% endif %}
           </div>
           <div class="m-fuss">
-            {% if k.rohr %}{% set sz = k.rohr.standzeit %}
+            {% if k.rohr and k.rohr.standzeit.stufe in ("warn", "err") %}{% set sz = k.rohr.standzeit %}
             <span class="m-rohr-info{{ ' ' ~ sz.stufe if sz.stufe }}" title="Rohrsatz {{ k.rohr.BEZEICHNUNG }}">
               {% if sz.prozent is not none %}<span class="m-balken"><span style="width: {{ [sz.prozent, 100] | min }}%"></span></span>Rohr {{ "%.0f" | format(sz.prozent) }} %{% else %}Rohr {{ "%.0f" | format(sz.meter) }} m{% endif %}
             </span>
@@ -91,57 +86,42 @@
     </div>
 
     <aside class="ls-seite">
-      {% if ohne_grund %}
       <section class="ls-block">
-        <h2>Stillstand – Grund fehlt</h2>
+        <h2>Nächste Messungen</h2>
         <ul class="aufgaben">
-          {% for k in ohne_grund %}
-          <li><a href="?anlage={{ k.anlage.key | urlencode }}#stillstand">
-            <i class="b-feld b-{{ k.betrieb }}"></i><span class="a-key">{{ k.anlage.key }}</span>
-            <span class="a-text">{{ k.sig.betrieb.text }} seit {% if k.sig.seit_offen %}&gt; 24 h{% else %}{{ (jetzt - k.sig.seit) | dauer }}{% endif %}</span>
+          {% for k in aufgaben[:7] %}{% set st = k.status %}
+          <li><a href="?anlage={{ k.anlage.key | urlencode }}">
+            <span class="punkt z-{{ k.zustand }}"></span><span class="a-key">{{ k.anlage.key }}</span>
+            <span class="a-text">{{ naechste(k) }}</span>
+          </a></li>
+          {% else %}<li class="sek">Nichts fällig.</li>{% endfor %}
+        </ul>
+      </section>
+      {% set sonst = todo | rejectattr("typ", "in", ["mess", "nio", "fa"]) | selectattr("prio", "le", 2) | list %}
+      <section class="ls-block">
+        <h2>Außerdem zu tun</h2>
+        <ul class="aufgaben ls-todo">
+          {% for x in sonst[:5] %}
+          <li class="a-{{ x.art }}"><a href="{{ x.link }}">
+            <span class="a-key"><i class="a-punkt"></i>{{ x.anlage or "" }}</span><span class="a-text">{{ x.text }}</span>
+          </a></li>
+          {% else %}<li class="sek">Nichts weiter.</li>{% endfor %}
+        </ul>
+        <p class="sek mehr"><a href="/halle/{{ bereich.id }}/schicht">{% if sonst | length > 5 %}{{ sonst | length - 5 }} weitere · {% endif %}alles in „Jetzt zu tun“</a></p>
+      </section>
+      {% if offene %}
+      <section class="ls-block">
+        <h2>Laborproben offen <span class="sek">{{ offene | length }}</span></h2>
+        <ul class="labor">
+          {% for g in offene[:4] %}
+          <li><a href="/probe/{{ g.PROBEID }}">
+            <span class="l-kopf"><span class="mono">{{ g.PROBEID }}</span><span class="sek">{{ g.ANLAGE or "–" }} · seit {{ g.ANGELEGT_AM | zeit_bis | replace("seit ", "") | replace(" überfällig", "") }}</span></span>
           </a></li>
           {% endfor %}
         </ul>
+        {% if offene | length > 4 %}<p class="sek mehr"><a href="/proben">und {{ offene | length - 4 }} weitere</a></p>{% endif %}
       </section>
       {% endif %}
-      <section class="ls-block">
-        <h2>Messungen</h2>
-        {% set max_aufgaben = 9 %}
-        <ul class="aufgaben">
-          {% for k in aufgaben[:max_aufgaben] %}{% set st = k.status %}
-          <li>
-            <a href="?anlage={{ k.anlage.key | urlencode }}">
-              <span class="punkt z-{{ k.zustand }}"></span>
-              <span class="a-key">{{ k.anlage.key }}</span>
-              <span class="a-text">{{ naechste(k) }}{% if k.sig %}<span class="sek"> · {{ k.sig.betrieb.text }}</span>{% endif %}</span>
-            </a>
-          </li>
-          {% else %}
-          <li class="sek">Nichts fällig.</li>
-          {% endfor %}
-        </ul>
-        {% if aufgaben | length > max_aufgaben %}<p class="sek mehr">und {{ aufgaben | length - max_aufgaben }} weitere später</p>{% endif %}
-      </section>
-
-      <section class="ls-block" id="offen">
-        <h2>Laborprüfungen offen <span class="sek">{{ offene | length }}</span></h2>
-        {% set max_offen = 7 %}
-        {% if offene %}
-        <ul class="labor">
-          {% for g in offene[:max_offen] %}
-          <li>
-            <a href="/probe/{{ g.PROBEID }}">
-              <span class="l-kopf"><span class="mono">{{ g.PROBEID }}</span><span class="sek">{{ g.ANLAGE or "–" }} · seit {{ g.ANGELEGT_AM | zeit_bis | replace("seit ", "") | replace(" überfällig", "") }}</span></span>
-              <span class="pruefungen">{% for m, s in g.pruefungen %}<span class="status {{ status_klasse(s) }}">{{ m }}{% if s == 'wartet_auf_werte' %} (Werte fehlen){% endif %}</span>{% endfor %}</span>
-            </a>
-          </li>
-          {% endfor %}
-        </ul>
-        {% if offene | length > max_offen %}<p class="sek mehr"><a href="/proben">und {{ offene | length - max_offen }} weitere</a></p>{% endif %}
-        {% else %}
-        <p class="sek">Keine offenen Prüfungen.</p>
-        {% endif %}
-      </section>
     </aside>
   </div>
 </div>

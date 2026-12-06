@@ -20,7 +20,8 @@
   <nav class="nav">
     <div class="nav-innen">
       <a class="marke" href="/">RAMEX</a>
-      <a href="/halle" class="{{ 'aktiv' if pfad.startswith('/halle') or pfad.startswith('/anlage') or pfad.startswith('/messung') }}">Halle</a>
+      <a href="/halle" class="{{ 'aktiv' if pfad.startswith('/halle') or pfad.startswith('/anlage') or pfad.startswith('/messung') or pfad.startswith('/schicht') }}">Halle</a>
+      <a href="/planung" class="{{ 'aktiv' if pfad.startswith('/planung') or pfad.startswith('/belegung') or pfad.startswith('/ablieferung') }}">Planung</a>
       <a href="/lager" class="{{ 'aktiv' if pfad.startswith('/lager') }}">Lager</a>
       <a href="/rohre" class="{{ 'aktiv' if pfad.startswith('/rohre') }}">Rohre</a>
       <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') }}">Suche</a>

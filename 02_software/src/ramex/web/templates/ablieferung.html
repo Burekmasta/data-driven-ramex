@@ -3,7 +3,9 @@
 {% macro pz(x, stellen=1) %}{% if x is not none %}{{ ("%." ~ stellen ~ "f") | format(x) | replace(".", ",") }} %{% else %}–{% endif %}{% endmacro %}
 {% macro n(x) %}{{ "{:,.0f}".format(x or 0).replace(",", ".") }}{% endmacro %}
 {% macro balken(q, max_q=10) %}<span class="ab-balken" title="Ausschuss {{ pz(q) }}"><span style="width: {{ [((q or 0) / max_q * 100), 100] | min }}%"></span></span>{% endmacro %}
+{% from "_makros.html" import planung_nav %}
 {% block inhalt %}
+{{ planung_nav(pfad) }}
 <div class="mess-kopf">
   <div>
     <h1>Ablieferungen</h1>
@@ -11,7 +13,6 @@
   </div>
   <div class="leiste" style="margin:0">
     <a class="knopf primaer" href="/ablieferung/neu">Ablieferung erfassen</a>
-    <a class="knopf sekundaer" href="/planung">Planung</a>
   </div>
 </div>
 <form method="get" class="filterleiste">

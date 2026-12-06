@@ -54,8 +54,8 @@
 
 <div class="aktionen-leiste">
   {% if messung_aktiv %}<a class="knopf primaer" href="/messung/{{ a.key }}">Messung erfassen</a>{% endif %}
-  <a class="knopf {{ 'sekundaer' if messung_aktiv else 'primaer' }}" href="/anlage/{{ a.key }}{% if not (detail.belegung and detail.belegung.teilenummer) and st and st.messung and st.messung.teilenummer %}?teil={{ st.messung.teilenummer | urlencode }}{% endif %}">Prüfung starten</a>
-  <span class="sek">„Prüfung starten“ legt die Probe an und druckt die Labels{% if a.drucker %} auf {{ a.drucker.name }}{% endif %}.</span>
+  <a class="knopf {{ 'sekundaer' if messung_aktiv else 'primaer' }}" href="/anlage/{{ a.key }}{% if not (detail.belegung and detail.belegung.teilenummer) and st and st.messung and st.messung.teilenummer %}?teil={{ st.messung.teilenummer | urlencode }}{% endif %}">Laborprobe & Labels</a>
+  <span class="sek">„Messung erfassen“: Messwerte an der Maschine. „Laborprobe & Labels“: Probe fürs Labor anlegen und Labels drucken{% if a.drucker %} ({{ a.drucker.name }}){% endif %}.</span>
 </div>
 
 {% if prozess_aktiv %}

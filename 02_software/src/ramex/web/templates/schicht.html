@@ -1,11 +1,12 @@
 {% extends "basis.html" %}
 {% block titel %}Jetzt zu tun{% endblock %}
+{% from "_makros.html" import unternav %}
 {% block inhalt %}
 <div id="schicht" data-schicht="{{ schicht_schluessel }}">
 <div class="mess-kopf">
   <div>
-    <p class="sek"><a href="/halle/{{ bereich.id }}">Hallenplan</a> · {{ bereich.name }}</p>
-    <h1>Jetzt zu tun</h1>
+    {{ unternav([("/halle/" ~ bereich.id, "Hallenplan", "/halle/" ~ bereich.id ~ "§"), ("/halle/" ~ bereich.id ~ "/schicht", "Jetzt zu tun", "/halle/" ~ bereich.id ~ "/schicht")], pfad) }}
+    <h1>Jetzt zu tun <span class="sek">{{ bereich.name }}</span></h1>
     <p class="sek">{{ schicht_name }} · Stand {{ jetzt.strftime("%H:%M") }} · aktualisiert sich jede Minute. Erledigtes verschwindet von selbst, sobald es im System eingetragen ist.</p>
   </div>
 </div>

@@ -29,7 +29,9 @@
   {% endif %}
 </li>
 {% endmacro %}
+{% from "_makros.html" import planung_nav %}
 {% block inhalt %}
+{{ planung_nav(pfad) }}
 <div class="mess-kopf">
   <div>
     <h1>Auftragsplanung</h1>
@@ -37,8 +39,6 @@
   </div>
   <div class="leiste" style="margin:0">
     <a class="knopf primaer" href="/planung/neu">Auftrag hinzufügen</a>
-    <a class="knopf sekundaer" href="/belegung">Belegung</a>
-    <a class="knopf sekundaer" href="/ablieferung">Ablieferungen</a>
   </div>
 </div>
 <div class="pl-werkzeug">
