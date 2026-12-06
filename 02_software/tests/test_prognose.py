@@ -20,6 +20,9 @@ def test_kavitaeten_und_arbeitszeit():
     fr = dt.datetime(2026, 12, 11, 20, 0)
     assert plus_arbeitszeit(fr, 10, 24, 5) == dt.datetime(2026, 12, 14, 6, 0)      # Wochenende übersprungen
     assert plus_arbeitszeit(dt.datetime(2026, 12, 7, 15, 0), 4, 16, 5) == dt.datetime(2026, 12, 8, 3, 0)  # 2 Schichten
+    # 3 Schichten Mo–Fr: Freitag-Nachtschicht läuft bis Samstag 6:00, weiter geht es Montag 6:00
+    assert plus_arbeitszeit(dt.datetime(2026, 12, 11, 22, 0), 10, 24, 5, 6) == dt.datetime(2026, 12, 14, 8, 0)
+    assert plus_arbeitszeit(dt.datetime(2026, 12, 7, 2, 0), 1, 24, 5, 6) == dt.datetime(2026, 12, 7, 7, 0)  # Mo 2 Uhr: noch Wochenende
 
 
 def _auftrag(fa, extruder, menge, teil="T1", rohre="6-Fach", sl=None, termin=None):

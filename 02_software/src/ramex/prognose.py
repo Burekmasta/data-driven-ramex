@@ -41,13 +41,18 @@ def kavitaeten(rohre: str | None) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def plus_arbeitszeit(start: dt.datetime, stunden: float, stunden_pro_tag: float = 24, tage_pro_woche: int = 7) -> dt.datetime:
-    """start + Arbeitsstunden. Gearbeitet wird an den ersten `tage_pro_woche` Wochentagen (Mo = 0) jeweils ab
-    0 Uhr `stunden_pro_tag` Stunden lang."""
+def plus_arbeitszeit(start: dt.datetime, stunden: float, stunden_pro_tag: float = 24, tage_pro_woche: int = 7,
+                     tagesbeginn: float = 0) -> dt.datetime:
+    """start + Arbeitsstunden. Gearbeitet wird an den ersten `tage_pro_woche` Wochentagen (Mo = 0), jeweils ab
+    `tagesbeginn` Uhr `stunden_pro_tag` Stunden lang. Drei Schichten Mo–Fr = 24 h, 5 Tage, Beginn 6 Uhr:
+    Montag 6:00 bis Samstag 6:00."""
     if stunden <= 0:
         return start
     if stunden_pro_tag >= 24 and tage_pro_woche >= 7:
         return start + dt.timedelta(hours=stunden)
+    versatz = dt.timedelta(hours=tagesbeginn)
+    if versatz:                                   # Arbeitstag beginnt nicht um 0 Uhr: Uhr verschieben
+        return plus_arbeitszeit(start - versatz, stunden, stunden_pro_tag, tage_pro_woche) + versatz
     t, rest = start, stunden
     for _ in range(5000):                       # Sicherung gegen Endlosschleife (≈ 13 Jahre)
         tag0 = t.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -99,7 +104,7 @@ def gemessene_stundenleistung(mess: Any, anlage: Any) -> tuple[float, dt.datetim
 def berechnen(*, anlagen: list[Any], belegung: dict[str, Any], auftraege: list[Any], geliefert: dict[str, float],
               soll_aus_ablieferung: dict[str, float], gemessen: dict[str, tuple[float, Any]],
               jetzt: dt.datetime, stunden_pro_tag: float = 24, tage_pro_woche: int = 5,
-              ruestzeit_h: float = 2.0) -> tuple[dict[str, Prognose], dict[str, dt.datetime | None]]:
+              ruestzeit_h: float = 2.0, tagesbeginn: float = 0) -> tuple[dict[str, Prognose], dict[str, dt.datetime | None]]:
     """Gibt (Prognose je FA, Extruder frei ab) zurück. `auftraege` sind die offenen Aufträge der Planung
     (mit .extruder, .menge, .teil, .teilenummer, .laeuft_auf) in Prio-Reihenfolge."""
     nach_fa = {a.fa: a for a in auftraege}
@@ -107,7 +112,7 @@ def berechnen(*, anlagen: list[Any], belegung: dict[str, Any], auftraege: list[A
     frei_ab: dict[str, dt.datetime | None] = {}
 
     def zeit(start: dt.datetime, h: float) -> dt.datetime:
-        return plus_arbeitszeit(start, h, stunden_pro_tag, tage_pro_woche)
+        return plus_arbeitszeit(start, h, stunden_pro_tag, tage_pro_woche, tagesbeginn)
 
     for an in anlagen:
         b = belegung.get(an.key)
@@ -197,7 +202,7 @@ def fuer_planung(*, cfg: Any, stamm: Any, belegung: Any, ablieferung: Any, mess:
     out, frei_ab = berechnen(anlagen=anlagen, belegung=bel, auftraege=[a for a in auftraege if not a.erledigt_am],
                              geliefert=geliefert, soll_aus_ablieferung=soll, gemessen=gemessen, jetzt=jetzt,
                              stunden_pro_tag=cfg.planung_stunden_pro_tag, tage_pro_woche=cfg.planung_tage_pro_woche,
-                             ruestzeit_h=cfg.planung_ruestzeit_h)
+                             ruestzeit_h=cfg.planung_ruestzeit_h, tagesbeginn=cfg.planung_tagesbeginn_h)
     fenster = dt.timedelta(days=FENSTER_TAGE).total_seconds()
     for a in auftraege:
         p = out.get(a.fa)

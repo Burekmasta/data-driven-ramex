@@ -88,6 +88,8 @@ nachbestellen = []         # Verbrauchsmaterial (Sand) unter Mindestbestand
 
 [planung]
 # Terminprognose: Arbeitszeit der Extruder und Rüstzeit zwischen zwei Aufträgen
+# Drei Schichten Mo–Fr (Früh 6–14, Spät 14–22, Nacht 22–6): Montag 6:00 bis Samstag 6:00
 stunden_pro_tag = 24
 tage_pro_woche = 5        # 5 = Mo–Fr, 7 = durchgehend
+tagesbeginn = 6           # Beginn der Frühschicht
 ruestzeit_h = 2
