@@ -181,21 +181,24 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     except Exception as e:
         log.warning("Planungstabelle nicht angelegt (%s) – bitte ramex db-init ausführen", e)
         planung = None
+    from ..ablieferung import AblieferungRepo
+    from .ablieferung import ablieferung_router
+    ablieferung: AblieferungRepo | None = AblieferungRepo(repo.rx_engine)
+    try:
+        ablieferung.init_tabellen()   # neue Tabelle RX_Ablieferung (ohne DDL-Rechte: vorher db-init)
+    except Exception as e:
+        log.warning("Ablieferungstabelle nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+        ablieferung = None
     if belegung is not None:
         app.include_router(belegung_router(cfg, belegung, stamm, seite, planung=planung))
     if planung is not None:
-        app.include_router(planung_router(cfg, planung, stamm, belegung, seite))
-    from ..ablieferung import AblieferungRepo
-    from .ablieferung import ablieferung_router
-    ablieferung = AblieferungRepo(repo.rx_engine)
-    try:
-        ablieferung.init_tabellen()   # neue Tabelle RX_Ablieferung (ohne DDL-Rechte: vorher db-init)
+        app.include_router(planung_router(cfg, planung, stamm, belegung, seite, ablieferung=ablieferung, mess=mess))
+    if ablieferung is not None:
         app.include_router(ablieferung_router(cfg, ablieferung, stamm, planung, seite))
-    except Exception as e:
-        log.warning("Ablieferungstabelle nicht angelegt (%s) – bitte ramex db-init ausführen", e)
     app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
                                     prozess=prozess, still=still, mw=getattr(mess, "mw", None),
-                                    spc=getattr(mess, "spc", None), belegung=belegung))
+                                    spc=getattr(mess, "spc", None), belegung=belegung, lager=lager,
+                                    planung=planung))
     if rohre is not None:
         from .kardex import kardex_router
         from .rohre import rohre_router
@@ -203,7 +206,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         from ..benachrichtigung import Mailer
         app.include_router(rohre_router(cfg, rohre, stamm, Mailer(cfg.mail), seite))
     if mess is not None:
-        app.include_router(messung_router(mess, seite))
+        app.include_router(messung_router(mess, seite, belegung=belegung, planung=planung))
 
     def api_schluessel(x_api_key: str | None = Header(default=None)) -> None:
         if cfg.api_schluessel and not (x_api_key and secrets.compare_digest(x_api_key, cfg.api_schluessel)):
@@ -232,6 +235,11 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         werte = {"teilenummer": letzte.get("TEILENUMMER") or "", "material": letzte.get("MATERIAL") or "",
                  "verfahren": letzte.get("VERFAHREN") or "", "charge": "", "auftrag": letzte.get("AUFTRAG") or "",
                  "benutzer": request.cookies.get("ramex_bediener", ""), "anzahl": a.labels_pro_pruefung}
+        b = belegung.fuer(key) if belegung is not None else None
+        if b is not None and b.teilenummer and not teil:     # Belegung kennt Teil und FA der Maschine
+            teil = b.teilenummer
+        if b is not None and b.fa:
+            werte["auftrag"] = b.fa
         if teil:  # aus dem Hallenplan: aktuelle Teilenummer der Maschine vorbelegen
             werte["teilenummer"] = teil
             t = next((t for t in stamm.teile(nur_aktiv=True, limit=5000)

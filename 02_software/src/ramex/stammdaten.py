@@ -103,6 +103,7 @@ RX_TEIL = sa.Table(
     sa.Column("EXTRUDER", sa.Unicode(60)),                          # mögliche Extruder, z. B. "EX5, EX6"
     sa.Column("WERKZEUG", sa.Unicode(60)),                          # Werkzeugmaße, z. B. 35,5x2000
     sa.Column("ROHRE", sa.Unicode(40)),                             # z. B. 4-Fach lang
+    sa.Column("STUNDENLEISTUNG", sa.Float),                         # Soll je Kavität und Stunde (für die Terminprognose)
     sa.Column("AKTIV", sa.Boolean, nullable=False, default=True),
 )
 
@@ -111,6 +112,7 @@ STAMM_TABELLEN = [RX_ABTEILUNG, RX_DRUCKER, RX_BEREICH, RX_ANLAGE, RX_TEIL]
 VERWEISE_AUF_ANLAGE = ("RX_Probe", "RX_StillstandGrund", "RX_Messauftrag", "RX_Rohrsatz", "RX_RohrEreignis",
                        "RX_Belegung", "RX_BelegungVerlauf", "RX_LagerReihe", "RX_LagerBuchung")
 NEUE_SPALTEN_TEIL = (("KUNDE", "NVARCHAR(60)"), ("EXTRUDER", "NVARCHAR(60)"), ("WERKZEUG", "NVARCHAR(60)"),
+                     ("STUNDENLEISTUNG", "FLOAT"),
                      ("ROHRE", "NVARCHAR(40)"))
 NEUE_SPALTEN = (("SAP_NR", "NVARCHAR(30)"), ("BEMERKUNG", "NVARCHAR(200)"), ("ARBEITSPLATZ", "NVARCHAR(20)"),
                 ("WERKZEUGE", "NVARCHAR(60)"))
@@ -521,7 +523,8 @@ class StammdatenRepo:
     def speichere_teil(self, teilenummer: str, *, bezeichnung: str = "", material: str = "", verfahren: str = "",
                        bereich_id: Any = None, pruef_intervall_h: Any = None, aktiv: bool = True,
                        neu: bool = False, kunde: str | None = None, extruder: str | None = None,
-                       werkzeug: str | None = None, rohre: str | None = None) -> str:
+                       werkzeug: str | None = None, rohre: str | None = None,
+                       stundenleistung: Any = None) -> str:
         nr = _text(teilenummer)
         if not nr:
             raise StammdatenFehler("Teilenummer fehlt")
@@ -536,6 +539,9 @@ class StammdatenRepo:
                                      ("ROHRE", rohre, 40)):
             if wert is not None:                # None = unverändert lassen
                 werte[spalte] = _text(wert)[:laenge]
+        if stundenleistung is not None:
+            werte["STUNDENLEISTUNG"] = None if _text(stundenleistung) == "" else \
+                _zahl(str(stundenleistung).replace(",", "."), "Stundenleistung", float, 0.0001, 1e6)
         f = self.fehlende_spalten_teil()
         return self._speichern(RX_TEIL, nr, {k: v for k, v in werte.items() if k not in f})[0]
 

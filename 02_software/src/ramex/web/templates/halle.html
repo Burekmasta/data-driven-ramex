@@ -11,7 +11,7 @@
   <header class="ls-kopf">
     <div>
       <h1>{{ bereich.name }}</h1>
-      <p class="sek">{% if prozess_aktiv or status_aus_belegung %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% elif status_aus_belegung %} · Strahl: Status der Belegung, letzte 8 h{% endif %} · <a href="/belegung?bereich={{ bereich.id }}">Belegung</a> · <a href="/planung?ansicht=extruder">Planung</a> · <a href="/ablieferung">Ablieferungen</a></p>
+      <p class="sek">{% if prozess_aktiv or status_aus_belegung %}<b>{{ laufen }}</b> laufen · <b>{{ stehen }}</b> stehen · {% endif %}Stand {{ stand.strftime("%H:%M:%S") }}{% if prozess_aktiv %} · Strahl: letzte 8 h, % = Laufzeitanteil{% elif status_aus_belegung %} · Strahl: Status der Belegung, letzte 8 h{% endif %} · <a href="/halle/{{ bereich.id }}/schicht">Jetzt zu tun</a> · <a href="/belegung?bereich={{ bereich.id }}">Belegung</a> · <a href="/planung?ansicht=extruder">Planung</a> · <a href="/ablieferung">Ablieferungen</a></p>
     </div>
     <div class="legende ls-legende" aria-label="Legende">
       {% if prozess_aktiv %}

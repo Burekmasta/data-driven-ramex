@@ -95,7 +95,7 @@ Anlegen mit `ramex.bat db-init` oder `sql/001_rx_tabellen.sql` (dort mit allen D
 | `RX_Abteilung` | – | Abteilungen | `ID, NAME, AKTIV` |
 | `RX_Bereich` | – | Bereiche/Inseln mit Labeldrucker und Abteilungsname in Leistungskennwerte | `ID, ABTEILUNG_ID, NAME, DRUCKER_ID, LK_ABTEILUNG, AKTIV` |
 | `RX_Anlage` | MAIN_RAM Hallenplan, Excel `<MaschNr>.xlsm` | Maschinen: Kürzel, Name, Maschinen-/SAP-Nr., Position im Hallenplan, Prüfungen, Einstellungen der Messwerterfassung | `KEY, NAME, BEREICH_ID, MASCHINENNR, SAP_NR, BEMERKUNG, ARBEITSPLATZ, WERKZEUGE, PRUEFUNGEN, LABELS_PRO_PRUEFUNG, DRUCKER_ID, POS_X, POS_Y, MW_KOMMENTAR_ESP, MW_ZEITSTEMPEL, MW_GEMEINSAME_ZEIT, MW_LK_SENDEN, MW_INSEL, AKTIV` |
-| `RX_Teil` | MAIN_RAM „Settings“ (Intervalle) | Teilenummern mit Material, Verfahren, Prüfintervall | `TEILENUMMER, BEZEICHNUNG, MATERIAL, VERFAHREN, BEREICH_ID, PRUEF_INTERVALL_H, KUNDE, EXTRUDER, WERKZEUG, ROHRE, AKTIV` |
+| `RX_Teil` | MAIN_RAM „Settings“ (Intervalle) | Teilenummern mit Material, Verfahren, Prüfintervall | `TEILENUMMER, BEZEICHNUNG, MATERIAL, VERFAHREN, BEREICH_ID, PRUEF_INTERVALL_H, KUNDE, EXTRUDER, WERKZEUG, ROHRE, STUNDENLEISTUNG, AKTIV` |
 | `RX_Drucker` | VBA (fester Drucker) | Labeldrucker (Zebra im Netz oder Datei) | `ID, NAME, ART, HOST, PORT, ORDNER, BREITE_MM, HOEHE_MM, DPI, STANDORT, AKTIV` |
 
 ### Proben und Prüfungen (Labor)
@@ -130,7 +130,7 @@ Anlegen mit `ramex.bat db-init` oder `sql/001_rx_tabellen.sql` (dort mit allen D
 
 | Tabelle | Inhalt | Wichtige Spalten |
 |---|---|---|
-| `RX_Belegung` | aktueller Stand je Extruder | `ANLAGE, STATUS, FA, TEILENUMMER, ROHSTOFF, ROHRE, WERKZEUGMASSE, ROHR_INFO, INFO, FOLGE_FA, FOLGE_FA_MANUELL, PRIO, GEAENDERT_AM, GEAENDERT_VON` |
+| `RX_Belegung` | aktueller Stand je Extruder | `ANLAGE, STATUS, FA, TEILENUMMER, ROHSTOFF, ROHRE, WERKZEUGMASSE, ROHR_INFO, INFO, FOLGE_FA, FOLGE_FA_MANUELL, PRIO, STUNDENLEISTUNG, GEAENDERT_AM, GEAENDERT_VON` |
 | `RX_BelegungVerlauf` | jeder gespeicherte Stand (wer, wann, Quelle manuell/import) – für spätere Auswertung von Werkzeugwechseln, Störungen | `ID, ANLAGE, ZEIT, …dieselben Felder…, BENUTZER, QUELLE` |
 
 Übernahme aus der Excel: `ramex.bat belegung-import "…\RAM Planung.xlsx"` (Zuordnung über die Maschinennummer;
@@ -158,6 +158,10 @@ für das Teil nicht vorgesehen. Übernahme: `ramex.bat planung-import "…\RAM P
 Gesamtergebnis je Auftrag, Ausschussquote und Rohstoffabweichung (je Monat, Extruder, Teil) werden berechnet.
 Übernahme: `ramex.bat ablieferung-import "…\RAM Planung.xlsx"` – ein erneuter Import ersetzt nur die aus der
 Excel übernommenen Zeilen.
+
+Terminprognose (wird nicht gespeichert): Leistung = Stundenleistung je Kavität × Kavitäten (Zahl vor „Fach“ in
+Rohre). Stundenleistung aus der Messwerterfassung (Merkmal „Stundenleistung“), sonst `RX_Belegung.STUNDENLEISTUNG`,
+sonst `RX_Teil.STUNDENLEISTUNG`. Arbeitszeit und Rüstzeit: `[planung]` in `ramex.toml`.
 
 ### Stangenlager (neu)
 

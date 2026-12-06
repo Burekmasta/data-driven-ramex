@@ -56,7 +56,23 @@
   <section class="pl-gruppe">
     <h2>{% if g.anlage %}{{ g.anlage.key }} <span class="sek mono">{{ g.anlage.maschinennr }}{% if g.anlage.arbeitsplatz %} · AP {{ g.anlage.arbeitsplatz }}{% endif %}</span>{% else %}Ohne Extruder{% endif %}
       {% if g.belegung and g.belegung.status %}<span class="pl-bel"><i class="bs-punkt bs-{{ g.belegung.art }}"></i>{{ g.belegung.status }}{% if g.belegung.fa %} · FA {{ g.belegung.fa }}{% endif %}</span>{% endif %}
+      {% if g.anlage and g.frei_ab %}<span class="pl-bel">· frei ab {{ g.frei_ab.strftime("%d.%m. %H:%M") }}</span>{% endif %}
     </h2>
+    {% set mit_balken = g.auftraege | selectattr("balken") | list %}
+    {% if mit_balken %}
+    <div class="pl-zeitleiste" aria-label="Zeitleiste der nächsten {{ fenster_tage }} Tage">
+      <div class="pl-skala">{% for s in skala %}<span style="left: {{ '%.2f' | format(s.links) }}%">{{ ["Mo","Di","Mi","Do","Fr","Sa","So"][s.tag.weekday()] }} {{ s.tag.strftime("%d.") }}</span>{% endfor %}</div>
+      <div class="pl-spur">
+        {% for s in skala %}<i class="pl-tagstrich" style="left: {{ '%.2f' | format(s.links) }}%"></i>{% endfor %}
+        {% for x in mit_balken %}
+        <a class="pl-balken{{ ' laeuft' if x.laeuft_auf }}{{ ' verfehlt' if x.prognose_verfehlt }}" href="/planung/{{ x.fa | urlencode }}"
+           style="left: {{ '%.2f' | format(x.balken.links) }}%; width: {{ '%.2f' | format(x.balken.breite) }}%"
+           title="FA {{ x.fa }} · {{ x.teilenummer }} · fertig ca. {{ x.prognose.ende.strftime('%d.%m. %H:%M') }}{% if x.termin %} · Termin {{ x.termin.strftime('%d.%m.') }}{% endif %}"><span>{{ x.fa }}</span></a>
+        {% if x.balken.termin is not none and 0 <= x.balken.termin <= 100 %}<i class="pl-terminstrich{{ ' verfehlt' if x.prognose_verfehlt }}" style="left: {{ '%.2f' | format(x.balken.termin) }}%" title="Termin FA {{ x.fa }}"></i>{% endif %}
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
     {% if g.auftraege %}<ul class="pl-liste">{% for x in g.auftraege %}{{ zeile(x) }}{% endfor %}</ul>
     {% else %}<p class="sek">Nichts eingeplant.</p>{% endif %}
   </section>

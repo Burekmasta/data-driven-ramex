@@ -6,13 +6,14 @@
 <h1>Neuer Auftrag {{ a.key }} <span class="sek mono">{{ a.maschinennr }}</span></h1>
 <p class="sek">Aktuell: Auftrag {{ mp.auftrag or "–" }} · Teil {{ mp.teilenummer or "–" }} · Charge {{ mp.charge or "–" }}.
   Bleibt die Auftragsnummer gleich, werden Zähler und SPC-Werte nicht zurückgesetzt.</p>
+{% if vorschlag %}<p class="sek">Auftrag und Teil sind {{ vorschlag }} vorbelegt – bitte prüfen.</p>{% endif %}
 {% if verbindung %}<p class="meldung warn">{{ verbindung }}</p>{% endif %}
 {% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
 
 <form class="gruppe" method="post" action="/messung/{{ a.key }}/auftrag" autocomplete="off">
   <div class="feldliste">
     <div class="feld"><label for="auftrag">Auftragsnummer</label>
-      <input type="text" id="auftrag" name="auftrag" value="{{ werte.auftrag }}" required autofocus inputmode="numeric"
+      <input type="text" id="auftrag" name="auftrag" value="{{ werte.auftrag }}" required {{ '' if werte.auftrag else 'autofocus' }} inputmode="numeric"
              placeholder="{{ mp.auftrag if mp.auftrag != 'Completed' else '' }}"></div>
     <div class="feld"><label for="teilenummer">Teilenummer</label>
       <input type="text" id="teilenummer" name="teilenummer" value="{{ werte.teilenummer }}" required list="spc-teile"></div>

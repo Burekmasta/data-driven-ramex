@@ -408,7 +408,9 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
             _feld("kunde", "Kunde / Gruppe", w.get("KUNDE"), hinweis="z. B. Faltenbalg (RAM Planung, Extruderzuordnung)."),
             _feld("extruder", "Mögliche Extruder", w.get("EXTRUDER"), hinweis="z. B. EX5, EX6"),
             _feld("werkzeug", "Werkzeug", w.get("WERKZEUG"), hinweis="Werkzeugmaße, z. B. 35,5x2000"),
-            _feld("rohre", "Rohre", w.get("ROHRE"), hinweis="z. B. 4-Fach lang"),
+            _feld("rohre", "Rohre", w.get("ROHRE"), hinweis="z. B. 4-Fach lang – die Zahl vor „Fach“ sind die Kavitäten"),
+            _feld("stundenleistung", "Stundenleistung je Kavität", w.get("STUNDENLEISTUNG"),
+                  hinweis="Soll-Menge je Kavität und Stunde. Für die Terminprognose, solange an der Maschine nichts gemessen ist."),
             _feld("pruef_intervall_h", "Messintervall (h)", w.get("PRUEF_INTERVALL_H"), "number",
                   hinweis="Abstand der Messungen an der Maschine (früher Blatt „Settings“ im MAIN_RAM). Leer = 24 h."),
             _feld("aktiv", "Aktiv", w.get("AKTIV", True), "checkbox"),
@@ -439,10 +441,12 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
                                  verfahren=f.get("verfahren", ""), bereich_id=f.get("bereich_id"),
                                  pruef_intervall_h=f.get("pruef_intervall_h"), aktiv=bool(f.get("aktiv")), neu=neu,
                                  kunde=f.get("kunde", ""), extruder=f.get("extruder", ""),
-                                 werkzeug=f.get("werkzeug", ""), rohre=f.get("rohre", ""))
+                                 werkzeug=f.get("werkzeug", ""), rohre=f.get("rohre", ""),
+                                 stundenleistung=f.get("stundenleistung", ""))
         except StammdatenFehler as e:
             w = {k.upper(): f.get(k) for k in ("bezeichnung", "material", "verfahren", "bereich_id",
-                                               "pruef_intervall_h", "kunde", "extruder", "werkzeug", "rohre")}
+                                               "pruef_intervall_h", "kunde", "extruder", "werkzeug", "rohre",
+                                               "stundenleistung")}
             w.update(TEILENUMMER=schluessel, AKTIV=bool(f.get("aktiv")))
             return formular(request, titel="Teilenummer", aktion=f"/stammdaten/teil/{quote(nr)}",
                             felder=teil_felder(w, neu), fehler=str(e), zurueck="/stammdaten/teile")

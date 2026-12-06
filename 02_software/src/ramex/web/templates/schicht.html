@@ -1,0 +1,92 @@
+{% extends "basis.html" %}
+{% block titel %}Jetzt zu tun{% endblock %}
+{% block inhalt %}
+<div id="schicht" data-schicht="{{ schicht_schluessel }}">
+<div class="mess-kopf">
+  <div>
+    <p class="sek"><a href="/halle/{{ bereich.id }}">Hallenplan</a> · {{ bereich.name }}</p>
+    <h1>Jetzt zu tun</h1>
+    <p class="sek">{{ schicht_name }} · Stand {{ jetzt.strftime("%H:%M") }} · aktualisiert sich jede Minute. Erledigtes verschwindet von selbst, sobald es im System eingetragen ist.</p>
+  </div>
+</div>
+
+{% if aufgaben %}
+<ul class="sch-liste">
+  {% for x in aufgaben %}
+  <li class="sch-punkt a-{{ x.art }}" data-id="{{ x.id }}">
+    <label class="sch-haken" title="Für diese Schicht abhaken"><input type="checkbox" aria-label="Abhaken"></label>
+    <a class="sch-text" href="{{ x.link }}">
+      {% if x.anlage %}<b class="sch-anlage">{{ x.anlage }}</b>{% endif %}
+      <span>{{ x.text }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+<p class="sek"><a href="#" id="sch-zeigen" hidden>Abgehakte wieder zeigen</a></p>
+{% else %}
+<p class="leer">Gerade ist nichts offen.</p>
+{% endif %}
+
+<h2>Messplan der nächsten {{ stunden }} Stunden</h2>
+<div class="mp-raster">
+  <div class="mp-zeile mp-kopf"><span></span>
+    <div class="mp-skala">{% for s in skala %}<span style="left: {{ s.links }}%">{{ s.zeit.strftime("%H:%M") if loop.index0 % 2 == 0 else "" }}</span>{% endfor %}</div>
+  </div>
+  {% for z in plan %}
+  <div class="mp-zeile">
+    <a class="mp-name" href="/halle/{{ bereich.id }}?anlage={{ z.anlage.key | urlencode }}">{{ z.anlage.key }}{% if z.intervall %} <span class="sek">alle {{ "%g" | format(z.intervall) }} h</span>{% endif %}</a>
+    <div class="mp-spur">
+      {% for s in skala %}<i class="mp-strich" style="left: {{ s.links }}%"></i>{% endfor %}
+      {% for m in z.marken %}<span class="mp-marke m-{{ m.art }}" style="left: {{ '%.2f' | format(m.links) }}%" title="{{ z.anlage.key }}: {{ m.text }}"></span>{% endfor %}
+      {% if not z.marken %}<span class="mp-leer sek">{{ "Stillstand" if z.zustand == "stillstand" else "keine Messung geplant" }}</span>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<div class="legende" style="margin-top:12px">
+  <span><span class="mp-marke m-ueber stat"></span>überfällig</span>
+  <span><span class="mp-marke m-neu stat"></span>neuer FA</span>
+  <span><span class="mp-marke m-plan stat"></span>geplante Messung</span>
+</div>
+</div>
+<script>
+(function () {
+  function schluessel() { return "ramex-schicht-" + document.getElementById("schicht").dataset.schicht; }
+  function lesen() { try { return JSON.parse(localStorage.getItem(schluessel()) || "[]"); } catch (e) { return []; } }
+  function schreiben(l) { try { localStorage.setItem(schluessel(), JSON.stringify(l)); } catch (e) {} }
+  function anwenden() {
+    var erledigt = lesen(), versteckt = 0;
+    document.querySelectorAll(".sch-punkt").forEach(function (li) {
+      var an = erledigt.indexOf(li.dataset.id) >= 0;
+      li.querySelector("input").checked = an;
+      li.classList.toggle("abgehakt", an);
+      if (an) versteckt++;
+    });
+    var z = document.getElementById("sch-zeigen");
+    if (z) { z.hidden = !versteckt; }
+  }
+  function verdrahten() {
+    document.querySelectorAll(".sch-punkt input").forEach(function (cb) {
+      cb.addEventListener("change", function () {
+        var id = cb.closest(".sch-punkt").dataset.id, l = lesen().filter(function (x) { return x !== id; });
+        if (cb.checked) l.push(id);
+        schreiben(l); anwenden();
+      });
+    });
+    var z = document.getElementById("sch-zeigen");
+    if (z) z.addEventListener("click", function (e) { e.preventDefault(); schreiben([]); anwenden(); });
+    anwenden();
+  }
+  verdrahten();
+  setInterval(function () {      // Inhalt austauschen statt neu laden: Scrollposition bleibt
+    if (document.hidden) return;
+    fetch(location.href, { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (html) {
+      if (!html) return;
+      var neu = new DOMParser().parseFromString(html, "text/html").getElementById("schicht");
+      var alt = document.getElementById("schicht");
+      if (neu && alt) { alt.replaceWith(neu); verdrahten(); }
+    }).catch(function () {});
+  }, {{ intervall_s * 1000 }});
+})();
+</script>
+{% endblock %}

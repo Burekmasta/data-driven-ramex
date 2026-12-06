@@ -893,6 +893,17 @@ main:has(.belegung-raster) { max-width: 1440px; }
 .ex-belegung { margin-top: 32px; }
 .ex-bel-kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .ex-bel-kopf h2 { margin: 0 0 8px; }
+/* Auswahlliste (auswahl.js) statt Browser-datalist */
+.auswahl-rahmen { position: relative; }
+.auswahl-liste { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; margin: 4px 0 0; padding: 4px 0; list-style: none;
+                 max-height: 320px; overflow-y: auto; background: var(--bg); border-radius: var(--r-m); box-shadow: var(--shadow);
+                 border: 1px solid var(--hairline); -webkit-overflow-scrolling: touch; }
+.auswahl-liste li { display: flex; flex-direction: column; gap: 1px; padding: 10px 16px; min-height: 44px; cursor: pointer; }
+.auswahl-liste li b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.auswahl-liste li span { font-size: 13px; color: var(--text-2); }
+.auswahl-liste li.aktiv, .auswahl-liste li[role=option]:hover { background: var(--accent-tint); }
+.auswahl-liste li.auswahl-mehr { font-size: 13px; color: var(--text-3); cursor: default; min-height: 0; }
+@media (prefers-color-scheme: dark) { .auswahl-liste { background: #1c1c1e; } }
 .feldliste > .feld-hinweis { margin: 0; padding: 8px 16px; font-size: 13px; border-bottom: 1px solid var(--hairline); }
 
 /* Auftragsplanung: ruhige Liste, Farbe nur für Termin und Hinweise */
@@ -932,3 +943,53 @@ main:has(.belegung-raster) { max-width: 1440px; }
 @media (max-width: 600px) { .ab-raster { grid-template-columns: 1fr; } }
 /* Messstatus (ohne Prozessdaten): Farbe nur im Rahmen, Fläche ruhig wie alle Kacheln */
 .maschine[class*=" z-"] { background: var(--kachel); }
+
+/* Planung: Zeitleiste je Extruder (Terminprognose) */
+.pl-zeitleiste { margin: 4px 0 8px; }
+.pl-skala { position: relative; height: 18px; font-size: 12px; color: var(--text-3); }
+.pl-skala span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.pl-spur { position: relative; height: 30px; border-radius: var(--r-s); background: var(--bg-alt); overflow: hidden; }
+.pl-tagstrich { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hairline); }
+.pl-balken { position: absolute; top: 4px; bottom: 4px; border-radius: 6px; background: var(--text-3); color: #fff; font-size: 12px;
+             display: flex; align-items: center; padding: 0 6px; overflow: hidden; min-width: 3px; border-right: 2px solid var(--bg-alt); }
+.pl-balken span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-balken:hover { text-decoration: none; filter: brightness(1.1); }
+.pl-balken.laeuft { background: var(--b-laeuft); }
+.pl-balken.verfehlt { background: var(--err); }
+.pl-terminstrich { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: .55; }
+.pl-terminstrich.verfehlt { background: var(--err); opacity: 1; }
+@media (max-width: 600px) { .pl-skala span:nth-child(even) { display: none; } }
+
+/* Schicht: jetzt zu tun, Messplan */
+.sch-liste { list-style: none; margin: 16px 0 8px; padding: 0; }
+.sch-punkt { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--hairline); }
+.sch-punkt.abgehakt { display: none; }
+.sch-haken { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 52px; cursor: pointer; }
+.sch-haken input { width: 22px; height: 22px; accent-color: var(--accent); }
+.sch-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 14px 0; color: var(--text); }
+.sch-text:hover { text-decoration: none; color: var(--accent); }
+.sch-anlage { flex: none; min-width: 3.2em; font-weight: 600; }
+.sch-punkt.a-err .sch-text span { color: var(--err); font-weight: 600; }
+.sch-punkt.a-warn .sch-anlage::before, .sch-punkt.a-err .sch-anlage::before, .sch-punkt.a-info .sch-anlage::before {
+  content: ""; display: inline-block; width: .55em; height: .55em; border-radius: 50%; margin-right: .5em; vertical-align: .08em; }
+.sch-punkt.a-err .sch-anlage::before { background: var(--err); }
+.sch-punkt.a-warn .sch-anlage::before { background: var(--warn); }
+.sch-punkt.a-info .sch-anlage::before { background: var(--text-3); }
+.mp-raster { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.mp-zeile { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: center; }
+.mp-name { font-weight: 600; color: var(--text); white-space: nowrap; }
+.mp-name .sek { font-weight: 400; font-size: 12px; }
+.mp-kopf { margin-bottom: -2px; }
+.mp-skala { position: relative; height: 16px; font-size: 12px; color: var(--text-3); }
+.mp-skala span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.mp-skala span:first-child { transform: none; }
+.mp-skala span:last-child { transform: translateX(-100%); }
+.mp-spur { position: relative; height: 28px; border-radius: var(--r-s); background: var(--bg-alt); }
+.mp-strich { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hairline); }
+.mp-marke { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--text-2); }
+.mp-marke.m-ueber { background: var(--err); margin-left: 0; }
+.mp-marke.m-neu { background: var(--accent); margin-left: 0; }
+.mp-marke.stat { position: static; display: inline-block; margin: 0 .45em 0 0; vertical-align: -.1em; width: .8em; height: .8em; }
+.mp-leer { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 13px; }
+@media (max-width: 600px) { .mp-zeile { grid-template-columns: 64px minmax(0, 1fr); } .mp-name .sek { display: none; }
+  .mp-skala span:nth-child(4n+3) { display: none; } }

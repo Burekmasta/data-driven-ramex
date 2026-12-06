@@ -77,10 +77,13 @@ class Auftrag:
     folge_von: str = ""             # Belegung: als Folge-FA eingeplant
     teil: dict[str, Any] = field(default_factory=dict)
     hinweise: list[Hinweis] = field(default_factory=list)
+    prognose: Any = None            # prognose.Prognose (wird von der Seite ergänzt)
+    balken: dict[str, Any] | None = None
+    prognose_verfehlt: bool = False
 
     @property
     def weitere_hinweise(self) -> list[Hinweis]:
-        return [h for h in self.hinweise if not h.text.startswith("Termin")]
+        return [h for h in self.hinweise if not h.text.startswith("Termin ") and not h.text.startswith("Termin:")]
 
     @property
     def termin_art(self) -> str:

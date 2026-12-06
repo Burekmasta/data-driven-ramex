@@ -20,6 +20,7 @@
     <div class="feld"><label for="b-rohre">Rohre</label><input type="text" id="b-rohre" name="rohre" value="{{ w.rohre }}" placeholder="z. B. 6-Fach" autocomplete="off"></div>
     <div class="feld"><label for="b-wkz">Werkzeugmaße</label><input type="text" id="b-wkz" name="werkzeugmasse" value="{{ w.werkzeugmasse }}" placeholder="z. B. 8,3x18,5x3000" autocomplete="off"></div>
     <div class="feld"><label for="b-rinfo">Rohre (Info)</label><input type="text" id="b-rinfo" name="rohr_info" value="{{ w.rohr_info }}" placeholder="z. B. Neue Rohre 26.11" autocomplete="off"></div>
+    <div class="feld"><label for="b-sl">Stundenleistung je Kavität</label><input type="text" id="b-sl" name="stundenleistung" value="{{ w.stundenleistung if w.stundenleistung is not none else '' }}" inputmode="decimal" placeholder="Menge pro Stunde und Kavität" autocomplete="off"></div>
     <div class="feld"><label for="b-info">Infozeile</label><input type="text" id="b-info" name="info" value="{{ w.info }}" autocomplete="off"></div>
   </div>
   <h2>Als Nächstes</h2>

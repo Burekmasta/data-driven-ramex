@@ -149,12 +149,14 @@ def belegung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
             "rohstoff": ("HS22116", "TF4215", "807NX", "HS22219")[n % 4] if laeuft else "",
             "rohre": rohre[n % 5] if laeuft else "", "werkzeugmasse": f"{8 + n % 7},{n % 10}x{18 + n}x2000" if laeuft else "",
             "rohr_info": "Neue Rohre 01.12" if n % 3 == 0 else "", "info": "Update Temperatur erl." if n % 4 == 1 else "",
-            "folge_fa": f"91{n:02d}{5000 + n}", "prio": str(1 + n % 3)}, benutzer="Demo", quelle="import", zeit=seit)
+            "folge_fa": f"91{n:02d}{5000 + n}", "prio": str(1 + n % 3),
+            "stundenleistung": str(round(4 + (n * 7) % 9 * 0.5, 1)) if laeuft and n % 5 else ""},
+            benutzer="Demo", quelle="import", zeit=seit)
         if laeuft:   # Teil auch in den Stammdaten (wie aus Blatt Extruderzuordnung)
             stamm.speichere_teil(f"700{36000 + 37 * n}", material=("HS22116", "TF4215", "807NX", "HS22219")[n % 4],
                                  verfahren="RAM-Ex", bereich_id=a.bereich_id, kunde=("Faltenbalg", "Siemens", "Conti")[n % 3],
                                  extruder=f"{a.key}, EX{(n % 14) + 1}", werkzeug=f"{8 + n % 7},{n % 10}x{18 + n}x2000",
-                                 rohre=rohre[n % 5])
+                                 rohre=rohre[n % 5], stundenleistung=str(round(3 + (n * 5) % 7 * 0.5, 1)))
 
 
 def planung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
@@ -168,13 +170,15 @@ def planung_demo(repo: Repository, stamm: StammdatenRepo) -> None:
         (3, "9103" + "5003", 3, {"geruestet": True}), (6, "9106" + "5006", 5, {}), (6, "9106" + "5106", 12, {"manuell": True}),
         (9, "9109" + "5009", 20, {}), (12, "9112" + "5012", 1, {"ap_anpassen": True}), (13, "9113" + "5013", 30, {}),
         (0, "9200" + "0001", 9, {}),
+        # laufende FAs (aus der Belegung) mit Menge, damit die Terminprognose rechnen kann
+        (3, f"9003{4714}", 6, {}), (6, f"9006{4717}", 4, {}), (9, f"9009{4720}", 9, {}), (13, f"9013{4724}", 7, {}),
     ]
     for n, fa, tage, flags in eintraege:
         a = stamm.anlage(f"EX{n}")
         teil = f"700{36000 + 37 * n}" if n else "70036037"
         plan.speichern(fa, {"teilenummer": teil, "arbeitsplatz": a.arbeitsplatz if a else "",
-                            "termin": heute + dt.timedelta(days=tage), "zustaendig": "Dispo", **flags},
-                       benutzer="Demo")
+                            "termin": heute + dt.timedelta(days=tage), "zustaendig": "Dispo",
+                            "menge": str(400 + (int(fa[-3:]) * 37) % 1600), **flags}, benutzer="Demo")
 
 
 def ablieferung_demo(repo: Repository) -> None:

@@ -84,6 +84,10 @@ class Konfig:
         "Materialmangel", "Personalmangel", "Sonstiges"])
     messwerterfassung_pfad: str = r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"
     belegung_status: list[str] = field(default_factory=list)   # leer = Liste aus RAM Planung.xlsx
+    # Terminprognose: Arbeitszeit der Extruder und Rüstzeit zwischen zwei Aufträgen
+    planung_stunden_pro_tag: float = 24.0
+    planung_tage_pro_woche: int = 5           # 5 = Mo–Fr, 7 = durchgehend
+    planung_ruestzeit_h: float = 2.0
 
 
 def _pfad(basis: Path, wert: Any, default: str) -> Path:
@@ -146,6 +150,10 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
             "messwerterfassung_pfad", r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"),
         admin_passwort=os.environ.get("RAMEX_ADMIN_PASSWORT", roh.get("web", {}).get("admin_passwort", "")),
     )
+    pl = roh.get("planung", {})
+    k.planung_stunden_pro_tag = float(pl.get("stunden_pro_tag", k.planung_stunden_pro_tag))
+    k.planung_tage_pro_woche = int(pl.get("tage_pro_woche", k.planung_tage_pro_woche))
+    k.planung_ruestzeit_h = float(pl.get("ruestzeit_h", k.planung_ruestzeit_h))
     if roh.get("belegung", {}).get("status"):
         k.belegung_status = [str(s) for s in roh["belegung"]["status"]]
     if roh.get("hallenplan", {}).get("stillstandsgruende"):

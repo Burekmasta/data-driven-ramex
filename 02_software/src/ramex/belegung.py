@@ -32,7 +32,8 @@ _FELDER = [  # Spalte, Länge
 
 
 def _spalten() -> list[sa.Column]:
-    return [sa.Column(n, sa.Unicode(l)) for n, l in _FELDER] + [sa.Column("PRIO", sa.Integer)]
+    return [sa.Column(n, sa.Unicode(l)) for n, l in _FELDER] + [sa.Column("PRIO", sa.Integer),
+                                                               sa.Column("STUNDENLEISTUNG", sa.Float)]   # je Kavität, von der Produktion
 
 
 RX_BELEGUNG = sa.Table(
@@ -114,6 +115,7 @@ class Belegung:
     folge_fa: str = ""
     folge_fa_manuell: str = ""
     prio: int | None = None
+    stundenleistung: float | None = None      # je Kavität (Menge/h), heute von Hand, später Sensor
     geaendert_am: dt.datetime | None = None
     geaendert_von: str = ""
 
@@ -140,11 +142,15 @@ class BelegungRepo:
 
     def init_tabellen(self) -> None:
         metadata.create_all(self.engine, tables=BELEGUNG_TABELLEN)
+        for t in ("RX_Belegung", "RX_BelegungVerlauf"):          # später ergänzte Spalte nachziehen
+            if "STUNDENLEISTUNG" not in {c["name"].upper() for c in sa.inspect(self.engine).get_columns(t)}:
+                with self.engine.begin() as c:
+                    c.execute(sa.text(f"ALTER TABLE {t} ADD STUNDENLEISTUNG FLOAT NULL"))
 
     @staticmethod
     def _aus_zeile(r: Any) -> Belegung:
-        return Belegung(r["ANLAGE"], *[r[n] or "" for n, _ in _FELDER], r["PRIO"], r["GEAENDERT_AM"],
-                        r["GEAENDERT_VON"] or "")
+        return Belegung(r["ANLAGE"], *[r[n] or "" for n, _ in _FELDER], r["PRIO"], r.get("STUNDENLEISTUNG"),
+                        r["GEAENDERT_AM"], r["GEAENDERT_VON"] or "")
 
     def alle(self) -> dict[str, Belegung]:
         with self.engine.connect() as c:
@@ -168,6 +174,12 @@ class BelegungRepo:
                 neu["PRIO"] = int(float(p.replace(",", "."))) if p else None
             except ValueError:
                 raise BelegungFehler("Prio: bitte eine Zahl eingeben")
+        if "stundenleistung" in werte:
+            s = _text(werte["stundenleistung"], 20).replace(",", ".")
+            try:
+                neu["STUNDENLEISTUNG"] = float(s) if s else None
+            except ValueError:
+                raise BelegungFehler("Stundenleistung: bitte eine Zahl eingeben")
         zeit = zeit or dt.datetime.now()
         with self.engine.begin() as c:
             alt = c.execute(sa.select(RX_BELEGUNG).where(RX_BELEGUNG.c.ANLAGE == anlage)).mappings().first()
@@ -182,7 +194,7 @@ class BelegungRepo:
             stand = c.execute(sa.select(RX_BELEGUNG).where(RX_BELEGUNG.c.ANLAGE == anlage)).mappings().one()
             c.execute(RX_BELEGUNG_VERLAUF.insert().values(
                 ANLAGE=anlage, ZEIT=zeit, BENUTZER=benutzer[:100] or None, QUELLE=quelle[:20],
-                **{n: stand[n] for n, _ in _FELDER}, PRIO=stand["PRIO"]))
+                **{n: stand[n] for n, _ in _FELDER}, PRIO=stand["PRIO"], STUNDENLEISTUNG=stand["STUNDENLEISTUNG"]))
         return True
 
     def status_abschnitte(self, anlagen: list[str], von: dt.datetime, bis: dt.datetime) -> dict[str, list[StatusAbschnitt]]:

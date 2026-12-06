@@ -85,3 +85,9 @@ nachbestellen = []         # Verbrauchsmaterial (Sand) unter Mindestbestand
 
 # Anlagen, Bereiche, Abteilungen, Labeldrucker und Teilenummern stehen in der Datenbank:
 # Pflege im Browser unter /stammdaten oder per Import von stammdaten.toml (Vorlage: stammdaten.example.toml).
+
+[planung]
+# Terminprognose: Arbeitszeit der Extruder und Rüstzeit zwischen zwei Aufträgen
+stunden_pro_tag = 24
+tage_pro_woche = 5        # 5 = Mo–Fr, 7 = durchgehend
+ruestzeit_h = 2

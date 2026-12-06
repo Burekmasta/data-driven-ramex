@@ -85,7 +85,8 @@ def offene_gruppiert(zeilen: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: LeistungskennwerteRepo | None,
                  seite: Callable[..., Any], messung_aktiv: bool = False, rohre: Any = None,
                  prozess: Prozessdatenquelle | None = None, still: StillstandRepo | None = None,
-                 mw: Any = None, spc: Any = None, belegung: Any = None) -> APIRouter:
+                 mw: Any = None, spc: Any = None, belegung: Any = None, lager: Any = None,
+                 planung: Any = None) -> APIRouter:
     r = APIRouter()
     gruende_liste = tuple(cfg.stillstandsgruende)
 
@@ -215,6 +216,125 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                 "stehen": sum(1 for k in kacheln if (k["sig"] and k["sig"].stillstand)
                               or (not k["sig"] and k["belegung"] and k["belegung"].art in ("steht", "nio"))),
                 "status_aus_belegung": prozess is None and any(k["belegung"] and k["belegung"].status for k in kacheln)}
+
+    # ------------------------------------------------------------------ Schicht: jetzt zu tun, Messplan 8 h
+    SCHICHT_H = 8
+
+    def aufgaben_der_schicht(d: dict[str, Any], bereich: dict[str, Any]) -> list[dict[str, Any]]:
+        """Alles, was die Schicht jetzt tun muss – aus Messstatus, Stillständen, Rohren, Labor, Lager, Planung."""
+        jetzt = d["jetzt"]
+        out: list[dict[str, Any]] = []
+
+        def neu(prio: int, art: str, anlage: str, text: str, link: str, kennung: str, zeit: Any = None) -> None:
+            out.append({"prio": prio, "art": art, "anlage": anlage, "text": text, "link": link, "id": kennung,
+                        "zeit": zeit})
+        for k in d["kacheln"]:
+            a, st, sig = k["anlage"], k["status"], k["sig"]
+            link = f"/halle/{bereich['id']}?anlage={quote(a.key)}"
+            if st is not None:
+                if st.zustand is Zustand.NIO:
+                    neu(0, "err", a.key, "Messwerte n.i.O. – nachmessen", f"/messung/{quote(a.key)}", f"nio-{a.key}")
+                elif st.zustand is Zustand.FAELLIG:
+                    neu(0, "err", a.key, f"Messung überfällig seit {dauer_text(jetzt - st.faellig_um)}",
+                        f"/messung/{quote(a.key)}", f"mess-{a.key}-{st.faellig_um:%d%H%M}", st.faellig_um)
+                elif st.zustand is Zustand.KEINE_DATEN:
+                    neu(1, "info", a.key, "Neuer Auftrag – Messung jetzt fällig", f"/messung/{quote(a.key)}", f"fa-{a.key}")
+                elif st.faellig_um and st.faellig_um <= jetzt + dt.timedelta(hours=1) and st.zustand is not Zustand.STILLSTAND:
+                    neu(2, "warn", a.key, f"Messung fällig um {st.faellig_um:%H:%M}", f"/messung/{quote(a.key)}",
+                        f"mess-{a.key}-{st.faellig_um:%d%H%M}", st.faellig_um)
+            if sig and sig.stillstand and not sig.grund:
+                neu(1, "warn", a.key, f"{sig.betrieb.text} seit {dauer_text(jetzt - sig.seit) if sig.seit else '?'} – Grund fehlt",
+                    link + "#stillstand", f"still-{a.key}-{sig.seit:%d%H%M}" if sig.seit else f"still-{a.key}")
+            if k["rohr"]:
+                sz = k["rohr"]["standzeit"]
+                if sz.stufe == "err":
+                    neu(1, "err", a.key, f"Rohrsatz über Standzeit ({sz.prozent:.0f} %) – wechseln oder strahlen",
+                        f"/rohre/{k['rohr']['ID']}", f"rohr-{k['rohr']['ID']}")
+                elif sz.stufe == "warn":
+                    neu(3, "info", a.key, f"Rohrsatz bald am Standzeitende ({sz.prozent:.0f} %)",
+                        f"/rohre/{k['rohr']['ID']}", f"rohrw-{k['rohr']['ID']}")
+        keys = {k["anlage"].key for k in d["kacheln"]}
+        for p in d["offene"]:
+            if p.get("ANLAGE") and p["ANLAGE"] not in keys:
+                continue
+            seit = p.get("ANGELEGT_AM")
+            alt = bool(seit and jetzt - seit > dt.timedelta(hours=4))
+            methoden = ", ".join(m for m, _ in p["pruefungen"])
+            neu(2 if alt else 3, "warn" if alt else "info", p.get("ANLAGE") or "",
+                f"Laborprüfung offen{(' seit ' + dauer_text(jetzt - seit)) if seit else ''}: {p['PROBEID']} ({methoden})",
+                f"/probe/{quote(p['PROBEID'])}", f"labor-{p['PROBEID']}", seit)
+        if lager is not None:
+            for lg in lager.lager_liste():
+                if lg.get("BEREICH_ID") not in (None, bereich["id"]):
+                    continue
+                gesperrt = [(rs, f) for rs, f in lager.faecher(lg["ID"]).items() if f.status == "nio"]
+                if gesperrt:
+                    (rr, ss), _ = gesperrt[0]
+                    stk = sum(f.stueck for _, f in gesperrt)
+                    teile = sorted({b.teilenummer for _, f in gesperrt for b in f.buchungen})
+                    neu(2, "warn", "", f"{lg['NAME']}: {len(gesperrt)} {'Fach' if len(gesperrt) == 1 else 'Fächer'} "
+                        f"n.i.O. ({stk} Stk, {', '.join(teile)}) – verschrotten oder freigeben",
+                        f"/lager/{lg['ID']}?fach={rr}-{ss}#fach", f"lager-{lg['ID']}-{len(gesperrt)}-{stk}")
+        if planung is not None:
+            for x in planung.auftraege(stamm=stamm, belegung=belegung):
+                bald = x.folge_von or (x.termin and (x.termin - jetzt.date()).days <= 3)
+                if not bald or x.laeuft_auf:
+                    continue
+                if x.flags.get("DRUCK_OFFEN"):
+                    neu(2, "info", x.extruder, f"FA {x.fa} muss noch gedruckt werden", f"/planung/{quote(x.fa)}", f"druck-{x.fa}")
+                if x.flags.get("AP_ANPASSEN"):
+                    neu(2, "info", x.extruder, f"FA {x.fa}: Arbeitsplatz anpassen", f"/planung/{quote(x.fa)}", f"ap-{x.fa}")
+        out.sort(key=lambda x: (x["prio"], x["zeit"] or jetzt, x["anlage"]))
+        return out
+
+    def messplan(d: dict[str, Any]) -> list[dict[str, Any]]:
+        """Je Extruder die Messungen der nächsten Stunden (fällig, dann im Messintervall)."""
+        jetzt = d["jetzt"]
+        spanne = dt.timedelta(hours=SCHICHT_H)
+        zeilen = []
+        for k in sorted(d["kacheln"], key=lambda k: k["reihe"]):
+            st = k["status"]
+            marken = []
+            if st is not None and st.zustand is not Zustand.STILLSTAND:
+                if st.zustand is Zustand.KEINE_DATEN:
+                    marken.append({"links": 0.0, "art": "neu", "zeit": jetzt, "text": "Neuer FA – jetzt"})
+                elif st.faellig_um:
+                    t = st.faellig_um
+                    if t < jetzt:
+                        marken.append({"links": 0.0, "art": "ueber", "zeit": t, "text": f"überfällig seit {t:%H:%M}"})
+                        t = jetzt + dt.timedelta(hours=st.intervall_h or 24)
+                    while t <= jetzt + spanne and len(marken) < 30:
+                        marken.append({"links": (t - jetzt) / spanne * 100, "art": "plan", "zeit": t,
+                                       "text": f"{t:%H:%M}"})
+                        if not st.intervall_h:
+                            break
+                        t += dt.timedelta(hours=st.intervall_h)
+            zeilen.append({"anlage": k["anlage"], "zustand": k["zustand"], "marken": marken,
+                           "intervall": st.intervall_h if st else None})
+        return zeilen
+
+    @r.get("/schicht")
+    def schicht_start():
+        bereiche = plan_bereiche()
+        if not bereiche:
+            raise HTTPException(404, "Kein Hallenplan angelegt")
+        return RedirectResponse(f"/halle/{bereiche[0]['id']}/schicht", status_code=303)
+
+    @r.get("/halle/{bereich_id}/schicht")
+    def schicht(request: Request, bereich_id: int):
+        bereich = next((b for b in plan_bereiche() if b["id"] == bereich_id), None)
+        if bereich is None:
+            raise HTTPException(404, "Bereich nicht gefunden")
+        d = daten(bereich)
+        jetzt = d["jetzt"]
+        h = jetzt.hour
+        schicht_name, beginn = (("Frühschicht", 6) if 6 <= h < 14 else ("Spätschicht", 14) if 14 <= h < 22
+                                 else ("Nachtschicht", 22))
+        tag = jetzt.date() if h >= 6 or beginn != 22 else jetzt.date() - dt.timedelta(days=1)
+        skala = [{"links": i / SCHICHT_H * 100, "zeit": jetzt + dt.timedelta(hours=i)} for i in range(SCHICHT_H + 1)]
+        return seite(request, "schicht.html", bereich=bereich, aufgaben=aufgaben_der_schicht(d, bereich),
+                     plan=messplan(d), skala=skala, jetzt=jetzt, schicht_name=schicht_name,
+                     schicht_schluessel=f"{tag:%Y%m%d}-{beginn}", intervall_s=60, stunden=SCHICHT_H)
 
     @r.get("/halle")
     def halle_start(request: Request):

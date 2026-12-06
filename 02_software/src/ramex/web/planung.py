@@ -16,8 +16,18 @@ FELDER = ("fa", "teilenummer", "arbeitsplatz", "anlage", "termin", "menge", "wer
 
 
 def planung_router(cfg: Konfig, planung: PlanungRepo, stamm: StammdatenRepo, belegung: Any,
-                   seite: Callable[..., Any]) -> APIRouter:
+                   seite: Callable[..., Any], ablieferung: Any = None, mess: Any = None) -> APIRouter:
     r = APIRouter()
+
+    def mit_prognose(auftraege: list[Any]) -> dict[str, Any]:
+        from ..prognose import fuer_planung
+        try:
+            return fuer_planung(cfg=cfg, stamm=stamm, belegung=belegung, ablieferung=ablieferung, mess=mess,
+                                auftraege=auftraege)
+        except Exception:                      # Prognose ist Zusatz – die Planung muss immer gehen
+            import logging
+            logging.getLogger(__name__).exception("Terminprognose fehlgeschlagen")
+            return {}
 
     def benutzer(request: Request) -> str:
         return request.cookies.get("ramex_bediener", "")
@@ -29,22 +39,37 @@ def planung_router(cfg: Konfig, planung: PlanungRepo, stamm: StammdatenRepo, bel
     @r.get("/planung")
     def liste(request: Request, ansicht: str = "prio", erledigte: str = ""):
         auftraege = planung.auftraege(stamm=stamm, belegung=belegung, mit_erledigten=bool(erledigte))
+        frei_ab = mit_prognose(auftraege)
         anlagen = hallen_reihenfolge(stamm.anlagen(nur_aktiv=True))
         gruppen = []
         if ansicht == "extruder":
             for a in anlagen:
-                gruppen.append({"anlage": a, "belegung": belegung.fuer(a.key) if belegung else None,
-                                "auftraege": [x for x in auftraege if x.extruder == a.key]})
+                b = belegung.fuer(a.key) if belegung else None
+                laufend = next((x for x in auftraege if x.laeuft_auf == a.key), None)
+                gruppen.append({"anlage": a, "belegung": b, "frei_ab": frei_ab.get(a.key),
+                                "auftraege": ([laufend] if laufend else []) +
+                                             [x for x in auftraege if x.extruder == a.key and x is not laufend]})
             ohne = [x for x in auftraege if not x.extruder or x.extruder not in {a.key for a in anlagen}]
             if ohne:
                 gruppen.append({"anlage": None, "belegung": None, "auftraege": ohne})
+        import datetime as _dt
+        from ..prognose import FENSTER_TAGE
+        heute = _dt.date.today()
+        jetzt = _dt.datetime.now()
+        skala = [{"links": ((_dt.datetime.combine(heute + _dt.timedelta(days=i), _dt.time()) - jetzt).total_seconds()
+                            / (FENSTER_TAGE * 86400) * 100), "tag": heute + _dt.timedelta(days=i)}
+                 for i in range(1, FENSTER_TAGE + 1)]
         return seite(request, "planung.html", auftraege=auftraege, gruppen=gruppen, ansicht=ansicht,
-                     erledigte=erledigte)
+                     erledigte=erledigte, skala=skala, fenster_tage=FENSTER_TAGE)
 
     def formular(request: Request, fa: str | None, fehler: str | None = None, werte: dict[str, Any] | None = None):
-        a = planung.auftrag(fa, stamm=stamm, belegung=belegung) if fa else None
-        if fa and a is None:
-            raise HTTPException(404, "Auftrag nicht in der Planung")
+        a = None
+        if fa:
+            alle = planung.auftraege(stamm=stamm, belegung=belegung, mit_erledigten=True)
+            mit_prognose(alle)
+            a = next((x for x in alle if x.fa == fa), None)
+            if a is None:
+                raise HTTPException(404, "Auftrag nicht in der Planung")
         if werte is None:
             werte = {k: "" for k in FELDER} | {k.lower(): False for k in FLAGS}
             if a:

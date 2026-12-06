@@ -68,7 +68,7 @@ def cpk_svg(e: CpkErgebnis) -> Markup:
     return Markup("".join(teile))
 
 
-def messung_router(mess: MessService, seite: Callable[..., Any]) -> APIRouter:
+def messung_router(mess: MessService, seite: Callable[..., Any], belegung: Any = None, planung: Any = None) -> APIRouter:
     r = APIRouter(prefix="/messung")
 
     def platz(key: str):
@@ -134,12 +134,33 @@ def messung_router(mess: MessService, seite: Callable[..., Any]) -> APIRouter:
                            zeit_kommentar=str(form.get("zeit", "")))
         return uebertragen_und_weiter(request, key, eingabe, stand, ent)
 
+    def vorschlag(key: str, mp: Any) -> tuple[dict[str, str], str]:
+        """Auftrag/Teil aus der Belegung vorbelegen: läuft dort schon ein anderer FA, diesen; ist der aktuelle FA
+        hier schon gestartet, den Folge-FA (Teil aus der Planung)."""
+        werte = {"auftrag": "", "teilenummer": mp.teilenummer, "charge": ""}
+        if belegung is None:
+            return werte, ""
+        b = belegung.fuer(mp.anlage.key)
+        if b.fa and b.fa != mp.auftrag:
+            werte.update(auftrag=b.fa, teilenummer=b.teilenummer or mp.teilenummer)
+            return werte, "aus der Belegung (aktueller FA)"
+        import re as _re
+        folge = next(iter(_re.findall(r"\d{5,}", f"{b.folge_fa} {b.folge_fa_manuell}")), "")
+        if folge and folge != mp.auftrag:
+            teil = ""
+            if planung is not None:
+                a = planung.auftrag(folge)
+                teil = a.teilenummer if a else ""
+            werte.update(auftrag=folge, teilenummer=teil or werte["teilenummer"])
+            return werte, "aus der Belegung (Folge-FA)"
+        return werte, ""
+
     @r.get("/{key}/auftrag")
     def auftrag(request: Request, key: str):
         mp = platz(key)
+        werte, quelle = vorschlag(key, mp)
         return seite(request, "messung_auftrag.html", mp=mp, teile=mess.teileliste(), fehler=None,
-                     werte={"auftrag": "", "teilenummer": mp.teilenummer, "charge": ""}, warnung_laenge=False,
-                     verbindung=mess.verfuegbar)
+                     werte=werte, warnung_laenge=False, verbindung=mess.verfuegbar, vorschlag=quelle)
 
     @r.post("/{key}/auftrag")
     async def auftrag_starten(request: Request, key: str):
