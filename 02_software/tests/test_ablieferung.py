@@ -98,3 +98,19 @@ def test_im_browser_mit_planung(cfg, repo, stamm, ab):
     c.post(f"/ablieferung/{eid}", data={"aktion": "loeschen"})
     assert ab.liste() == []
     assert "Liefermenge oder Ausschuss" in c.post("/ablieferung/neu", data={"fa": "1"}).text
+
+
+def test_einzelpositionen_mit_uhrzeit(cfg, repo, stamm, ab):
+    import datetime as dt
+    heute = dt.date.today().isoformat()
+    ab.speichern(None, {"fa": "9001", "teilenummer": "T", "menge": "40", "teillieferung": True, "datum": heute,
+                        "bemerkung": "aus Lager: 1-1, 1-2 · 20 Stk / 40 m"})
+    ab.speichern(None, {"fa": "9001", "teilenummer": "T", "menge": "10", "datum": "2026-11-02"})   # nachträglich
+    a = ab.auswertung()
+    pos = dict(a["auftraege"])["9001"]["positionen"]
+    assert [p["herkunft"] for p in pos] == ["Formular", "Lager"]                     # zeitlich sortiert
+    assert pos[1]["mit_uhrzeit"] and pos[1]["faecher"] == "1-1, 1-2" and not pos[0]["mit_uhrzeit"]
+    c = TestClient(create_app(cfg, repo, stamm))
+    seite = c.get("/ablieferung?zeitraum=alle").text
+    assert "Einzelpositionen" in seite and 'class="ab-pos"' in seite and "1-1, 1-2" in seite
+    assert dt.datetime.now().strftime("%d.%m.%y ") in seite                         # Datum mit Uhrzeit

@@ -1048,3 +1048,12 @@ button.gefahr-voll { background: var(--err); }
 .reihen-auswahl[hidden] { display: none; }
 .reihen-auswahl button { min-height: 36px; padding: 0 12px; font-size: 14px; }
 .reihen-auswahl button.markiert { background: var(--accent); color: #fff; }
+
+/* Ablieferungen: Einzelpositionen je Auftrag */
+.ab-auf { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.ab-auf::before { content: "▸ "; color: var(--text-3); }
+tr.offen .ab-auf::before { content: "▾ "; }
+tr.ab-pos > td { background: var(--bg-alt); padding: 8px 12px 12px; }
+.ab-pos-tabelle { width: 100%; font-size: 14px; }
+.ab-pos-tabelle th { font-size: 12px; }
+.ab-warn { color: var(--err); font-weight: 600; }

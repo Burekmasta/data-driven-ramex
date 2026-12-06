@@ -114,6 +114,33 @@ class Summe:
         return (self.roh_ist - self.roh_soll) / self.roh_soll * 100 if self.roh_soll else None
 
 
+def zeitpunkt(r: dict[str, Any]) -> dt.datetime | dt.date | None:
+    """Wann geliefert: Datum mit Uhrzeit der Erfassung, wenn am selben Tag erfasst (Lager, Formular, Chat);
+    sonst nur das Datum (z. B. aus der Excel übernommen oder nachträglich erfasst)."""
+    d, erf = r.get("DATUM"), r.get("ERFASST_AM")
+    if r.get("QUELLE") != "excel" and erf is not None and (d is None or erf.date() == d):
+        return erf
+    return d
+
+
+def herkunft(r: dict[str, Any]) -> str:
+    if r.get("QUELLE") == "excel":
+        return "Excel"
+    if str(r.get("ERFASST_VON") or "").endswith("(Chat)"):
+        return "Chat"
+    if str(r.get("BEMERKUNG") or "").startswith("aus Lager"):
+        return "Lager"
+    return "Formular"
+
+
+def position(r: dict[str, Any]) -> dict[str, Any]:
+    """Eine Ablieferung für die Anzeige (Einzelposition)."""
+    bem = str(r.get("BEMERKUNG") or "")
+    faecher = bem.split("·")[0].replace("aus Lager:", "").strip() if bem.startswith("aus Lager") else ""
+    return {**r, "zeit": zeitpunkt(r), "mit_uhrzeit": isinstance(zeitpunkt(r), dt.datetime),
+            "herkunft": herkunft(r), "faecher": faecher, "ohne_freigabe": "OHNE FREIGABE" in bem}
+
+
 class AblieferungRepo:
     def __init__(self, engine: Engine):
         self.engine = engine
@@ -192,13 +219,16 @@ class AblieferungRepo:
             teil.setdefault(r["TEILENUMMER"] or "–", Summe()).add(r)
             if r["FA"]:
                 a = auftrag.setdefault(r["FA"], {"summe": Summe(), "teil": r["TEILENUMMER"], "anlage": r["ANLAGE"],
-                                                 "soll": None, "datum": r["DATUM"], "offen": False})
+                                                 "soll": None, "datum": r["DATUM"], "offen": False, "positionen": []})
                 a["summe"].add(r)
+                a["positionen"].append(position(r))
                 a["soll"] = a["soll"] or r["SOLL"]
                 if r["DATUM"] and (a["datum"] is None or r["DATUM"] > a["datum"]):
                     a["datum"] = r["DATUM"]
         for fa, a in auftrag.items():          # nur Teillieferungen bisher -> Auftrag noch offen
             a["offen"] = all(r["TEILLIEFERUNG"] for r in rows if r["FA"] == fa)
+            a["positionen"].sort(key=lambda p: (p["zeit"] if isinstance(p["zeit"], dt.datetime) else
+                                                dt.datetime.combine(p["zeit"], dt.time()) if p["zeit"] else dt.datetime.min))
         nach = lambda d: sorted(d.items(), key=lambda x: -(x[1].menge + x[1].ausschuss))  # noqa: E731
         return {"gesamt": gesamt, "monate": sorted(monat.items()), "extruder": nach(extruder),
                 "teile": nach(teil), "auftraege": sorted(auftrag.items(), key=lambda x: x[1]["datum"] or dt.date.min,

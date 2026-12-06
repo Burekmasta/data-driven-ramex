@@ -33,7 +33,8 @@ def ablieferung_router(cfg: Konfig, ab: AblieferungRepo, stamm: StammdatenRepo, 
         tage = ZEITRAEUME[zeitraum][1]
         von = dt.date.today() - dt.timedelta(days=tage) if tage else None
         f = {"von": von, "anlage": anlage, "suche": q}
-        return seite(request, "ablieferung.html", a=ab.auswertung(**f), liste=ab.liste(**f, limit=60),
+        from ..ablieferung import position
+        return seite(request, "ablieferung.html", a=ab.auswertung(**f), liste=[position(r) for r in ab.liste(**f, limit=80)],
                      zeitraum=zeitraum, zeitraeume=ZEITRAEUME, anlage=anlage, q=q,
                      anlagen=hallen_reihenfolge(stamm.anlagen(nur_aktiv=True)))
 

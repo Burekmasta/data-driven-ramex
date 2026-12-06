@@ -2,6 +2,7 @@
 {% block titel %}Ablieferungen{% endblock %}
 {% macro pz(x, stellen=1) %}{% if x is not none %}{{ ("%." ~ stellen ~ "f") | format(x) | replace(".", ",") }} %{% else %}–{% endif %}{% endmacro %}
 {% macro n(x) %}{{ "{:,.0f}".format(x or 0).replace(",", ".") }}{% endmacro %}
+{% macro zeit(p) %}{% if p.zeit %}{{ p.zeit.strftime("%d.%m.%y %H:%M") if p.mit_uhrzeit else p.zeit.strftime("%d.%m.%y") }}{% endif %}{% endmacro %}
 {% macro balken(q, max_q=10) %}<span class="ab-balken" title="Ausschuss {{ pz(q) }}"><span style="width: {{ [((q or 0) / max_q * 100), 100] | min }}%"></span></span>{% endmacro %}
 {% from "_makros.html" import planung_nav %}
 {% block inhalt %}
@@ -61,11 +62,24 @@
 <div class="tabelle-rahmen"><table>
   <thead><tr><th>Letzte Lieferung</th><th>FA</th><th>Teil</th><th>Extruder</th><th class="zahl">Soll</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th class="zahl">Quote</th><th class="zahl">Rohstoff Ist/Soll (kg)</th><th></th></tr></thead>
   <tbody>{% for fa, x in a.auftraege %}{% if loop.index <= 60 %}{% set s = x.summe %}
-    <tr><td>{{ x.datum.strftime("%d.%m.%y") if x.datum else "" }}</td><td class="mono">{{ fa }}</td><td class="mono">{{ x.teil or "" }}</td>
+    <tr class="ab-fa" data-fa="{{ fa }}"><td>{{ x.datum.strftime("%d.%m.%y") if x.datum else "" }}</td>
+        <td class="mono"><button type="button" class="ab-auf" aria-expanded="false" title="Einzelpositionen zeigen">{{ fa }} <span class="sek">({{ x.positionen | length }})</span></button></td><td class="mono">{{ x.teil or "" }}</td>
         <td>{{ x.anlage or "" }}</td><td class="zahl">{{ n(x.soll) if x.soll else "" }}</td><td class="zahl">{{ n(s.menge) }}</td>
         <td class="zahl">{{ n(s.ausschuss) }}</td><td class="zahl">{{ pz(s.quote) }}</td>
         <td class="zahl">{% if s.roh_soll %}{{ n(s.roh_ist) }} / {{ n(s.roh_soll) }}{% endif %}</td>
-        <td class="sek">{{ "Teillieferung" if x.offen }}</td></tr>{% endif %}{% endfor %}</tbody>
+        <td class="sek">{{ "Teillieferung" if x.offen }}</td></tr>
+    <tr class="ab-pos" hidden><td colspan="10">
+      <table class="ab-pos-tabelle">
+        <thead><tr><th>Wann</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th>Art</th><th>Herkunft</th><th>Bemerkung</th></tr></thead>
+        <tbody>{% for p in x.positionen %}
+          <tr><td><a href="/ablieferung/{{ p.ID }}">{{ zeit(p) }}</a></td><td class="zahl">{{ n(p.MENGE) if p.MENGE is not none else "" }}</td>
+              <td class="zahl">{{ n(p.AUSSCHUSS) if p.AUSSCHUSS is not none else "" }}</td>
+              <td>{{ "Teillieferung" if p.TEILLIEFERUNG else "Restlieferung" }}</td>
+              <td>{{ p.herkunft }}{% if p.faecher %} <span class="sek">· {{ p.faecher }}</span>{% endif %}</td>
+              <td class="sek">{% if p.ohne_freigabe %}<b class="ab-warn">ohne Freigabe</b> {% endif %}{{ (p.BEMERKUNG or "")[:80] }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </td></tr>{% endif %}{% endfor %}</tbody>
 </table></div>
 {% if a.auftraege | length > 60 %}<p class="sek">{{ a.auftraege | length - 60 }} weitere Aufträge – Zeitraum oder Suche eingrenzen.</p>{% endif %}
 
@@ -77,15 +91,25 @@
         <td class="zahl">{{ n(s.menge) }}</td><td class="zahl">{{ n(s.ausschuss) }}</td><td class="zahl">{{ pz(s.quote) }}</td><td>{{ balken(s.quote) }}</td></tr>{% endif %}{% endfor %}</tbody>
 </table></div>
 
-<h2>Buchungen</h2>
+<h2>Einzelpositionen <span class="sek">neueste zuerst</span></h2>
 <div class="tabelle-rahmen"><table>
-  <thead><tr><th>Datum</th><th>FA</th><th>Teil</th><th>Extruder</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th>Rohstoff</th><th>Bemerkung</th><th></th></tr></thead>
+  <thead><tr><th>Wann</th><th>FA</th><th>Teil</th><th>Extruder</th><th class="zahl">Geliefert</th><th class="zahl">Ausschuss</th><th>Art</th><th>Herkunft</th><th>Bemerkung</th></tr></thead>
   <tbody>{% for e in liste %}
-    <tr><td>{{ e.DATUM.strftime("%d.%m.%y") if e.DATUM else "" }}</td><td class="mono"><a href="/ablieferung/{{ e.ID }}">{{ e.FA or "–" }}</a></td>
+    <tr><td><a href="/ablieferung/{{ e.ID }}">{{ zeit(e) }}</a></td><td class="mono">{{ e.FA or "–" }}</td>
         <td class="mono">{{ e.TEILENUMMER or "" }}</td><td>{{ e.ANLAGE or "" }}</td><td class="zahl">{{ n(e.MENGE) if e.MENGE is not none else "" }}</td>
-        <td class="zahl">{{ n(e.AUSSCHUSS) if e.AUSSCHUSS is not none else "" }}</td><td>{{ e.ROHSTOFF or "" }}</td>
-        <td class="sek">{{ (e.BEMERKUNG or "")[:60] }}</td><td class="sek">{{ "Teil" if e.TEILLIEFERUNG }}</td></tr>{% endfor %}</tbody>
+        <td class="zahl">{{ n(e.AUSSCHUSS) if e.AUSSCHUSS is not none else "" }}</td><td>{{ "Teil" if e.TEILLIEFERUNG else "Rest" }}</td>
+        <td>{{ e.herkunft }}{% if e.faecher %} <span class="sek">· {{ e.faecher }}</span>{% endif %}</td>
+        <td class="sek">{% if e.ohne_freigabe %}<b class="ab-warn">ohne Freigabe</b> {% endif %}{{ (e.BEMERKUNG or "")[:60] }}</td></tr>{% endfor %}</tbody>
 </table></div>
+<script>
+document.querySelectorAll(".ab-auf").forEach(function (b) {      // Einzelpositionen je Auftrag auf- und zuklappen
+  b.addEventListener("click", function () {
+    var zeile = b.closest("tr").nextElementSibling, auf = zeile.hidden;
+    zeile.hidden = !auf; b.setAttribute("aria-expanded", auf ? "true" : "false");
+    b.closest("tr").classList.toggle("offen", auf);
+  });
+});
+</script>
 {% else %}
 <p class="leer">Keine Ablieferungen im gewählten Zeitraum. <a href="/ablieferung/neu">Ablieferung erfassen</a></p>
 {% endif %}
