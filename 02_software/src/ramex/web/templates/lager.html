@@ -4,8 +4,12 @@
 {% macro wabe(beschriftung) %}{% set lw = 9.5 if beschriftung else 0 %}
 <svg class="wabe{{ ' mit-text' if beschriftung else ' ohne-text' }}" viewBox="{{ -lw }} 0 {{ geo.breite + lw }} {{ geo.hoehe }}" role="img" aria-label="Fächer des Lagers">
   {% if beschriftung %}{% for rh in reihen %}
+  <g class="w-reihe-gruppe{{ ' belegt' if rh.stueck }}" data-reihe="{{ rh.nr }}">
+  <title>Reihe {{ rh.nr }}{% if rh.stueck %} – im Auswahlmodus antippen, um die ganze Reihe zu wählen{% endif %}</title>
+  <rect class="w-reihe-flaeche" x="{{ -lw + 0.1 }}" y="{{ geo.reihe_y[rh.nr] - 0.95 }}" width="{{ lw - 0.3 }}" height="1.9" rx="0.3"/>
   <text class="w-reihe" x="-0.6" y="{{ geo.reihe_y[rh.nr] - 0.12 }}" text-anchor="end">{{ rh.teil or rh.anlage or ("Reihe " ~ rh.nr) }}{% if rh.teile > 1 %} +{{ rh.teile - 1 }}{% endif %}</text>
   <text class="w-reihe sek" x="-0.6" y="{{ geo.reihe_y[rh.nr] + 0.62 }}" text-anchor="end">{% if rh.stueck %}{{ rh.stueck }} Stk · {{ "%.0f" | format(rh.meter) }} m{% elif rh.anlage %}{{ rh.anlage }}{% endif %}</text>
+  </g>
   {% endfor %}{% endif %}
   {% for (rr, ss), f in faecher.items() %}{% set p = geo.punkte[(rr, ss)] %}
   <a href="?fach={{ rr }}-{{ ss }}#fach" class="w-fach s-{{ f.status }}{{ ' gewaehlt' if gewaehlt == (rr, ss) }}"
@@ -42,7 +46,10 @@
   <section class="lager-plan" id="lager-plan">
     <div class="lager-werkzeug">
       <button type="button" class="sekundaer" id="auswahl-start">Mehrere auswählen</button>
-      <span class="sek" id="auswahl-hinweis" hidden>Fächer antippen, die abgeliefert werden sollen.</span>
+      <span class="sek" id="auswahl-hinweis" hidden>Fächer antippen – oder eine ganze Reihe über ihre Beschriftung bzw. die Knöpfe.</span>
+    </div>
+    <div class="reihen-auswahl" id="reihen-auswahl" hidden>
+      {% for rh in reihen if rh.stueck %}<button type="button" class="sekundaer" data-reihe="{{ rh.nr }}">Reihe {{ rh.nr }}{% if rh.teil %} · {{ rh.teil }}{% endif %}</button>{% endfor %}
     </div>
     <div class="wabe-rahmen">
       {{ wabe(true) }}
@@ -194,19 +201,40 @@
     document.getElementById("al-warnung").textContent = w.length ? " – " + w.join(", ") : "";
     document.getElementById("abliefer-faecher").value = faecher.join(",");
     document.getElementById("al-abliefern").disabled = !faecher.length;
+    document.querySelectorAll("[data-reihe]").forEach(function (x) {   // Reihe markiert, wenn alle belegten Fächer gewählt
+      var belegt = Array.prototype.filter.call(document.querySelectorAll('svg.mit-text [data-fach^="' + x.dataset.reihe + '-"]'),
+                                              function (e) { return +e.dataset.stueck; });
+      x.classList.toggle("markiert", belegt.length > 0 && belegt.every(function (e) { return gewaehlt[e.dataset.fach]; }));
+    });
   }
   function modus(an) {
     plan.classList.toggle("auswahl-modus", an);
     leiste.hidden = !an;
     document.getElementById("auswahl-hinweis").hidden = !an;
+    document.getElementById("reihen-auswahl").hidden = !an;
     document.getElementById("auswahl-start").hidden = an;
     if (!an) { gewaehlt = {}; document.querySelectorAll(".markiert").forEach(function (e) { e.classList.remove("markiert"); }); }
     zeigen();
   }
   document.getElementById("auswahl-start").addEventListener("click", function () { modus(true); });
   document.getElementById("auswahl-ende").addEventListener("click", function () { modus(false); });
+  function reihe(nr) {                                  // ganze Reihe: alle belegten Fächer an bzw. wieder aus
+    var faecher = [];
+    document.querySelectorAll('svg.mit-text [data-fach^="' + nr + '-"]').forEach(function (e) {
+      if (+e.dataset.stueck) faecher.push(e.dataset.fach);
+    });
+    if (!faecher.length) return;
+    var an = faecher.some(function (f) { return !gewaehlt[f]; });
+    faecher.forEach(function (f) {
+      if (an) gewaehlt[f] = true; else delete gewaehlt[f];
+      elemente(f).forEach(function (x) { x.classList.toggle("markiert", an); });
+    });
+    zeigen();
+  }
   plan.addEventListener("click", function (ev) {
     if (!plan.classList.contains("auswahl-modus")) return;
+    var r = ev.target.closest("[data-reihe]");
+    if (r) { ev.preventDefault(); reihe(r.dataset.reihe); return; }
     var e = ev.target.closest("[data-fach]");
     if (!e) return;
     ev.preventDefault();
