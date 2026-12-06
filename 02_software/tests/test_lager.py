@@ -162,3 +162,20 @@ def test_mehrere_faecher_abliefern(cfg, repo, stamm, lager, lid):
     neu = ab.liste(suche="T-X")[0]
     assert "OHNE FREIGABE" in neu["BEMERKUNG"] and neu["TEILLIEFERUNG"] is True
     assert "Bitte Fächer" in c.post(f"/lager/{lid}/abliefern", data={"faecher": "3-3"}).text
+
+
+def test_stangenlaenge_je_teil(stamm, lager, lid):
+    from ramex.stammdaten import stangenlaenge
+    assert stangenlaenge({"WERKZEUG": "8,3x18,5x3000"}) == (3.0, "Werkzeugmaß")
+    assert stangenlaenge({"WERKZEUG": "19,4x1580"}) == (1.58, "Werkzeugmaß")
+    assert stangenlaenge({"WERKZEUG": "15x3000", "STANGENLAENGE_M": 2.5}) == (2.5, "Stammdaten")
+    assert stangenlaenge({"WERKZEUG": "31,7"}) == (None, "") and stangenlaenge(None) == (None, "")
+    stamm.speichere_teil("T-3M", werkzeug="4x15x3000", neu=True)
+    stamm.speichere_teil("T-FEST", werkzeug="4x15x3000", stangenlaenge="1,5", neu=True)
+    a = lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T-3M", meter="12")          # 12 m / 3 m = 4 Stück
+    b = lager.einlagern(lid, reihe=1, spalte=2, teilenummer="T-FEST", stueck=4)           # eingetragen schlägt Werkzeug
+    c = lager.einlagern(lid, reihe=1, spalte=3, teilenummer="T-OHNE", stueck=4)           # unbekannt: Standard Lager 2 m
+    d = lager.einlagern(lid, reihe=1, spalte=4, teilenummer="T-3M", stueck=2, laenge_m="2,75")  # von Hand
+    assert [(lager.buchung(x).stueck, lager.buchung(x).laenge_m) for x in (a, b, c, d)] == \
+        [(4, 3.0), (4, 1.5), (4, 2.0), (2, 2.75)]
+    assert lager.faecher(lid)[(1, 1)].meter == 12

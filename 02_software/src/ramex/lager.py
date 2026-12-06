@@ -329,6 +329,22 @@ class LagerRepo:
                 return pid
         return None
 
+    def stangenlaenge(self, teilenummer: str) -> tuple[float | None, str]:
+        """Länge einer Stange dieses Teils aus den Stammdaten (eingetragen oder aus den Werkzeugmaßen)."""
+        from .stammdaten import RX_TEIL, stangenlaenge
+        if not teilenummer:
+            return None, ""
+        try:
+            spalten = {c["name"].upper() for c in sa.inspect(self.engine).get_columns("RX_Teil")}
+            cols = [RX_TEIL.c[n] for n in ("STANGENLAENGE_M", "WERKZEUG") if n in spalten]
+            if not cols:
+                return None, ""
+            with self.engine.connect() as c:
+                r = c.execute(sa.select(*cols).where(RX_TEIL.c.TEILENUMMER == teilenummer)).mappings().first()
+        except Exception:
+            return None, ""
+        return stangenlaenge(dict(r) if r else None)
+
     def einlagern(self, lager_id: int, *, reihe: int | None, spalte: int | None, anlage: str = "", auftrag: str = "",
                   teilenummer: str = "", charge: str = "", meter: Any = None, stueck: Any = None,
                   laenge_m: Any = None, probeid: str = "", benutzer: str = "", quelle: str = "manuell",
@@ -337,7 +353,10 @@ class LagerRepo:
         lg = self.lager(lager_id)
         if lg is None:
             raise LagerFehler("Lager nicht gefunden")
-        laenge = _zahl(laenge_m, "Stangenlänge") if laenge_m not in (None, "") else float(lg["STANGENLAENGE_M"])
+        if laenge_m not in (None, ""):
+            laenge = _zahl(laenge_m, "Stangenlänge")
+        else:                                    # je Teilenummer, sonst Standard des Lagers
+            laenge = self.stangenlaenge(teilenummer.strip())[0] or float(lg["STANGENLAENGE_M"])
         if stueck not in (None, ""):
             n = _int(stueck, "Stück", 1)
         elif meter not in (None, ""):

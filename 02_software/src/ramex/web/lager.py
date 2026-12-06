@@ -123,7 +123,13 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
             werte = {"anlage": anlage, "teilenummer": (p or {}).get("TEILENUMMER") or "",
                      "auftrag": (p or {}).get("AUFTRAG") or "", "charge": (p or {}).get("CHARGE") or "",
                      "stueck": "", "meter": "", "laenge": "", "probeid": ""}
+        from ..stammdaten import stangenlaenge
+        teil_laengen = {}
+        for t in stamm.teile(nur_aktiv=True, limit=5000):
+            l, q = stangenlaenge(t)
+            teil_laengen[t["TEILENUMMER"]] = {"laenge": l, "quelle": q}
         return seite(request, "lager.html", lg=lg, geo=geometrie(lg), faecher=faecher, k=k, reihen=reihen,
+                     teil_laengen=teil_laengen,
                      gewaehlt=gewaehlt, inhalt=inhalt, werte=werte, fehler=fehler,
                      anlagen=stamm.anlagen(nur_aktiv=True), status_text=STATUS_TEXT,
                      gruende=AUSSCHUSSGRUENDE, abgaenge=ABGAENGE, lager_liste=lager.lager_liste(),

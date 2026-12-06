@@ -104,6 +104,7 @@ RX_TEIL = sa.Table(
     sa.Column("WERKZEUG", sa.Unicode(60)),                          # Werkzeugmaße, z. B. 35,5x2000
     sa.Column("ROHRE", sa.Unicode(40)),                             # z. B. 4-Fach lang
     sa.Column("STUNDENLEISTUNG", sa.Float),                         # Soll je Kavität und Stunde (für die Terminprognose)
+    sa.Column("STANGENLAENGE_M", sa.Float),                         # Länge einer Stange; leer = aus Werkzeugmaßen
     sa.Column("AKTIV", sa.Boolean, nullable=False, default=True),
 )
 
@@ -112,12 +113,29 @@ STAMM_TABELLEN = [RX_ABTEILUNG, RX_DRUCKER, RX_BEREICH, RX_ANLAGE, RX_TEIL]
 VERWEISE_AUF_ANLAGE = ("RX_Probe", "RX_StillstandGrund", "RX_Messauftrag", "RX_Rohrsatz", "RX_RohrEreignis",
                        "RX_Belegung", "RX_BelegungVerlauf", "RX_LagerReihe", "RX_LagerBuchung")
 NEUE_SPALTEN_TEIL = (("KUNDE", "NVARCHAR(60)"), ("EXTRUDER", "NVARCHAR(60)"), ("WERKZEUG", "NVARCHAR(60)"),
-                     ("STUNDENLEISTUNG", "FLOAT"),
+                     ("STUNDENLEISTUNG", "FLOAT"), ("STANGENLAENGE_M", "FLOAT"),
                      ("ROHRE", "NVARCHAR(40)"))
 NEUE_SPALTEN = (("SAP_NR", "NVARCHAR(30)"), ("BEMERKUNG", "NVARCHAR(200)"), ("ARBEITSPLATZ", "NVARCHAR(20)"),
                 ("WERKZEUGE", "NVARCHAR(60)"))
 DRUCKER_ARTEN = ("netzwerk", "datei")
 _KEY = re.compile(r"^[A-Za-z0-9_-]{1,30}$")
+
+
+def stangenlaenge(teil: dict[str, Any] | None) -> tuple[float | None, str]:
+    """Länge einer Stange in m und woher sie stammt: eingetragen, sonst letzte Zahl der Werkzeugmaße in mm
+    (z. B. 8,3x18,5x3000 -> 3,0 m; 19,4x1580 -> 1,58 m)."""
+    if not teil:
+        return None, ""
+    if teil.get("STANGENLAENGE_M"):
+        return float(teil["STANGENLAENGE_M"]), "Stammdaten"
+    teile = re.split(r"\s*[xX×]\s*", str(teil.get("WERKZEUG") or "").strip())
+    if len(teile) >= 2:
+        m = re.match(r"(\d+(?:[.,]\d+)?)", teile[-1])
+        if m:
+            mm = float(m.group(1).replace(",", "."))
+            if 300 <= mm <= 20000:                  # plausibel als Länge in mm
+                return round(mm / 1000, 3), "Werkzeugmaß"
+    return None, ""
 
 
 class StammdatenFehler(ValueError):
@@ -524,7 +542,7 @@ class StammdatenRepo:
                        bereich_id: Any = None, pruef_intervall_h: Any = None, aktiv: bool = True,
                        neu: bool = False, kunde: str | None = None, extruder: str | None = None,
                        werkzeug: str | None = None, rohre: str | None = None,
-                       stundenleistung: Any = None) -> str:
+                       stundenleistung: Any = None, stangenlaenge: Any = None) -> str:
         nr = _text(teilenummer)
         if not nr:
             raise StammdatenFehler("Teilenummer fehlt")
@@ -539,6 +557,9 @@ class StammdatenRepo:
                                      ("ROHRE", rohre, 40)):
             if wert is not None:                # None = unverändert lassen
                 werte[spalte] = _text(wert)[:laenge]
+        if stangenlaenge is not None:
+            werte["STANGENLAENGE_M"] = None if _text(stangenlaenge) == "" else \
+                _zahl(str(stangenlaenge).replace(",", "."), "Stangenlänge", float, 0.05, 50)
         if stundenleistung is not None:
             werte["STUNDENLEISTUNG"] = None if _text(stundenleistung) == "" else \
                 _zahl(str(stundenleistung).replace(",", "."), "Stundenleistung", float, 0.0001, 1e6)

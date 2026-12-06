@@ -166,6 +166,9 @@ def pruefen(*, cfg: Any, repo: Any, stamm: Any, belegung: Any = None, planung: A
                 warn.append("Stundenleistung leer (keine Terminprognose)")
             if not x.get("ROHRE"):
                 warn.append("Rohre/Kavitäten leer")
+            from .stammdaten import stangenlaenge
+            if stangenlaenge(x)[0] is None:
+                warn.append("Stangenlänge unbekannt (weder eingetragen noch aus Werkzeugmaßen)")
         if spc_teile is not None and t not in spc_teile:
             warn.append("nicht in EKTB_SPC_Teilenummer (Messwerterfassung nicht möglich)")
         quelle = ", ".join(sorted(herkunft[t]))

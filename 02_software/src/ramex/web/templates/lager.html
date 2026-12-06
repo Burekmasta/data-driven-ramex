@@ -21,7 +21,7 @@
 <div class="mess-kopf">
   <div>
     <h1>{{ lg.NAME }}</h1>
-    <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer · Stangen à {{ "%g" | format(lg.STANGENLAENGE_M) | replace(".", ",") }} m. Fach antippen zum Einlagern, Umlagern oder Entnehmen.</p>
+    <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer. Fach antippen zum Einlagern, Umlagern oder Entnehmen; „Mehrere auswählen“ zum Abliefern.</p>
   </div>
   <div class="leiste" style="margin:0">
     {% for x in lager_liste if x.ID != lg.ID %}<a class="knopf sekundaer" href="/lager/{{ x.ID }}">{{ x.NAME }}</a>{% endfor %}
@@ -127,7 +127,9 @@
         <div class="feld"><label for="l-auftrag">Auftrag</label><input type="text" id="l-auftrag" name="auftrag" value="{{ werte.auftrag }}" inputmode="numeric" autocomplete="off"></div>
         <div class="feld"><label for="l-charge">Charge</label><input type="text" id="l-charge" name="charge" value="{{ werte.charge }}" autocomplete="off"></div>
         <div class="feld"><label for="l-meter">Produzierte Meter</label><input type="text" id="l-meter" name="meter" value="{{ werte.meter }}" inputmode="decimal" placeholder="oder Stück eingeben" autocomplete="off"></div>
-        <div class="feld"><label for="l-stueck">Stück</label><input type="number" id="l-stueck" name="stueck" value="{{ werte.stueck }}" min="1" inputmode="numeric" placeholder="Stangen à {{ '%g' | format(lg.STANGENLAENGE_M) | replace('.', ',') }} m"></div>
+        <div class="feld"><label for="l-stueck">Stück</label><input type="number" id="l-stueck" name="stueck" value="{{ werte.stueck }}" min="1" inputmode="numeric" placeholder="Anzahl Stangen"></div>
+        <div class="feld"><label for="l-laenge">Stangenlänge (m)</label><input type="text" id="l-laenge" name="laenge" value="{{ werte.laenge }}" inputmode="decimal" placeholder="{{ ('%g' | format(lg.STANGENLAENGE_M)) | replace('.', ',') }} (Standard)" autocomplete="off"></div>
+        <p class="sek feld-hinweis" id="l-laenge-info" hidden></p>
         <div class="feld"><label for="l-pid">Proben-ID</label><input type="text" id="l-pid" name="probeid" value="{{ werte.probeid }}" placeholder="automatisch über Charge / Auftrag" autocomplete="off"></div>
       </div>
       <button class="primaer" type="submit">Einlagern</button>
@@ -214,6 +216,27 @@
     elemente(f).forEach(function (x) { x.classList.toggle("markiert", an); });
     zeigen();
   });
+})();
+</script>
+<script id="l-teil-laengen" type="application/json">{{ teil_laengen | tojson }}</script>
+<script>
+(function () {   // Stangenlänge je Teil vorschlagen (eingetragen oder aus den Werkzeugmaßen)
+  var daten = JSON.parse(document.getElementById("l-teil-laengen").textContent || "{}");
+  var teil = document.getElementById("l-teil"), laenge = document.getElementById("l-laenge"), info = document.getElementById("l-laenge-info");
+  if (!teil || !laenge) return;
+  var standard = laenge.placeholder;
+  function vorschlag() {
+    var d = daten[teil.value.trim()];
+    if (d && d.laenge) {
+      laenge.placeholder = String(d.laenge).replace(".", ",") + " (" + (d.quelle === "Werkzeugmaß" ? "aus Werkzeugmaß" : "Stammdaten") + ")";
+      info.textContent = ""; info.hidden = true;
+    } else {
+      laenge.placeholder = standard;
+      info.textContent = teil.value.trim() ? "Für dieses Teil ist keine Stangenlänge hinterlegt – bitte prüfen." : "";
+      info.hidden = !info.textContent;
+    }
+  }
+  teil.addEventListener("change", vorschlag); teil.addEventListener("input", vorschlag); vorschlag();
 })();
 </script>
 {% endblock %}
