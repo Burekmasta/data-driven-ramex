@@ -18,6 +18,7 @@ dependencies = [
     "jinja2>=3.1",
     "python-multipart>=0.0.9",
     "segno>=1.6",
+    "mcp>=2.3,<3",           # MCP-Schnittstelle (LibreChat)
 ]
 
 [project.optional-dependencies]

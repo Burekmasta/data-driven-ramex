@@ -195,10 +195,19 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         app.include_router(planung_router(cfg, planung, stamm, belegung, seite, ablieferung=ablieferung, mess=mess))
     if ablieferung is not None:
         app.include_router(ablieferung_router(cfg, ablieferung, stamm, planung, seite))
-    app.include_router(halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
-                                    prozess=prozess, still=still, mw=getattr(mess, "mw", None),
-                                    spc=getattr(mess, "spc", None), belegung=belegung, lager=lager,
-                                    planung=planung))
+    halle = halle_router(cfg, repo, stamm, lk, seite, messung_aktiv=mess is not None, rohre=rohre,
+                         prozess=prozess, still=still, mw=getattr(mess, "mw", None),
+                         spc=getattr(mess, "spc", None), belegung=belegung, lager=lager, planung=planung)
+    app.include_router(halle)
+    from types import SimpleNamespace
+    app.state.ramex = SimpleNamespace(cfg=cfg, repo=repo, stamm=stamm, lk=lk, mess=mess, rohre=rohre, lager=lager,
+                                      belegung=belegung, planung=planung, ablieferung=ablieferung, still=still,
+                                      halle=halle.dienste)
+    from ..mcp_server import einhaengen
+    try:
+        einhaengen(app)            # /mcp/ für LibreChat & Co.
+    except Exception:
+        log.exception("MCP-Schnittstelle konnte nicht gestartet werden – Weboberfläche läuft ohne")
     if rohre is not None:
         from .kardex import kardex_router
         from .rohre import rohre_router

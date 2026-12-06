@@ -93,3 +93,8 @@ stunden_pro_tag = 24
 tage_pro_woche = 5        # 5 = Mo–Fr, 7 = durchgehend
 tagesbeginn = 6           # Beginn der Frühschicht
 ruestzeit_h = 2
+
+[mcp]
+# MCP-Schnittstelle für LibreChat & Co. unter http://<server>:8080/mcp/  (Anleitung: MCP.md)
+schreiben = false         # true = Ändern per Chat erlauben (immer mit Vorschau und Bestätigung)
+# schluessel = ""         # besser als Umgebungsvariable RAMEX_MCP_KEY; leer = api_schluessel aus [web]

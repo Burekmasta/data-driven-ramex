@@ -8,6 +8,7 @@ uvicorn>=0.29
 jinja2>=3.1
 python-multipart>=0.0.9
 segno>=1.6            # QR-Code in der Labelvorschau
+mcp>=2.3,<3           # MCP-Schnittstelle für LibreChat (/mcp/); ohne das Paket läuft RAMEX ohne MCP
 # Optional – nur wenn gebraucht, einzeln nachinstallieren (.venv\Scripts\python -m pip install <paket>):
 #   xlrd           Zwick-Exporte im alten .xls-Format (TestXpert II); .xlsx geht ohne
 # Access-Import: optional 'pip install access-parser' (nur bis Python 3.13) – sonst wird unter Windows der

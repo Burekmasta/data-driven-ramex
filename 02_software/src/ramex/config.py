@@ -89,6 +89,9 @@ class Konfig:
     planung_tage_pro_woche: int = 5           # 5 = Mo–Fr, 7 = durchgehend
     planung_tagesbeginn_h: float = 6.0        # Beginn der Frühschicht: 3 Schichten Mo–Fr = Mo 6:00 bis Sa 6:00
     planung_ruestzeit_h: float = 2.0
+    # MCP-Schnittstelle (LibreChat): /mcp/ in der Weboberfläche
+    mcp_schreiben: bool = False               # Ändern per Chat erlauben (immer mit Vorschau + Bestätigung)
+    mcp_schluessel: str = ""                  # leer = api_schluessel aus [web]; besser über RAMEX_MCP_KEY
 
 
 def _pfad(basis: Path, wert: Any, default: str) -> Path:
@@ -156,6 +159,9 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
     k.planung_tage_pro_woche = int(pl.get("tage_pro_woche", k.planung_tage_pro_woche))
     k.planung_ruestzeit_h = float(pl.get("ruestzeit_h", k.planung_ruestzeit_h))
     k.planung_tagesbeginn_h = float(pl.get("tagesbeginn", k.planung_tagesbeginn_h))
+    mc = roh.get("mcp", {})
+    k.mcp_schreiben = bool(mc.get("schreiben", False))
+    k.mcp_schluessel = os.environ.get("RAMEX_MCP_KEY", mc.get("schluessel", ""))
     if roh.get("belegung", {}).get("status"):
         k.belegung_status = [str(s) for s in roh["belegung"]["status"]]
     if roh.get("hallenplan", {}).get("stillstandsgruende"):

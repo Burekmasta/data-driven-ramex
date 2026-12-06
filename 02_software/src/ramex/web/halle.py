@@ -446,6 +446,10 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
              "stabilitaet": k["sig"].stabil if k["sig"] else None, "anlauf": k["sig"].anlauf if k["sig"] else None,
              "prozess": k["aktuell"] or None} for k in d["kacheln"]]}
 
+    # für die MCP-Schnittstelle: dieselben Berechnungen wie der Hallenplan
+    r.dienste = {"plan_bereiche": plan_bereiche, "daten": daten, "aufgaben": aufgaben_der_schicht,  # type: ignore[attr-defined]
+                 "messplan": messplan, "messungen": messungen}
+
     @r.get("/api/prozess/{key}")
     def api_prozess(key: str, stunden: float = 8, schritt_s: int = 60):
         """Rohverlauf einer Anlage (z. B. für eigene Auswertungen); maximal 7 Tage."""

@@ -377,14 +377,14 @@ class RohrRepo:
                 werte: dict[str, Any] = {}
                 if aktion == "strahlen_einbauen":
                     werte.update(SANDSTRAHLUNGEN=(s["SANDSTRAHLUNGEN"] or 0) + 1, METER_ZYKLUS=0)
-                    self._ereignis(c, satz_id, "sandgestrahlt", benutzer=benutzer)
+                    self._ereignis(c, satz_id, "sandgestrahlt", benutzer=benutzer, quelle=quelle)
                 elif (s["SANDSTRAHLUNGEN"] or 0) == 0:
                     raise RohrFehler("Das Werkzeug muss zunächst gesandstrahlt werden!")
                 self._setzen(c, satz_id, ZUSTAND=AKTIV, ORT=f"Extruder {anlage}", ANLAGE=anlage,
                              AUFTRAG=auftrag or None, MATERIAL=material or None,
                              EINGEBAUT_AM=dt.datetime.now(), **werte, **bem)
                 self._ereignis(c, satz_id, "eingebaut", anlage=anlage, auftrag=auftrag, material=material,
-                               bemerkung=bemerkung, benutzer=benutzer)
+                               bemerkung=bemerkung, benutzer=benutzer, quelle=quelle)
                 return f"{name} befindet sich in {anlage}."
 
             if aktion in ("auftrag", "umbauen", "ausbauen", "meter"):
@@ -420,7 +420,7 @@ class RohrRepo:
                     self._setzen(c, satz_id, ANLAGE=anlage, ORT=f"Extruder {anlage}", EINGEBAUT_AM=dt.datetime.now(),
                                  AUFTRAG=auftrag or s["AUFTRAG"], MATERIAL=material or s["MATERIAL"], **werte, **bem)
                     self._ereignis(c, satz_id, "umgebaut", anlage=anlage, auftrag=auftrag or s["AUFTRAG"],
-                                   material=material or s["MATERIAL"], benutzer=benutzer)
+                                   material=material or s["MATERIAL"], benutzer=benutzer, quelle=quelle)
                     return f"{name} befindet sich in {anlage}."
                 # ausbauen
                 self._setzen(c, satz_id, ZUSTAND=STRAHLEN, ORT=LAGER_RAMEX, ANLAGE=None, EINGEBAUT_AM=None,
@@ -448,7 +448,7 @@ class RohrRepo:
                 strahl = (s["SANDSTRAHLUNGEN"] or 0) + 1
                 self._setzen(c, satz_id, SANDSTRAHLUNGEN=strahl, METER_ZYKLUS=0, ORT=ort,
                              ZUSTAND=GEBRAUCHT if strahl > 1 else NEU, **lage, **bem)
-                self._ereignis(c, satz_id, "sandgestrahlt", benutzer=benutzer)
+                self._ereignis(c, satz_id, "sandgestrahlt", benutzer=benutzer, quelle=quelle)
                 self._ereignis(c, satz_id, "eingelagert", ort=ort, benutzer=benutzer, bemerkung=bemerkung)
                 hinweis = ""
                 if s["MAX_STRAHLUNGEN"] and strahl >= s["MAX_STRAHLUNGEN"]:

@@ -30,6 +30,31 @@ def _service(cfg: Konfig):
     return TransferService(cfg, repo, benachrichtigung.Mailer(cfg.mail)), repo
 
 
+def _web_app(cfg: Konfig):
+    """Weboberfläche mit allen Datenquellen (auch für die MCP-Schnittstelle)."""
+    from .hallenplan import LeistungskennwerteRepo
+    from .messplatz import MessService
+    from .messwerterfassung import LkMessRepo, MesswerteRepo, SpcRepo
+    from .rohre import RohrRepo
+    from .web import create_app
+    repo = Repository.aus_konfig(cfg)
+
+    def engine(url: str, name: str):
+        if not url:
+            return None
+        e = erzeuge_engine(url)
+        return schreibschutz(e, name) if cfg.lesemodus else e
+    lk_e = engine(cfg.lk_db_url, "EKTB_Leistungskennwerte")
+    spc_e = engine(cfg.spc_db_url, "EKTB_SPC_Teilenummer")
+    mw_e = engine(cfg.messwerte_db_url, "EKTB_Messwerte")
+    stamm = StammdatenRepo(repo.rx_engine, cfg.label_ordner)
+    lk = LeistungskennwerteRepo(lk_e) if lk_e else None
+    mess = MessService(cfg, repo, stamm, lk=LkMessRepo(lk_e) if lk_e else None,
+                       spc=SpcRepo(spc_e) if spc_e else None, mw=MesswerteRepo(mw_e) if mw_e else None,
+                       mailer=benachrichtigung.Mailer(cfg.mail))
+    return create_app(cfg, repo, stamm, lk, mess, RohrRepo(repo.rx_engine))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="ramex", description="Materialdatenerfassung RAMEX")
     ap.add_argument("--config", help="Pfad zur ramex.toml (Standard: $RAMEX_CONFIG oder ./ramex.toml)")
@@ -37,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="befehl", required=True)
 
     sub.add_parser("watch", help="Eingangsordner dauerhaft überwachen und automatisch übertragen")
+    sub.add_parser("mcp", help="MCP-Schnittstelle über stdio (zum Testen; LibreChat nutzt /mcp/ der Weboberfläche)")
     w = sub.add_parser("web", help="Weboberfläche für Produktion und Labor starten")
     w.add_argument("--host")
     w.add_argument("--port", type=int)
@@ -114,29 +140,16 @@ def main(argv: list[str] | None = None) -> int:
         Watcher(cfg, service).laufen()
         return 0
 
-    if args.befehl == "web":
+    if args.befehl in ("web", "mcp"):
+        app = _web_app(cfg)
+        if args.befehl == "mcp":            # MCP über stdio (z. B. Claude Desktop, MCP Inspector)
+            import asyncio
+            if getattr(app.state, "mcp", None) is None:
+                print("Paket 'mcp' fehlt: .venv\\Scripts\\python -m pip install -r requirements.txt", file=sys.stderr)
+                return 1
+            asyncio.run(app.state.mcp.run_stdio_async())
+            return 0
         import uvicorn
-        from .web import create_app
-        from .hallenplan import LeistungskennwerteRepo
-        repo = Repository.aus_konfig(cfg)
-        from .messplatz import MessService
-        from .messwerterfassung import LkMessRepo, MesswerteRepo, SpcRepo
-
-        def engine(url: str, name: str):
-            if not url:
-                return None
-            e = erzeuge_engine(url)
-            return schreibschutz(e, name) if cfg.lesemodus else e
-        lk_e = engine(cfg.lk_db_url, "EKTB_Leistungskennwerte")
-        spc_e = engine(cfg.spc_db_url, "EKTB_SPC_Teilenummer")
-        mw_e = engine(cfg.messwerte_db_url, "EKTB_Messwerte")
-        stamm = StammdatenRepo(repo.rx_engine, cfg.label_ordner)
-        lk = LeistungskennwerteRepo(lk_e) if lk_e else None
-        mess = MessService(cfg, repo, stamm, lk=LkMessRepo(lk_e) if lk_e else None,
-                           spc=SpcRepo(spc_e) if spc_e else None, mw=MesswerteRepo(mw_e) if mw_e else None,
-                           mailer=benachrichtigung.Mailer(cfg.mail))
-        from .rohre import RohrRepo
-        app = create_app(cfg, repo, stamm, lk, mess, RohrRepo(repo.rx_engine))
         uvicorn.run(app, host=args.host or cfg.web_host, port=args.port or cfg.web_port, log_config=None)
         return 0
 

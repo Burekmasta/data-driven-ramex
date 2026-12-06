@@ -51,6 +51,7 @@ def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
             "schlauch_nio": ["qs-labor@firma.example"], "entwicklung": ["werkstoffentwicklung@firma.example"],
             "labor": ["werkstoffpruefung@firma.example"], "nachbestellen": ["ramex-lager@firma.example"]}),
         label_ordner=DEMO / "labels", admin_passwort="demo",
+        mcp_schreiben=True,           # Demo: Ändern per Chat (MCP unter /mcp/) erlaubt
     )
     stamm = StammdatenRepo(repo.engine, cfg.label_ordner)
     stamm.init_tabellen()
