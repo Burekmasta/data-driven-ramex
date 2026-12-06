@@ -116,3 +116,16 @@ def test_lager_im_browser_und_api(cfg, repo, stamm, lager, lid):
     assert c.post(f"/api/lager/{lid}/zaehlung", json={"reihe": 1, "spalte": 1, "stueck": 2}).status_code == 200
     assert c.post(f"/api/lager/{lid}/zaehlung", json={"reihe": 3, "spalte": 3, "stueck": 2}).status_code == 422
     assert c.get("/lager/einrichten", follow_redirects=False).status_code in (200, 303)
+
+
+def test_probe_aus_transfer_und_spaeter_angelegt(repo, lager, lid):
+    """Zwick-Transfer legt Proben ohne Extruder an (auch alte VBA-PIDs); Probe kann auch nach dem Einlagern kommen."""
+    b = lager.einlagern(lid, reihe=1, spalte=1, anlage="EX1", teilenummer="T-FRR", charge="C9", stueck=4)
+    assert lager.buchung(b).probeid == "" and lager.faecher(lid)[(1, 1)].status == "ohne"
+    with repo.rx_transaktion() as c:                     # wie TransferService: ohne ANLAGE
+        repo.lege_probe_an(c, "P0999001", "transfer", TEILENUMMER="T-FRR", CHARGE="C9", STATUS="in_pruefung")
+        repo.setze_pruefauftrag(c, "P0999001", "Flachzug", "nio", "17469", "Nest 1: Zugfestigkeit 5 < 10")
+    f = lager.faecher(lid)[(1, 1)]
+    assert f.status == "nio" and f.buchungen[0].probeid == "P0999001"          # nachträglich zugeordnet
+    b2 = lager.einlagern(lid, reihe=1, spalte=2, anlage="EX1", teilenummer="T-FRR", charge="C9", stueck=2)
+    assert lager.buchung(b2).probeid == "P0999001"                             # sofort gefunden

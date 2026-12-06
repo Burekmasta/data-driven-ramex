@@ -256,8 +256,24 @@ class LagerRepo:
                 out[pid] = ("ohne", f"Probe {pid} nicht gefunden")
         return out
 
+    def _nachtragen(self, c: Connection, rows: list[Any]) -> list[Any]:
+        """Buchungen ohne Probe: inzwischen angelegte Probe (gleiche Charge/Auftrag) nachträglich zuordnen."""
+        neu = []
+        for r in rows:
+            if not r["PROBEID"] and r["ORT"] in IM_LAGER and (r["CHARGE"] or r["AUFTRAG"]):
+                pid = self._probe_finden(c, r["ANLAGE"] or "", r["CHARGE"] or "", r["AUFTRAG"] or "",
+                                         r["TEILENUMMER"] or "")
+                if pid:
+                    c.execute(RX_LAGER_BUCHUNG.update().where(RX_LAGER_BUCHUNG.c.ID == r["ID"]).values(PROBEID=pid))
+                    r = {**dict(r), "PROBEID": pid}
+            neu.append(r)
+        return neu
+
     def _buchungen(self, c: Connection, q: sa.Select) -> list[Buchung]:
         rows = list(c.execute(q).mappings())
+        if any(not r["PROBEID"] for r in rows):
+            with self.engine.begin() as w:
+                rows = self._nachtragen(w, rows)
         st = self._pruefstatus(c, {r["PROBEID"] for r in rows if r["PROBEID"]})
         out = []
         for r in rows:
@@ -304,8 +320,8 @@ class LagerRepo:
             if bed is None:
                 continue
             q = sa.select(RX_PROBE.c.PROBEID).where(bed)
-            if anlage:
-                q = q.where(RX_PROBE.c.ANLAGE == anlage)
+            if anlage:   # Proben aus dem Zwick-Transfer (auch alte VBA-PIDs) haben keinen Extruder
+                q = q.where(sa.or_(RX_PROBE.c.ANLAGE == anlage, RX_PROBE.c.ANLAGE.is_(None)))
             if teil:
                 q = q.where(sa.or_(RX_PROBE.c.TEILENUMMER == teil, RX_PROBE.c.TEILENUMMER.is_(None)))
             pid = c.execute(q.order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(1)).scalar()
