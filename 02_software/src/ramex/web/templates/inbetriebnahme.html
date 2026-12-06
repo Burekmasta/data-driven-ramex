@@ -1,0 +1,44 @@
+{% extends "basis.html" %}
+{% block titel %}Inbetriebnahme-Check{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/stammdaten">Stammdaten</a></p>
+<div class="mess-kopf">
+  <div>
+    <h1>Inbetriebnahme-Check</h1>
+    <p class="sek">Was vor dem Echtbetrieb noch fehlt – geprüft gegen die Datenbanken und die Einstellungen. Ändert nichts.
+      Auf dem Firmen-PC auch als <span class="mono">ramex.bat inbetriebnahme-check</span>.</p>
+  </div>
+  <div class="leiste" style="margin:0"><a class="knopf sekundaer" href="/stammdaten/check/pruefplan.csv">Prüfplan als CSV fürs Labor</a></div>
+</div>
+<div class="kennzahlen">
+  <div><span class="zahl ic-fehlt">{{ erg.zaehle("FEHLT") }}</span><span class="sek">fehlt</span></div>
+  <div><span class="zahl ic-warn">{{ erg.zaehle("WARN") }}</span><span class="sek">Hinweise</span></div>
+  <div><span class="zahl">{{ erg.pruefplan | length }}</span><span class="sek">Kombinationen im Prüfplan</span></div>
+</div>
+{% for a in erg.abschnitte %}
+<section class="ic-abschnitt">
+  <h2><i class="ic-punkt s-{{ a.schlechteste | lower }}"></i>{{ a.titel }}</h2>
+  {% set probleme = a.zeilen | rejectattr(0, "equalto", "OK") | list %}
+  {% set ok = a.zeilen | selectattr(0, "equalto", "OK") | list %}
+  <ul class="ic-liste">
+    {% for s, t in probleme %}<li class="s-{{ s | lower }}"><span class="ic-stufe">{{ s }}</span><span>{{ t }}</span></li>{% endfor %}
+  </ul>
+  {% if ok %}<details class="ic-ok"><summary>{{ ok | length }} in Ordnung</summary>
+    <ul class="ic-liste">{% for s, t in ok %}<li class="s-ok"><span class="ic-stufe">OK</span><span>{{ t }}</span></li>{% endfor %}</ul>
+  </details>{% endif %}
+</section>
+{% endfor %}
+
+{% if erg.pruefplan %}
+<h2>Prüfplan je Extruder und Teil</h2>
+<p class="sek">So würde RAMEX beim Anlegen einer Probe drucken: Standardprüfungen des Extruders, dazu Ringzug (Teil in Stamm_Teilenummer) und Rückstellverhalten (Kombi FL/RI/RÜ).</p>
+<div class="tabelle-rahmen"><table>
+  <thead><tr><th>Extruder</th><th>Teil</th><th>Material · Verfahren</th><th>Prüfungen</th><th class="zahl">Labels</th><th>Drucker</th><th>Spezifikation</th><th>Quelle</th></tr></thead>
+  <tbody>{% for z in erg.pruefplan %}
+    <tr><td>{{ z.extruder }}</td><td class="mono">{{ z.teil }}</td><td>{{ z.material or "–" }} · {{ z.verfahren or "–" }}</td>
+        <td>{{ z.pruefungen | join(", ") }}</td><td class="zahl">{{ z.labels }}</td><td>{{ z.drucker }}</td>
+        <td class="{{ '' if z.spec else 'ic-fehlt' }}">{{ "ja" if z.spec else "fehlt" }}</td><td class="sek">{{ z.quelle }}</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endblock %}

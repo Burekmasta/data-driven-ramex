@@ -137,6 +137,18 @@ ramex.bat rohre-import "K:\Kf_Inseln\FI4\03 RAMEX\02 Projekte\2019\RAM-Extrusion
   zusätzlich 1:1 als Archiv in `RX_Alt_Tabelle1` / `RX_Alt_Protokoll`. Danach wird die .accdb nicht mehr gebraucht.
   Mehrfaches Ausführen ist unkritisch.
 
+## 5a. Inbetriebnahme-Check
+
+```
+ramex.bat inbetriebnahme-check --pruefplan pruefplan.csv
+```
+
+Liest nur und listet, was vor dem Echtbetrieb fehlt: Teile ohne Spezifikation (Stamm_Material), ohne Eintrag in
+SPC oder ohne Messintervall/Stundenleistung; Mail-Versand und Empfänger je Gruppe; Drucker ohne IP-Adresse;
+Extruder ohne Maschinennummer/Position/Drucker; Stand der Proben-ID-Sequenz; Schlüssel und Passwörter.
+`pruefplan.csv` zeigt je Extruder und Teil, welche Prüfungen und wie viele Labels gedruckt würden – zum Abhaken
+durch das Labor. Dieselbe Übersicht im Browser: Stammdaten → Inbetriebnahme-Check.
+
 ## 6. Starten
 
 * `web-starten.bat` → http://localhost:8080 (von anderen Geräten: http://<Rechnername>:8080 – die Windows-Firewall

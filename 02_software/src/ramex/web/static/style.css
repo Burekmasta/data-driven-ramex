@@ -993,3 +993,15 @@ main:has(.belegung-raster) { max-width: 1440px; }
 .mp-leer { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 13px; }
 @media (max-width: 600px) { .mp-zeile { grid-template-columns: 64px minmax(0, 1fr); } .mp-name .sek { display: none; }
   .mp-skala span:nth-child(4n+3) { display: none; } }
+
+/* Inbetriebnahme-Check */
+.ic-abschnitt h2 { display: flex; align-items: center; gap: 10px; }
+.ic-punkt { width: 10px; height: 10px; border-radius: 50%; background: var(--text-3); flex: none; }
+.ic-punkt.s-fehlt { background: var(--err); } .ic-punkt.s-warn { background: var(--warn); } .ic-punkt.s-ok { background: var(--ok); }
+.ic-liste { list-style: none; margin: 0; padding: 0; }
+.ic-liste li { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--hairline); font-size: 15px; }
+.ic-stufe { flex: none; width: 4.2em; font-size: 12px; font-weight: 600; color: var(--text-3); padding-top: 2px; }
+.ic-liste li.s-fehlt .ic-stufe, .ic-fehlt { color: var(--err); }
+.ic-liste li.s-warn .ic-stufe, .ic-warn { color: var(--warn); }
+.ic-liste li.s-ok .ic-stufe { color: var(--ok); }
+.ic-ok summary { cursor: pointer; color: var(--text-2); font-size: 15px; padding: 8px 0; }

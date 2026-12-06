@@ -203,6 +203,25 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     app.state.ramex = SimpleNamespace(cfg=cfg, repo=repo, stamm=stamm, lk=lk, mess=mess, rohre=rohre, lager=lager,
                                       belegung=belegung, planung=planung, ablieferung=ablieferung, still=still,
                                       halle=halle.dienste)
+    from .admin import admin_abhaengigkeit
+    pruef_admin = admin_abhaengigkeit(cfg)
+
+    def check_ergebnis() -> Any:
+        from ..inbetriebnahme import pruefen
+        d = app.state.ramex
+        return pruefen(cfg=cfg, repo=repo, stamm=stamm, belegung=d.belegung, planung=d.planung,
+                       ablieferung=d.ablieferung, lager=d.lager, spc=getattr(mess, "spc", None))
+
+    @app.get("/stammdaten/check", response_class=HTMLResponse, dependencies=[Depends(pruef_admin)])
+    def inbetriebnahme_check(request: Request):
+        return seite(request, "inbetriebnahme.html", erg=check_ergebnis())
+
+    @app.get("/stammdaten/check/pruefplan.csv", dependencies=[Depends(pruef_admin)])
+    def pruefplan_csv():
+        from fastapi.responses import Response
+        return Response(check_ergebnis().pruefplan_csv(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="ramex-pruefplan.csv"'})
+
     from ..mcp_server import einhaengen
     try:
         einhaengen(app)            # /mcp/ für LibreChat & Co.

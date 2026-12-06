@@ -115,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
     ti.add_argument("--material-ueberschreiben", action="store_true",
                     help="Material durch den Rohstoff aus der Excel ersetzen, auch wenn schon eins eingetragen ist")
 
+    ic = sub.add_parser("inbetriebnahme-check", help="Vor dem Echtbetrieb: Teile, Prüfplan, Mail, Drucker, PID prüfen (nur lesend)")
+    ic.add_argument("--pruefplan", help="Prüfplan als CSV für das Labor speichern, z. B. pruefplan.csv")
+
     sub.add_parser("db-check", help="Firmendatenbanken nur lesend prüfen (Tabellen, Spalten, Dezimaltrennzeichen)")
 
     ri = sub.add_parser("rohre-import", help="Rohrsätze aus Bestandsführung.accdb übernehmen")
@@ -159,6 +162,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{'[DRY-RUN] ' if erg.dry_run else ''}{erg.ergebnis.value}  PID={erg.pid or '-'}  Status={erg.status or '-'}")
         print(erg.meldung)
         return 0 if erg.ergebnis.value in ("io", "teil_io", "nio") else 1
+
+    if args.befehl == "inbetriebnahme-check":
+        from .inbetriebnahme import aus_konfig
+        erg = aus_konfig(cfg)
+        print(erg.text())
+        if args.pruefplan:
+            Path(args.pruefplan).write_text(erg.pruefplan_csv(), encoding="utf-8")
+            print(f"Prüfplan ({len(erg.pruefplan)} Zeilen) gespeichert: {args.pruefplan}")
+        return 1 if erg.zaehle("FEHLT") else 0
 
     if args.befehl == "db-check":
         from .db_check import db_check, engines_aus_konfig
