@@ -25,3 +25,9 @@ def test_sql_skript_ist_aktuell():
     datei = Path(__file__).resolve().parents[1] / "sql" / "001_rx_tabellen.sql"
     assert datei.read_text(encoding="utf-8") == skript(), "SQL-Skript neu erzeugen: python -m ramex.sql_schema"
     assert "NTEXT" not in skript()                    # veraltet; NVARCHAR(MAX) verwenden
+    sql = skript()
+    from ramex import db
+    tabellen = [t.name for t in db.metadata.sorted_tables if t.name != "RX_PidZaehler"]
+    for t in tabellen:                                # mehrfach ausführbar: jede Tabelle nur, wenn sie fehlt
+        assert f"IF OBJECT_ID(N'dbo.{t}', N'U') IS NULL" in sql and f"CREATE TABLE [dbo].[{t}]" in sql
+    assert "START WITH 1100000" not in sql and "@letzte_pid_altes_system" in sql   # schließt an alte PIDs an
