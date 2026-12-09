@@ -112,7 +112,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     """prozess: Quelle für Druck/Temperaturen (ramex.prozessdaten); ohne Angabe aus [prozessdaten] quelle."""
     if prozess is None and cfg.prozessdaten_quelle:
         from ..prozessdaten import quelle_aus_konfig
-        prozess = quelle_aus_konfig(cfg.prozessdaten_quelle)
+        prozess = quelle_aus_konfig(cfg.prozessdaten_quelle, einstellungen=cfg.prozessdaten, basis=cfg.basis)
     app = FastAPI(title="RAMEX Probenverwaltung", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HIER / "static"), name="static")
     tpl = Jinja2Templates(directory=HIER / "templates")

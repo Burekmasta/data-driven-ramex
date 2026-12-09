@@ -85,7 +85,9 @@ class Konfig:
     spc_db_url: str = ""             # EKTB_SPC_Teilenummer
     ram_eg_empfaenger: list[str] = field(default_factory=list)   # Mail bei Eingriffsgrenzen RAM-Ex
     hallenplan_aktualisierung_s: int = 30
-    prozessdaten_quelle: str = ""    # "" = keine Kurven, "simulation" = Vorschau, später PM Quality Live
+    prozessdaten_quelle: str = ""    # "" = keine Kurven, "simulation" = Vorschau, "pm_quality" = PM-QUALITY
+    prozessdaten: dict[str, Any] = field(default_factory=dict)   # Abschnitt [prozessdaten] (PM-QUALITY-Einstellungen)
+    basis: Path = Path(".")          # Ordner der ramex.toml (relative Pfade)
     stillstandsgruende: list[str] = field(default_factory=lambda: [
         "Prüfung", "Qualitätsprobleme", "Hubrisse", "Kein Auftrag", "Rohrwechsel", "Wartung / Reparatur",
         "Materialmangel", "Personalmangel", "Sonstiges"])
@@ -168,6 +170,8 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
         ram_eg_empfaenger=list(roh.get("messwerterfassung", {}).get("ram_eg_empfaenger", [])),
         lk_db_url=os.environ.get("RAMEX_LK_DB_URL", roh.get("hallenplan", {}).get("url", "")),
         prozessdaten_quelle=roh.get("prozessdaten", {}).get("quelle", ""),
+        prozessdaten=dict(roh.get("prozessdaten", {})),
+        basis=basis,
         hallenplan_aktualisierung_s=int(roh.get("hallenplan", {}).get("aktualisierung_sekunden", 30)),
         messwerterfassung_pfad=roh.get("hallenplan", {}).get(
             "messwerterfassung_pfad", r"K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm"),

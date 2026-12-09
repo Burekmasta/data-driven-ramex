@@ -209,11 +209,66 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
         lagen: list[float] = []
         for y, _ in enden:
             lagen.append(max(y, lagen[-1] + 15) if lagen else y)
-        x_ende = max(xs[i] for i, w in enumerate(v.werte["t1"]) if w is not None)
+        x_ende = max(xs[i] for k in TEMPERATUREN for i, w in enumerate(v.werte[k]) if w is not None)
         for (y, k), ly in zip(enden, lagen):
             o.append(f'<text class="direkt" x="{x_ende + 8:.1f}" y="{ly + 4:.1f}">{KANAL_INFO[k].name}</text>')
     if not kompakt:
         o.append(f'<line class="fadenkreuz" x1="0" x2="0" y1="{y0_d}" y2="{y0_t + m.h_temp}" visibility="hidden"/>')
+    o.append("</svg>")
+    return "".join(o)
+
+
+def nebenkurve(v: Verlauf, kanal: str, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime) -> str:
+    """Eigenes kleines Diagramm für einen Zusatzkanal (Zykluszeit, Hub, Status) – gleiche Zeitachse wie oben."""
+    from .prozessdaten import ZUSATZ_INFO
+    m = GROSS
+    info = ZUSATZ_INFO[kanal]
+    h, oben, unten = 90, 24, 24
+    pb = m.breite - m.links - m.rechts
+    spanne = max((bis - von).total_seconds(), 1.0)
+    werte = v.werte.get(kanal) or []
+    da = [w for w in werte if w is not None]
+    lo, hi = (min(da), max(da)) if da else (0.0, 1.0)
+    if hi - lo < 1e-9:
+        lo, hi = lo - 1, hi + 1
+    rand = (hi - lo) * 0.08
+    lo, hi = lo - rand, hi + rand
+
+    def x(t: dt.datetime) -> float:
+        return m.links + (t - von).total_seconds() / spanne * pb
+
+    def y(w: float) -> float:
+        return oben + h - (w - lo) / (hi - lo) * h
+
+    einheit = f" ({info.einheit})" if info.einheit else ""
+    o = [f'<svg class="kurve neben" viewBox="0 0 {m.breite} {oben + h + unten}" role="img" '
+         f'aria-label="{escape(info.name)}"><title>{escape(info.name)}</title>',
+         f'<text class="feldtitel" x="{m.links}" y="14">{escape(info.name + einheit)}</text>']
+    for wert in (lo + rand, hi - rand):
+        yy = y(wert)
+        o.append(f'<line class="raster" x1="{m.links}" x2="{m.links + pb}" y1="{yy:.1f}" y2="{yy:.1f}"/>')
+        o.append(f'<text class="achse" x="{m.links - 8}" y="{yy + 4:.1f}" text-anchor="end">{wert:.4g}</text>')
+    xj = min(max(x(jetzt), m.links), m.links + pb)
+    if xj < m.links + pb:
+        o.append(f'<line class="jetzt" x1="{xj:.1f}" x2="{xj:.1f}" y1="{oben}" y2="{oben + h}"/>')
+    xs = [x(t) for t in v.zeiten]
+    stufe = kanal == "status"          # Status springt: als Treppe zeichnen
+    if stufe:
+        teile, vorher = [], None
+        for xx, w in zip(xs, werte):
+            if w is None:
+                vorher = None
+                continue
+            teile.append(f"{'M' if vorher is None else 'H'}{xx:.1f}" + ("," + f"{y(w):.1f}" if vorher is None else "")
+                         + ("" if vorher is None or vorher == w else f"V{y(w):.1f}"))
+            vorher = w
+        d = "".join(teile)
+    else:
+        d = _pfad(xs, [None if w is None else y(w) for w in werte])
+    o.append(f'<path class="linie {kanal}" d="{d}"/>')
+    if not da:
+        o.append(f'<text class="achse" x="{m.links + pb / 2:.1f}" y="{oben + h / 2:.1f}" text-anchor="middle">'
+                 f'keine Werte</text>')
     o.append("</svg>")
     return "".join(o)
 

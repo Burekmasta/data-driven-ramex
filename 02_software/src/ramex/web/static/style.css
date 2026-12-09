@@ -1064,3 +1064,7 @@ table.messwerte tfoot th, table.messwerte tfoot td { border-top: 1px solid var(-
 td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 .mw-filter { flex-wrap: wrap; gap: 8px; max-width: 980px; }
 .mw-filter input { flex: 1 1 160px; }
+
+/* Zusatzkanäle aus PM-QUALITY: je Kanal ein schmales Diagramm unter Druck/Temperatur */
+.kurve-rahmen.neben { margin-top: 8px; }
+.kurve.neben .linie { stroke: var(--text-2); stroke-width: 1.5; fill: none; }

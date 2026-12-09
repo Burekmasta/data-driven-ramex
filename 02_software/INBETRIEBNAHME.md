@@ -163,6 +163,22 @@ durch das Labor. Dieselbe Übersicht im Browser: Stammdaten → Inbetriebnahme-C
   muss Port 8080 freigeben, sonst fragt Windows beim ersten Start).
 * `watch-starten.bat` → überwacht die Zwick-Exportordner (erst einschalten, wenn der Parallelbetrieb geklärt ist).
 
+## 6a. Prozessdaten aus PM-QUALITY
+
+RAMEX liest PM-QUALITY **nur** (REST-API, OAuth2 Client Credentials). Ein Sammler holt im Hintergrund von
+`ramex web` alle 60 s die neuen Werte je Extruder und legt sie in `prozessdaten.sqlite3` neben der
+`ramex.toml` ab. Hallenplan und Extruder-Ansicht lesen nur diese Datei – schnell, und bei einem
+Ausfall von PM-QUALITY bleibt der Verlauf sichtbar; die Lücke holt der Sammler danach nach (bis 72 h).
+
+1. Zugangsdaten als Umgebungsvariablen setzen (nicht in die ramex.toml):
+   `setx RAMEX_PM_CLIENT_ID "…"` und `setx RAMEX_PM_CLIENT_SECRET "…"`, danach neues Fenster öffnen.
+2. In `ramex.toml` unter `[prozessdaten]`: `quelle = "pm_quality"`, `host`, die Zuordnung
+   `[prozessdaten.maschinen]` (Maschinennummer = Extrudername in PM-QUALITY) und die Batch-IDs
+   (`batch_datei` oder `[prozessdaten.batches]`).
+3. Testen: `ramex prozessdaten --einmal` (ein Abruf, Ergebnis je Maschine), `ramex prozessdaten --stand`
+   (letzter Wert und Fehler je Kanal), `ramex prozessdaten --datenpunkte <BATCH>` (alle Signale eines Batches).
+4. `ramex web` neu starten. In der Extruder-Ansicht steht unter dem Diagramm „PM-QUALITY: letzter Wert …“.
+
 ## 7. Dauerbetrieb
 
 Ein persönlicher PC ist für den Test gut, für den Betrieb nicht (Neustart, Urlaub, Anmeldung). Für den Echtbetrieb

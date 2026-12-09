@@ -53,8 +53,8 @@ def test_leerer_verlauf():
 def test_quelle_aus_konfig():
     assert quelle_aus_konfig("") is None
     assert isinstance(quelle_aus_konfig("simulation"), Simulation)
-    with pytest.raises(NotImplementedError):
-        quelle_aus_konfig("pm_quality_live")
+    from ramex.pmquality import PmQualityQuelle
+    assert isinstance(quelle_aus_konfig("pm_quality", einstellungen={"speicher": ":memory:"}), PmQualityQuelle)
     with pytest.raises(ValueError):
         quelle_aus_konfig("xyz")
 

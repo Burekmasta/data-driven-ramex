@@ -74,10 +74,29 @@ messwerterfassung_pfad = 'K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm
 #                       "Wartung / Reparatur", "Materialmangel", "Personalmangel", "Sonstiges"]
 
 [prozessdaten]
-# Druck und Temperaturzonen 1–4 im Hallenplan und in der Extruder-Detailansicht.
+# Druck, Temperaturzonen 1–4, Zykluszeit, Hub und Produktionsstatus im Hallenplan und in der Extruder-Ansicht.
 # ""           = keine Kurven
-# "simulation" = erfundene, aber plausible Kurven (Vorschau, bis PM Quality Live angebunden ist)
+# "simulation" = erfundene, aber plausible Kurven (Vorschau)
+# "pm_quality" = echte Werte aus PM-QUALITY (nur lesend). ramex web startet dafür einen Sammler im Hintergrund,
+#                der alle intervall_s Sekunden neue Werte holt und in der Datei speicher ablegt.
+#                Zugangsdaten NUR als Umgebungsvariablen: RAMEX_PM_CLIENT_ID, RAMEX_PM_CLIENT_SECRET
 quelle = ""
+# host = "bievmpmq1"
+# tls_pruefen = false            # internes Zertifikat; besser: ca_datei = "pmquality-ca.pem" (von der IT)
+# speicher = "prozessdaten.sqlite3"
+# intervall_s = 60               # Abrufabstand; PM-QUALITY wird Maschine für Maschine nacheinander gefragt
+# nachladen_h = 24               # beim allerersten Start so weit zurück holen
+# raster_s = 10                  # lokal gespeichertes Raster (Druck = Maximum, sonst Mittelwert)
+# aufbewahren_tage = 90          # lokal; die Rohdaten bleiben in PM-QUALITY
+# sammler = true                 # false: Sammler nicht in ramex web, sondern separat: ramex prozessdaten
+# batch_datei = "extruder_uebersicht.csv"   # aus scan_all_extruders.py (Spalten extruder;batch_id)
+#
+# [prozessdaten.maschinen]       # Maschinennummer in RAMEX = Name des Extruders in PM-QUALITY
+# "17469" = "EX13"
+# [prozessdaten.batches]         # alternativ fest: Extruder (oder Maschinennummer) = Batch-ID
+# EX13 = "12345"
+# [prozessdaten.signale]         # nur bei abweichenden Adressen: Adresse = Kanal (druck, t1..t4, zyklus, hub, status)
+# DB_PROZ_DR_IST_MAX = "druck"
 
 [messwerterfassung]
 # Ersetzt die Maschinen-Exceldateien K:\Messwerterfassung\<Insel>\<MaschNr>.xlsm

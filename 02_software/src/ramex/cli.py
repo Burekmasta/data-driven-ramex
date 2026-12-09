@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import getpass
 import logging
 import logging.handlers
@@ -12,6 +13,8 @@ from . import benachrichtigung
 from .config import Konfig, lade_konfig
 from .db import Repository, erzeuge_engine, schreibschutz
 from .stammdaten import StammdatenRepo
+
+log = logging.getLogger("ramex")
 
 
 def _logging(cfg: Konfig | None, verbose: bool) -> None:
@@ -28,6 +31,35 @@ def _service(cfg: Konfig):
     from .transfer import TransferService
     repo = Repository.aus_konfig(cfg)
     return TransferService(cfg, repo, benachrichtigung.Mailer(cfg.mail)), repo
+
+
+def _sammler(cfg: Konfig):
+    from .pmquality import PmEinstellungen, Sammler
+    from .prozessdaten import PM_QUALITY
+    if (cfg.prozessdaten_quelle or "").strip().lower() not in PM_QUALITY:
+        return None
+    e = PmEinstellungen.aus_dict(cfg.prozessdaten, cfg.basis)
+
+    def maschinen() -> list[str]:
+        """Alle aktiven Anlagen mit Maschinennummer (plus die in [prozessdaten.maschinen] genannten)."""
+        nrs = e.konfigurierte_maschinen()
+        try:
+            repo = Repository.aus_konfig(cfg)
+            nrs += [a.maschinennr for a in StammdatenRepo(repo.rx_engine, cfg.label_ordner).anlagen(nur_aktiv=True)
+                    if a.maschinennr]
+        except Exception as ex:
+            log.warning("Anlagen für PM-QUALITY nicht lesbar: %s", ex)
+        return list(dict.fromkeys(nrs))
+    return Sammler(e, maschinen=maschinen)
+
+
+def _sammler_starten(cfg: Konfig) -> None:
+    """PM-QUALITY-Sammler im Hintergrund von ramex web ([prozessdaten] sammler = false schaltet ab)."""
+    if not cfg.prozessdaten.get("sammler", True):
+        return
+    s = _sammler(cfg)
+    if s is not None:
+        s.starten()
 
 
 def _web_app(cfg: Konfig):
@@ -66,6 +98,11 @@ def main(argv: list[str] | None = None) -> int:
     w = sub.add_parser("web", help="Weboberfläche für Produktion und Labor starten")
     w.add_argument("--host")
     w.add_argument("--port", type=int)
+
+    pd_ = sub.add_parser("prozessdaten", help="PM-QUALITY: Werte abholen (Sammler) bzw. Stand anzeigen")
+    pd_.add_argument("--einmal", action="store_true", help="nur ein Durchlauf, dann Ergebnis ausgeben")
+    pd_.add_argument("--stand", action="store_true", help="Stand je Maschine/Kanal aus dem lokalen Speicher")
+    pd_.add_argument("--datenpunkte", metavar="BATCH", help="alle Datenpunkte (Signale) eines Batches auflisten")
 
     t = sub.add_parser("transfer", help="Eine Exportdatei übertragen")
     t.add_argument("datei")
@@ -143,6 +180,27 @@ def main(argv: list[str] | None = None) -> int:
         Watcher(cfg, service).laufen()
         return 0
 
+    if args.befehl == "prozessdaten":
+        s = _sammler(cfg)
+        if s is None:
+            print('[prozessdaten] quelle = "pm_quality" ist nicht gesetzt', file=sys.stderr)
+            return 1
+        if args.datenpunkte:
+            for p in s.klient.datenpunkte(args.datenpunkte):
+                print(f"{p.get('id')}\t{p.get('address')}\t{p.get('name', '')}")
+            return 0
+        if args.stand:
+            for st in s.speicher.staende():
+                t = dt.datetime.fromtimestamp(st["letzte_zeit"]).strftime("%d.%m.%Y %H:%M:%S") if st["letzte_zeit"] else "–"
+                print(f"{st['maschine']:>8}  {st['kanal']:<7} Batch {st['batch'] or '–':<10} letzter Wert {t}  {st['fehler'] or ''}")
+            return 0
+        if args.einmal:
+            for m, erg in s.einmal().items():
+                print(f"{m}: {erg if isinstance(erg, str) else f'{erg} neue Werte'}")
+            return 0
+        s.schleife()                   # läuft bis Strg+C
+        return 0
+
     if args.befehl in ("web", "mcp"):
         app = _web_app(cfg)
         if args.befehl == "mcp":            # MCP über stdio (z. B. Claude Desktop, MCP Inspector)
@@ -152,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             asyncio.run(app.state.mcp.run_stdio_async())
             return 0
+        _sammler_starten(cfg)
         import uvicorn
         uvicorn.run(app, host=args.host or cfg.web_host, port=args.port or cfg.web_port, log_config=None)
         return 0

@@ -13,7 +13,7 @@ import math
 import zlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Protocol
+from typing import Any, Protocol
 
 KANAELE = ("druck", "t1", "t2", "t3", "t4")
 
@@ -33,6 +33,12 @@ KANAL_INFO = {
     "t4": Kanal("t4", "Zone 4", "°C"),
 }
 TEMPERATUREN = ("t1", "t2", "t3", "t4")
+# Weitere Kanäle (nur PM-QUALITY): eigene Diagramme unter Druck/Temperatur
+ZUSATZ_INFO = {
+    "zyklus": Kanal("zyklus", "Zykluszeit", "s"),
+    "hub": Kanal("hub", "Hub", "mm"),
+    "status": Kanal("status", "Produktionsstatus", ""),
+}
 
 
 @dataclass
@@ -122,9 +128,10 @@ def verdichten(v: Verlauf, punkte: int) -> Verlauf:
     for b in range(punkte):
         lo, hi = b * n // punkte, max((b + 1) * n // punkte, b * n // punkte + 1)
         out.zeiten.append(v.zeiten[(lo + hi - 1) // 2])
-        for k in KANAELE:
+        for k in v.werte:
             w = [x for x in v.werte[k][lo:hi] if x is not None]
-            out.werte[k].append(None if not w else (max(w) if k == "druck" else sum(w) / len(w)))
+            out.werte.setdefault(k, []).append(None if not w else (max(w) if k == "druck" else
+                                                                   w[-1] if k == "status" else sum(w) / len(w)))
     return out
 
 
@@ -275,14 +282,22 @@ class Simulation:
         return out
 
 
-def quelle_aus_konfig(art: str, szenarien: dict[str, str] | None = None) -> Prozessdatenquelle | None:
-    """[prozessdaten] quelle = "simulation" | "" (aus). PM Quality Live folgt, sobald die Schnittstelle feststeht."""
+PM_QUALITY = ("pm_quality", "pmquality", "pm_quality_live", "pmql")
+
+
+def quelle_aus_konfig(art: str, szenarien: dict[str, str] | None = None, einstellungen: dict | None = None,
+                      basis: Any = None) -> Prozessdatenquelle | None:
+    """[prozessdaten] quelle = "simulation" | "pm_quality" | "" (aus).
+
+    pm_quality liest nur den lokalen Speicher; befüllt wird er vom Sammler (ramex web bzw. ramex prozessdaten)."""
     art = (art or "").strip().lower()
     if not art or art == "keine":
         return None
     if art == "simulation":
         return Simulation(szenarien)
-    if art in ("pm_quality_live", "pmql"):
-        raise NotImplementedError("PM Quality Live ist noch nicht angebunden – Schnittstelle (SQL, OPC UA oder REST) "
-                                  "und Kanalnamen je Maschine klären, dann eine Klasse mit der Methode verlauf() ergänzen")
-    raise ValueError(f"[prozessdaten] quelle: unbekannt '{art}' (erlaubt: simulation, keine)")
+    if art in PM_QUALITY:
+        from pathlib import Path
+
+        from .pmquality import PmEinstellungen, PmQualityQuelle
+        return PmQualityQuelle(PmEinstellungen.aus_dict(einstellungen or {}, Path(basis or ".")))
+    raise ValueError(f"[prozessdaten] quelle: unbekannt '{art}' (erlaubt: simulation, pm_quality, keine)")

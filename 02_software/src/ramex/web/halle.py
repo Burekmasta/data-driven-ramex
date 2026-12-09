@@ -407,6 +407,15 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                                            titel=f"{a.key}: Druck und Temperaturzonen")),
                     "daten": tooltip_daten(v),
                     "marker": [m for m in mk if f_von <= m.zeit <= anzeige_bis or m.art == "faellig"]}
+                from ..kurven import nebenkurve
+                from ..prozessdaten import ZUSATZ_INFO
+                detail["nebenkurven"] = [
+                    {"name": ZUSATZ_INFO[k].name, "einheit": ZUSATZ_INFO[k].einheit,
+                     "aktuell": next((w for w in reversed(v.werte[k]) if w is not None), None),
+                     "svg": Markup(nebenkurve(v, k, f_von, anzeige_bis, jetzt))}
+                    for k in ZUSATZ_INFO if any(w is not None for w in v.werte.get(k) or [])]
+                if hasattr(prozess, "stand"):
+                    detail["prozess_stand"] = prozess.stand(a.maschinennr)
                 detail["abschnitte"] = abschn
                 detail["produktion"] = produktion(abschn)
             except Exception as e:

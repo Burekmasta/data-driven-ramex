@@ -89,6 +89,12 @@
       <span class="kanal-wert">{% if p and p.aktuell[k] is not none %}{{ "%.0f" | format(p.aktuell[k]) }}{% else %}–{% endif %}<span class="sek"> {{ info.einheit }}</span></span>
     </div>
     {% endfor %}
+    {% for n in detail.nebenkurven or [] %}
+    <div class="kanal">
+      <span class="kanal-name">{{ n.name }}</span>
+      <span class="kanal-wert">{% if n.aktuell is not none %}{{ "%.4g" | format(n.aktuell) }}{% else %}–{% endif %}<span class="sek"> {{ n.einheit }}</span></span>
+    </div>
+    {% endfor %}
   </div>
   {% endif %}
   <div class="kurve-rahmen" id="kurve">
@@ -100,8 +106,15 @@
     <span><i class="mk mk-nio"></i>Messung n.i.O.</span>
     <span><i class="mk mk-probe"></i>Probe angelegt</span>
     <span><i class="mk mk-faellig"></i>Nächste Messung fällig</span>
-    <span class="sek">Quelle: {{ quelle }}{% if quelle == "Simulation" %} – wird durch PM Quality Live ersetzt{% endif %} · Druck als Spitzenwert je Bildpunkt</span>
+    <span class="sek">Quelle: {{ quelle }}{% if quelle == "Simulation" %} – wird durch PM-QUALITY ersetzt{% endif %} · Druck als Spitzenwert je Bildpunkt</span>
   </div>
+  {% set ps = detail.prozess_stand %}
+  {% if ps %}
+  <p class="sek">PM-QUALITY: letzter Wert {{ ps.letzter_wert | zeit if ps.letzter_wert else "–" }}{% if ps.batch %} · Batch {{ ps.batch }}{% endif %}{% if ps.fehler %} · <span class="err">{{ ps.fehler | join(", ") }}</span>{% endif %}</p>
+  {% endif %}
+  {% for n in detail.nebenkurven or [] %}
+  <div class="kurve-rahmen neben">{{ n.svg }}</div>
+  {% endfor %}
   {% if detail.kurve.marker %}
   <ul class="ereignisse">
     {% for m in detail.kurve.marker | sort(attribute="zeit", reverse=true) %}
