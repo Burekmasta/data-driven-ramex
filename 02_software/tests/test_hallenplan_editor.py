@@ -36,6 +36,8 @@ def test_sap_nummer_und_bemerkung(stamm):
     assert stamm.anlage("EX1").sap_nr == "10004711"
 
 
+@pytest.mark.skipif(bool(__import__("os").environ.get("RAMEX_TEST_MSSQL")),
+                    reason="baut eine alte SQLite-Tabelle nach")
 def test_spalten_werden_in_alter_tabelle_ergaenzt(repo):
     with repo.engine.begin() as c:
         c.execute(sa.text("CREATE TABLE RX_Anlage (\"KEY\" VARCHAR(30) PRIMARY KEY, NAME VARCHAR(100))"))

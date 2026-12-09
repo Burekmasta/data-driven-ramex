@@ -108,6 +108,8 @@ def test_altes_tablar_ohne_stammdatum_bleibt_text(rohre):
         rohre.aktion(sid, "einlagern", tablar="200", fach=1)
 
 
+@pytest.mark.skipif(bool(__import__("os").environ.get("RAMEX_TEST_MSSQL")),
+                    reason="baut eine alte SQLite-Tabelle nach")
 def test_spalten_werden_bei_alter_tabelle_ergaenzt(repo):
     with repo.engine.begin() as c:
         c.execute(sa.text("CREATE TABLE RX_Rohrsatz (ID INTEGER PRIMARY KEY, BEZEICHNUNG VARCHAR(60))"))

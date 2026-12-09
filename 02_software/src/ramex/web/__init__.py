@@ -17,6 +17,8 @@ import threading
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
+
+import sqlalchemy as sa
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request
@@ -146,47 +148,57 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     if demo:
         from .demo import demo_router
         app.include_router(demo_router(cfg, repo, seite))
-    try:
-        stamm.init_tabellen()      # ergänzt neue Spalten (SAP_NR, BEMERKUNG); ohne DDL-Rechte läuft RAMEX ohne sie
-    except Exception as e:
-        log.warning("Neue Spalten in RX_Anlage nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+    # Tabellen selbst anlegen nur auf SQLite (Demo, Tests, Lesemodus). Auf SQL Server nie: dort legt sie der
+    # DBA bzw. sql/001_rx_tabellen.sql an – sonst landen sie bei falscher Konfiguration still in der falschen DB.
+    anlegen = repo.rx_engine.dialect.name != "mssql"
+    if not anlegen:
+        from ..db_check import rx_tabellennamen
+        try:
+            vorhanden = {t.lower() for t in sa.inspect(repo.rx_engine).get_table_names()}
+            from ..db import synonyme
+            vorhanden |= set(synonyme(repo.rx_engine))
+            fehlend = [t for t in rx_tabellennamen() if t.lower() not in vorhanden]
+            if fehlend:
+                log.error("In %s fehlen RX_-Tabellen: %s – sql/001_rx_tabellen.sql dort ausführen oder "
+                          "[datenbank] rx_url prüfen", repo.rx_engine.url.database, ", ".join(fehlend))
+            else:
+                log.info("RX_-Tabellen in %s vollständig", repo.rx_engine.url.database)
+        except Exception as e:
+            log.warning("RX_-Tabellen nicht prüfbar: %s", e)
+
+    def init(obj: Any, text: str) -> bool:
+        """init_tabellen() nur auf SQLite; False, wenn das Anlegen scheitert."""
+        if not anlegen:
+            return True
+        try:
+            obj.init_tabellen()
+            return True
+        except Exception as e:
+            log.warning("%s nicht angelegt (%s) – bitte ramex db-init ausführen", text, e)
+            return False
+    init(stamm, "Neue Spalten in RX_Anlage")
     from ..betrieb import StillstandRepo
     still = StillstandRepo(repo.rx_engine)
-    try:
-        still.init_tabellen()      # neue Tabelle RX_StillstandGrund (ohne DDL-Rechte: vorher db-init)
-    except Exception as e:
-        log.warning("RX_StillstandGrund nicht angelegt (%s) – Stillstandsgründe deaktiviert", e)
+    if not init(still, "RX_StillstandGrund"):
         still = None
     from ..lager import LagerRepo
     from .lager import lager_router
     lager = LagerRepo(repo.rx_engine)
-    try:
-        lager.init_tabellen()      # neue Tabellen RX_Lager* (ohne DDL-Rechte: vorher db-init)
-    except Exception as e:
-        log.warning("Lagertabellen nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+    init(lager, "Lagertabellen")
     from ..belegung import BelegungRepo
     from .belegung import belegung_router
     belegung: BelegungRepo | None = BelegungRepo(repo.rx_engine)
-    try:
-        belegung.init_tabellen()   # neue Tabellen RX_Belegung* (ohne DDL-Rechte: vorher db-init)
-    except Exception as e:
-        log.warning("Belegungstabellen nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+    if not init(belegung, "Belegungstabellen"):
         belegung = None
     from ..planung import PlanungRepo
     from .planung import planung_router
     planung: PlanungRepo | None = PlanungRepo(repo.rx_engine)
-    try:
-        planung.init_tabellen()    # neue Tabelle RX_Auftrag (ohne DDL-Rechte: vorher db-init)
-    except Exception as e:
-        log.warning("Planungstabelle nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+    if not init(planung, "Planungstabelle"):
         planung = None
     from ..ablieferung import AblieferungRepo
     from .ablieferung import ablieferung_router
     ablieferung: AblieferungRepo | None = AblieferungRepo(repo.rx_engine)
-    try:
-        ablieferung.init_tabellen()   # neue Tabelle RX_Ablieferung (ohne DDL-Rechte: vorher db-init)
-    except Exception as e:
-        log.warning("Ablieferungstabelle nicht angelegt (%s) – bitte ramex db-init ausführen", e)
+    if not init(ablieferung, "Ablieferungstabelle"):
         ablieferung = None
     if belegung is not None:
         app.include_router(belegung_router(cfg, belegung, stamm, seite, planung=planung))

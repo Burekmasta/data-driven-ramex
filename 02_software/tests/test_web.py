@@ -115,3 +115,17 @@ def test_unerwarteter_fehler_wird_angezeigt(cfg, repo, stamm, monkeypatch):
     c = TestClient(app, raise_server_exceptions=False)
     r = c.post("/anmelden", data={"passwort": "pw", "weiter": "/stammdaten"}, follow_redirects=True)
     assert r.status_code == 500 and "RuntimeError: Spalte XY gibt es nicht" in r.text and "ramex.log" in r.text
+
+
+def test_sql_server_legt_beim_start_keine_tabellen_an(cfg, repo, stamm, caplog):
+    """Auf SQL Server: fehlende RX_-Tabellen nur melden, nie selbst anlegen (sonst landen sie in der falschen DB)."""
+    import os
+    import sqlalchemy as sa
+    if not os.environ.get("RAMEX_TEST_MSSQL"):
+        import pytest
+        pytest.skip("nur gegen SQL Server (RAMEX_TEST_MSSQL)")
+    with repo.rx_engine.begin() as c:
+        c.exec_driver_sql("DROP TABLE RX_RohrEreignis; DROP TABLE RX_Rohrsatz")
+    create_app(cfg, repo, stamm)
+    assert "RX_Rohrsatz" not in sa.inspect(repo.rx_engine).get_table_names()
+    assert "fehlen RX_-Tabellen" in caplog.text and "RX_Rohrsatz" in caplog.text
