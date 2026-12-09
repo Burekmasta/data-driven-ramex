@@ -30,3 +30,6 @@ dist/
 Thumbs.db
 ~$*
 *.zip
+
+# lokale Prozessdaten (PM-QUALITY)
+*.sqlite3
