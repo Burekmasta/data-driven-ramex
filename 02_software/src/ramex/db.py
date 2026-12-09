@@ -266,6 +266,26 @@ class Repository:
             return None
         return self._eine_zeile("SELECT * FROM Stamm_Teilenummer WHERE Teilenummer = :t", t=teilenummer)
 
+    def material_zu_teil(self, teilenummer: str) -> str:
+        """Material der letzten Messung bzw. Probe dieser Teilenummer ('' wenn unbekannt)."""
+        if not teilenummer:
+            return ""
+        mm = _tab("Messungen_Material", ["ID", "TEILENUMMER", "MATERIAL"])
+        try:
+            with self.engine.connect() as c:
+                m = c.execute(sa.select(mm.c.MATERIAL).where(mm.c.TEILENUMMER == teilenummer, mm.c.MATERIAL.is_not(None),
+                                                             mm.c.MATERIAL != "")
+                              .order_by(mm.c.ID.desc()).limit(1)).scalar()
+        except Exception:
+            m = None
+        if not m:
+            with self.rx_engine.connect() as c:
+                m = c.execute(sa.select(RX_PROBE.c.MATERIAL).where(RX_PROBE.c.TEILENUMMER == teilenummer,
+                                                                   RX_PROBE.c.MATERIAL.is_not(None),
+                                                                   RX_PROBE.c.MATERIAL != "")
+                              .order_by(RX_PROBE.c.ERSTELLT_AM.desc()).limit(1)).scalar()
+        return str(m or "").strip()
+
     def probe_kopf(self, pid: str) -> dict[str, Any] | None:
         """Kopfdaten der Probe aus dem Flachzug (VBA CHECK_ProbenID)."""
         mm = _tab("Messungen_Material", ["ID", "PROBEID", "DATUM", "AUFTRAG", "MATERIAL", "CHARGE",

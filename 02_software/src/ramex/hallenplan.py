@@ -182,6 +182,22 @@ class LeistungskennwerteRepo:
                               _datum(r["Datum"]), "" if r["NIO"] is None else str(r["NIO"]).strip(),
                               str(r["Auftrag"]).strip()) for r in rows if _datum(r["Datum"])]
 
+    def aktueller_auftrag(self, maschine: str, abteilung: str = "") -> dict[str, str] | None:
+        """Laufender Auftrag der Maschine aus Data (Auftrag, Teilenummer, Charge) – None, wenn keiner/beendet."""
+        sql = "SELECT Auftrag, Teilenummer, Charge FROM Data WHERE Maschine = :m"
+        params: dict[str, Any] = {"m": maschine}
+        if abteilung:
+            sql += " AND Abteilung = :ab"
+            params["ab"] = abteilung
+        with self.engine.connect() as c:
+            r = c.execute(sa.text(sql + " ORDER BY UpdateTime DESC"), params).mappings().first()
+        if r is None:
+            return None
+        werte = {k: "" if r[k] is None else str(r[k]).strip() for k in ("Auftrag", "Teilenummer", "Charge")}
+        if not werte["Auftrag"] or werte["Auftrag"].lower() == "completed":
+            return None
+        return werte
+
     def stillstaende(self) -> dict[str, bool]:
         with self.engine.connect() as c:
             rows = c.execute(sa.text("SELECT Maschine, Stillstand FROM RAMEX")).all()

@@ -1,0 +1,26 @@
+{# Messwerte einer Probe: je Messtabelle eine Tabelle, Werte außerhalb der Grenzen rot #}
+{% for b in bloecke %}
+<h3>{{ b.titel }}</h3>
+<div class="tabelle-rahmen">
+<table class="messwerte">
+  <thead>
+    <tr><th>Prüfkörper</th>{% for s in b.spalten %}<th class="zahl">{{ s.name }}<br><span class="sek">{{ s.einheit }}</span></th>{% endfor %}<th>Status</th></tr>
+  </thead>
+  <tbody>
+  {% for z in b.zeilen %}
+    <tr>
+      <td>{{ z.NEST and ("Nest " ~ z.NEST) or loop.index }}{% if z.DATUM %} <span class="sek">{{ z.DATUM | zeit }}</span>{% endif %}</td>
+      {% for s in b.spalten %}<td class="zahl{% if s.ausserhalb(z[s.key]) %} mw-aus{% endif %}">{{ z[s.key] | wert }}</td>{% endfor %}
+      <td>{% if z.STATUS %}<span class="status {{ 'err' if (z.STATUS | lower) == 'gesperrt' else 'neutral' }}">{{ z.STATUS }}</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th>Mittelwert</th>{% for s in b.spalten %}<th class="zahl{% if s.ausserhalb(b.mittel[s.key]) %} mw-aus{% endif %}">{{ b.mittel[s.key] | wert }}</th>{% endfor %}<th></th></tr>
+    {% if b.spalten | selectattr("grenzen") | list %}
+    <tr class="sek"><td>Grenzen</td>{% for s in b.spalten %}<td class="zahl">{{ s.grenzen }}</td>{% endfor %}<td></td></tr>
+    {% endif %}
+  </tfoot>
+</table>
+</div>
+{% endfor %}

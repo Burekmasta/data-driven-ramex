@@ -58,6 +58,8 @@ class Konfig:
     rx_db_url: str = ""
     # Aktiver Datenbank-Modus (nur Anzeige/Log) und Proben-Tabelle als DB.dbo.Tabelle (leer = RX_Probe bzw. Synonym)
     modus: str = ""
+    # Verfahren (PROCESS in Stamm_Material) – in der RAM immer gleich, wird nicht abgefragt
+    verfahren: str = "RAM-Ex"
     proben_tabelle: str = ""
     eingaenge: list[Eingang] = field(default_factory=list)
     archiv: Path = Path("archiv")
@@ -146,6 +148,7 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
         rx_db_url=os.environ.get("RAMEX_RX_DB_URL", db.get("rx_url", "")),
         modus=modus,
         proben_tabelle=str(db.get("proben_tabelle", "")).strip(),
+        verfahren=str(tr.get("verfahren", "RAM-Ex")).strip() or "RAM-Ex",
         eingaenge=[Eingang(_pfad(basis, e["ordner"], "."), str(e["maschine"])) for e in tr.get("eingang", [])],
         archiv=_pfad(basis, tr.get("archiv"), "archiv"),
         fehler=_pfad(basis, tr.get("fehler"), "fehler"),

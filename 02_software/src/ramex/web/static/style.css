@@ -1057,3 +1057,10 @@ tr.ab-pos > td { background: var(--bg-alt); padding: 8px 12px 12px; }
 .ab-pos-tabelle { width: 100%; font-size: 14px; }
 .ab-pos-tabelle th { font-size: 12px; }
 .ab-warn { color: var(--err); font-weight: 600; }
+
+/* Messwerte */
+table.messwerte th, table.messwerte td { white-space: nowrap; }
+table.messwerte tfoot th, table.messwerte tfoot td { border-top: 1px solid var(--hairline); }
+td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
+.mw-filter { flex-wrap: wrap; gap: 8px; max-width: 980px; }
+.mw-filter input { flex: 1 1 160px; }

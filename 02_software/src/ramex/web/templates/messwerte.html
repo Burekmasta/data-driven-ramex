@@ -1,0 +1,40 @@
+{% extends "basis.html" %}
+{% block titel %}Messwerte{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/proben">Suche</a></p>
+<h1>Messwerte</h1>
+<p class="sek">Letzte {{ limit }} Proben aus der Materialdatenbank, je Probe die Mittelwerte. Proben-ID anklicken für alle Einzelwerte.</p>
+<form method="get" action="/messwerte" class="leiste mw-filter">
+  <input type="search" name="teil" value="{{ f.teil }}" placeholder="Teilenummer" aria-label="Teilenummer">
+  <input type="search" name="material" value="{{ f.material }}" placeholder="Material" aria-label="Material">
+  <input type="search" name="maschine" value="{{ f.maschine }}" placeholder="Maschine (z. B. 17469)" aria-label="Maschine">
+  <input type="search" name="auftrag" value="{{ f.auftrag }}" placeholder="Auftrag" aria-label="Auftrag">
+  <button class="sekundaer" type="submit">Anzeigen</button>
+</form>
+{% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
+{% if zeilen %}
+<div class="tabelle-rahmen">
+<table class="messwerte">
+  <thead><tr><th>Proben-ID</th><th>Geprüft</th><th>Teilenummer</th><th>Material</th><th>Charge</th><th>Auftrag</th><th>Maschine</th>
+    <th class="zahl">Prüfkörper</th>{% for s in spalten %}<th class="zahl">{{ s.name }}<br><span class="sek">{{ s.einheit }}</span></th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for z in zeilen %}
+    <tr>
+      <td class="mono"><a href="/probe/{{ z.PROBEID | urlencode }}#messwerte">{{ z.PROBEID }}</a></td>
+      <td>{{ z.DATUM | zeit }}</td>
+      <td>{{ z.TEILENUMMER or "–" }}</td>
+      <td>{{ z.MATERIAL or "–" }}</td>
+      <td>{{ z.CHARGE or "–" }}</td>
+      <td>{{ z.AUFTRAG or "–" }}</td>
+      <td class="mono">{{ z.MASCHINE or "–" }}</td>
+      <td class="zahl">{{ z.ANZAHL }}{% if z.GESPERRT %} <span class="status err">{{ z.GESPERRT }} gesperrt</span>{% endif %}</td>
+      {% for s in spalten %}<td class="zahl">{{ z[s.key] | wert }}</td>{% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% elif not fehler %}
+<p class="leer">Keine Messungen{% if f.values() | select | list %} zu diesem Filter{% endif %}.</p>
+{% endif %}
+{% endblock %}

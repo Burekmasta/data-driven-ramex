@@ -98,7 +98,7 @@ class ProbeAnfrage(BaseModel):
     anlage: str
     teilenummer: str
     material: str
-    verfahren: str
+    verfahren: str = ""          # leer = [transfer] verfahren (RAM-Ex)
     charge: str
     auftrag: str = ""
     benutzer: str = "api"
@@ -118,11 +118,14 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     tpl = Jinja2Templates(directory=HIER / "templates")
     tpl.env.globals.update(status_text=lambda s: STATUS_TEXT.get(s or "", s or ""),
                            status_klasse=lambda s: STATUS_KLASSE.get(s or "", "neutral"))
-    tpl.env.filters["zeit"] = lambda d: d.strftime("%d.%m.%Y %H:%M") if d else ""
+    tpl.env.filters["zeit"] = lambda d: (d.strftime("%d.%m.%Y %H:%M") if hasattr(d, "strftime")
+                                         else str(d)[:16]) if d else ""
     tpl.env.filters["zeit_bis"] = zeit_bis
     tpl.env.filters["faellig_kurz"] = faellig_kurz
     tpl.env.filters["dauer"] = dauer_text
     tpl.env.filters["dauer_kurz"] = dauer_kurz
+    from ..messwerte import runden
+    tpl.env.filters["wert"] = runden
     # Cache-Kennung: nach einem Update laden Browser/iPads die neue CSS-Datei statt der zwischengespeicherten
     import hashlib
     tpl.env.globals["css_version"] = hashlib.sha1((HIER / "static" / "style.css").read_bytes()).hexdigest()[:10]
@@ -276,32 +279,83 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
             gruppen.setdefault((a.abteilung, a.bereich), []).append(a)
         return seite(request, "start.html", offen=repo.offene_je_anlage(), gruppen=gruppen)
 
+    def vorbelegung(a: Any, letzte: dict[str, Any], teil: str = "") -> tuple[dict[str, Any], list[str]]:
+        """Formularwerte so vollständig wie möglich, in dieser Reihenfolge:
+        laufender Auftrag (RAMEX-Messwerterfassung, sonst Leistungskennwerte Data) > Belegung > letzte Probe.
+        Material: Teile-Stammdaten > letzte Messung/Probe der Teilenummer."""
+        werte: dict[str, Any] = {"teilenummer": "", "material": "", "charge": "", "auftrag": "",
+                                 "benutzer": "", "anzahl": a.labels_pro_pruefung}
+        quelle: list[str] = []
+        lauf: dict[str, str] | None = None
+        try:
+            from ..messwerterfassung import ABGESCHLOSSEN, RX_MESSAUFTRAG
+            with repo.rx_engine.connect() as c:
+                r = c.execute(sa.select(RX_MESSAUFTRAG).where(RX_MESSAUFTRAG.c.ANLAGE == a.key)).mappings().first()
+            if r and r["AUFTRAG"] and r["AUFTRAG"] != ABGESCHLOSSEN:
+                lauf = {"Auftrag": r["AUFTRAG"], "Teilenummer": r["TEILENUMMER"] or "", "Charge": r["CHARGE"] or ""}
+                quelle.append("laufendem Auftrag (Messwerterfassung)")
+        except Exception as e:
+            log.debug("RX_Messauftrag nicht lesbar: %s", e)
+        if lauf is None and lk is not None and a.maschinennr:
+            try:
+                lauf = lk.aktueller_auftrag(a.maschinennr, a.lk_abteilung or "")
+                if lauf:
+                    quelle.append("laufendem Auftrag (Leistungskennwerte)")
+            except Exception as e:
+                log.warning("Laufender Auftrag %s nicht lesbar: %s", a.maschinennr, e)
+        if lauf:
+            werte.update(auftrag=lauf["Auftrag"], teilenummer=lauf["Teilenummer"], charge=lauf["Charge"])
+        b = belegung.fuer(a.key) if belegung is not None else None
+        if b is not None:
+            if not werte["teilenummer"] and b.teilenummer:
+                werte["teilenummer"] = b.teilenummer
+                quelle.append("Belegung")
+            if not werte["auftrag"] and b.fa:
+                werte["auftrag"] = b.fa
+        if teil and not werte["teilenummer"]:
+            werte["teilenummer"] = teil
+        if not werte["teilenummer"] and letzte:
+            werte["teilenummer"] = letzte.get("TEILENUMMER") or ""
+        gleiche_teil = letzte.get("TEILENUMMER") == werte["teilenummer"]
+        if not werte["auftrag"] and gleiche_teil:
+            werte["auftrag"] = letzte.get("AUFTRAG") or ""
+        if not werte["charge"] and gleiche_teil and letzte.get("AUFTRAG") == werte["auftrag"]:
+            werte["charge"] = letzte.get("CHARGE") or ""
+        tnr = werte["teilenummer"]
+        if tnr:
+            norm = tnr.replace(" ", "").upper()
+            t = next((t for t in stamm.teile(nur_aktiv=True, limit=5000)
+                      if t["TEILENUMMER"].replace(" ", "").upper() == norm), None)
+            werte["material"] = ((t or {}).get("MATERIAL") or (letzte.get("MATERIAL") if gleiche_teil else "")
+                                 or _sicher_material(tnr))
+        return werte, quelle
+
+    def _sicher_material(teil: str) -> str:
+        try:
+            return repo.material_zu_teil(teil)
+        except Exception as e:
+            log.warning("Material zu %s nicht ermittelbar: %s", teil, e)
+            return ""
+
+    @app.get("/anlage/{key}/material")
+    def material_fuer_teil(key: str, teil: str = ""):
+        """Für das Formular: Material zur eingegebenen Teilenummer."""
+        return {"material": _sicher_material(teil.strip())}
+
     @app.get("/anlage/{key}", response_class=HTMLResponse)
     def formular(request: Request, key: str, teil: str = ""):
         a = stamm.anlage(key)
         if a is None or not a.aktiv:
             raise HTTPException(404, f"Anlage {key} ist nicht angelegt oder deaktiviert")
         letzte = repo.letzte_probe(key) or {}
-        werte = {"teilenummer": letzte.get("TEILENUMMER") or "", "material": letzte.get("MATERIAL") or "",
-                 "verfahren": letzte.get("VERFAHREN") or "", "charge": "", "auftrag": letzte.get("AUFTRAG") or "",
-                 "benutzer": request.cookies.get("ramex_bediener", ""), "anzahl": a.labels_pro_pruefung}
-        b = belegung.fuer(key) if belegung is not None else None
-        if b is not None and b.teilenummer and not teil:     # Belegung kennt Teil und FA der Maschine
-            teil = b.teilenummer
-        if b is not None and b.fa:
-            werte["auftrag"] = b.fa
-        if teil:  # aus dem Hallenplan: aktuelle Teilenummer der Maschine vorbelegen
-            werte["teilenummer"] = teil
-            t = next((t for t in stamm.teile(nur_aktiv=True, limit=5000)
-                      if t["TEILENUMMER"].replace(" ", "").upper() == teil.replace(" ", "").upper()), None)
-            werte["material"] = (t or {}).get("MATERIAL") or (werte["material"] if letzte.get("TEILENUMMER") == teil else "")
-            werte["verfahren"] = (t or {}).get("VERFAHREN") or (werte["verfahren"] if letzte.get("TEILENUMMER") == teil else "")
+        werte, quelle = vorbelegung(a, letzte, teil)
+        werte["benutzer"] = request.cookies.get("ramex_bediener", "")
         return seite(request, "anlage.html", anlage=a, werte=werte, token=secrets.token_urlsafe(16),
-                     fehler=None, letzte=letzte or None, teile=_teile(a))
+                     fehler=None, letzte=letzte or None, teile=_teile(a), quelle=quelle)
 
     @app.post("/anlage/{key}")
     def anlegen(request: Request, key: str, token: str = Form(...), teilenummer: str = Form(...),
-                material: str = Form(...), verfahren: str = Form(...), charge: str = Form(...),
+                material: str = Form(...), charge: str = Form(...),
                 auftrag: str = Form(""), benutzer: str = Form(""), anzahl: int = Form(1),
                 drucken: str | None = Form(None)):
         a = stamm.anlage(key)
@@ -309,10 +363,10 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
             raise HTTPException(404, f"Anlage {key} ist nicht angelegt oder deaktiviert")
         if (vorhanden := einmal.holen(token)) is not None:
             return RedirectResponse(f"/probe/{quote(vorhanden)}", status_code=303)
-        werte = {k: v.strip() for k, v in dict(teilenummer=teilenummer, material=material, verfahren=verfahren,
+        werte = {k: v.strip() for k, v in dict(teilenummer=teilenummer, material=material, verfahren=cfg.verfahren,
                                                charge=charge, auftrag=auftrag, benutzer=benutzer).items()}
         werte["anzahl"] = anzahl
-        leer = [n for n in ("teilenummer", "material", "verfahren", "charge") if not werte[n]]
+        leer = [n for n in ("teilenummer", "material", "charge") if not werte[n]]
         if leer or not 1 <= anzahl <= 20:
             fehler = ("Bitte ausfüllen: " + ", ".join(n.capitalize() for n in leer)) if leer \
                 else "Labels je Prüfung: 1 bis 20"
@@ -351,7 +405,17 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         from ..proben import label_vorschau
         from markupsafe import Markup
         vorschau = [{**v, "svg": Markup(v["svg"])} for v in label_vorschau(repo, stamm, pid)]
+        from ..messwerte import messwerte_probe
+        try:
+            bloecke = messwerte_probe(repo.engine, pid,
+                                      material_spec=repo.material_spec(probe.get("MATERIAL") or "",
+                                                                       probe.get("VERFAHREN") or cfg.verfahren),
+                                      teil_spec=repo.teil_stamm(probe.get("TEILENUMMER") or ""))
+        except Exception as e:
+            log.warning("Messwerte %s nicht lesbar: %s", pid, e)
+            bloecke = []
         return seite(request, "probe.html", probe=probe, auftraege=repo.pruefauftraege(pid), vorschau=vorschau,
+                     bloecke=bloecke,
                      demo=demo, drucke=repo.labeldrucke(pid), anlage=stamm.anlage(probe.get("ANLAGE") or ""),
                      warnung=None if repo.material_spec(probe.get("MATERIAL") or "", probe.get("VERFAHREN") or "")
                      else "Für dieses Material und Verfahren ist keine Spezifikation hinterlegt. "
@@ -377,6 +441,20 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         """Offene Prüfungen stehen jetzt auf der Startseite (Hallenplan)."""
         return RedirectResponse("/halle#offen", status_code=303)
 
+    @app.get("/messwerte", response_class=HTMLResponse)
+    def messwerte_seite(request: Request, teil: str = "", material: str = "", maschine: str = "", auftrag: str = "",
+                        limit: int = 50):
+        from ..messwerte import verlauf
+        f = {"teil": teil.strip(), "material": material.strip(), "maschine": maschine.strip(), "auftrag": auftrag.strip()}
+        limit = max(1, min(limit, 500))
+        try:
+            spalten, zeilen = verlauf(repo.engine, limit=limit, **f)
+            fehler = None
+        except Exception as e:
+            log.warning("Messwerte nicht lesbar: %s", e)
+            spalten, zeilen, fehler = [], [], f"Messungen nicht lesbar: {str(e).splitlines()[0][:200]}"
+        return seite(request, "messwerte.html", f=f, spalten=spalten, zeilen=zeilen, limit=limit, fehler=fehler)
+
     @app.get("/proben", response_class=HTMLResponse)
     def proben(request: Request, q: str = ""):
         q = q.strip()
@@ -389,7 +467,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
     def api_anlegen(anfrage: ProbeAnfrage):
         try:
             probe = probe_anlegen(cfg, repo, stamm, anlage=anfrage.anlage, teilenummer=anfrage.teilenummer,
-                                  material=anfrage.material, verfahren=anfrage.verfahren, charge=anfrage.charge,
+                                  material=anfrage.material, verfahren=anfrage.verfahren or cfg.verfahren, charge=anfrage.charge,
                                   auftrag=anfrage.auftrag, benutzer=anfrage.benutzer,
                                   pruefungen=anfrage.pruefungen, drucken=False)
         except ValueError as e:

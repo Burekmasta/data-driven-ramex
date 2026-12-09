@@ -6,7 +6,9 @@
 <p class="sek">{{ anlage.abteilung }} · {{ anlage.bereich }} · Labels an {{ anlage.drucker.name if anlage.drucker else "keinen Drucker (bitte in den Stammdaten einrichten)" }}</p>
 <p class="sek">
   Die Labels richten sich nach den Grenzwerten des Materials in Stamm_Material (je Prüfgerät ein Label);
-  Ringzug und Rückstellverhalten kommen dazu, wenn die Teilenummer sie verlangt.{% if letzte %} Vorbelegt mit den Daten von {{ letzte.PROBEID }}.{% endif %}
+  Ringzug und Rückstellverhalten kommen dazu, wenn die Teilenummer sie verlangt.
+  {% if quelle %}Vorbelegt aus {{ quelle | join(" und ") }}.{% elif letzte %}Vorbelegt mit den Daten von {{ letzte.PROBEID }}.{% endif %}
+  {% if werte.teilenummer %}<a href="/messwerte?teil={{ werte.teilenummer | urlencode }}">Bisherige Messwerte dieser Teilenummer</a>{% endif %}
 </p>
 {% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
 
@@ -14,13 +16,11 @@
   <input type="hidden" name="token" value="{{ token }}">
   <div class="feldliste">
     <div class="feld"><label for="charge">Charge</label>
-      <input type="text" id="charge" name="charge" value="{{ werte.charge }}" required autofocus autocomplete="off"></div>
+      <input type="text" id="charge" name="charge" value="{{ werte.charge }}" required {% if not werte.charge %}autofocus{% endif %} autocomplete="off"></div>
     <div class="feld"><label for="teilenummer">Teilenummer</label>
       <input type="text" id="teilenummer" name="teilenummer" value="{{ werte.teilenummer }}" required autocomplete="off" list="teile-liste"></div>
     <div class="feld"><label for="material">Material</label>
       <input type="text" id="material" name="material" value="{{ werte.material }}" required autocomplete="off"></div>
-    <div class="feld"><label for="verfahren">Verfahren</label>
-      <input type="text" id="verfahren" name="verfahren" value="{{ werte.verfahren }}" required autocomplete="off"></div>
     <div class="feld"><label for="auftrag">Auftrag</label>
       <input type="text" id="auftrag" name="auftrag" value="{{ werte.auftrag }}" autocomplete="off"></div>
   </div>
@@ -43,11 +43,15 @@
     var nr = this.value.trim();
     for (var i = 0; i < TEILE.length; i++) {
       if (TEILE[i].nr === nr) {
-        if (TEILE[i].material) document.getElementById("material").value = TEILE[i].material;
-        if (TEILE[i].verfahren) document.getElementById("verfahren").value = TEILE[i].verfahren;
+        if (TEILE[i].material) { document.getElementById("material").value = TEILE[i].material; return; }
         break;
       }
     }
+    // nicht in den Stammdaten: Material der letzten Messung/Probe dieser Teilenummer
+    if (!nr) return;
+    fetch("/anlage/{{ anlage.key | urlencode }}/material?teil=" + encodeURIComponent(nr))
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d.material) document.getElementById("material").value = d.material; });
   });
   // Doppelklick-Schutz im Browser; der Server schützt zusätzlich über das Formular-Token.
   document.getElementById("probe-form").addEventListener("submit", function (e) {

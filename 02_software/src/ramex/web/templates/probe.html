@@ -67,6 +67,14 @@
 </div>
 {% if demo %}<p class="sek">Demo: Die Knöpfe erzeugen eine Zwick-Exportdatei mit dieser Proben-ID (wie nach dem Scannen in TestXpert) und schicken sie durch den echten Transfer – Spezifikationsprüfung, Status, Nestsperre, Mail. <a href="/demo/mails">Versendete Mails ansehen</a></p>{% endif %}
 
+<h2 id="messwerte">Messwerte</h2>
+{% if bloecke %}
+{% include "_messwerte.html" %}
+<p class="sek"><a href="/messwerte?teil={{ (probe.TEILENUMMER or '') | urlencode }}">Frühere Proben dieser Teilenummer</a> · <a href="/messwerte?material={{ (probe.MATERIAL or '') | urlencode }}">dieses Materials</a></p>
+{% else %}
+<p class="leer">Noch keine Messwerte in der Materialdatenbank. <a href="/messwerte?teil={{ (probe.TEILENUMMER or '') | urlencode }}">Frühere Proben dieser Teilenummer</a></p>
+{% endif %}
+
 {% if drucke %}
 <h2>Druckhistorie</h2>
 <div class="tabelle-rahmen">

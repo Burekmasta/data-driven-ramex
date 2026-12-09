@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--anlage", required=True)
     p.add_argument("--teil", required=True)
     p.add_argument("--material", required=True)
-    p.add_argument("--verfahren", required=True)
+    p.add_argument("--verfahren", default="", help="Standard: [transfer] verfahren (RAM-Ex)")
     p.add_argument("--charge", required=True)
     p.add_argument("--auftrag", default="")
     p.add_argument("--pruefung", action="append", help="Prüfplan überschreiben (mehrfach möglich)")
@@ -185,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.befehl == "probe":
         from .proben import probe_anlegen
         pr = probe_anlegen(cfg, repo, stamm, anlage=args.anlage, teilenummer=args.teil, material=args.material,
-                           verfahren=args.verfahren, charge=args.charge, auftrag=args.auftrag, benutzer=benutzer,
+                           verfahren=args.verfahren or cfg.verfahren, charge=args.charge, auftrag=args.auftrag, benutzer=benutzer,
                            pruefungen=args.pruefung, drucken=not args.kein_druck)
         print(f"Proben-ID {pr.pid}  Prüfungen: {', '.join(pr.pruefungen)}  Labels: {pr.labels}")
         for w in pr.warnungen:

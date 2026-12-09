@@ -1,0 +1,78 @@
+"""Vorbelegung des Probenformulars, festes Verfahren, Anzeige der Messwerte."""
+import datetime as dt
+
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+from conftest import lk_schema
+from ramex.hallenplan import LeistungskennwerteRepo
+from ramex.messwerte import messwerte_probe, runden, verlauf, zahl
+from ramex.web import create_app
+
+
+def _messung(repo, pid, nest, *, teil="T-FRR", material="EPDM70", dichte="1,21", zf="9,5", status=None, id_=None):
+    with repo.engine.begin() as c:
+        c.execute(sa.text("INSERT INTO Messungen_Material (PROBEID, NEST, TEILENUMMER, MATERIAL, VERFAHREN, CHARGE, "
+                          "AUFTRAG, MASCHINE, DATUM, DICHTE, ZUGFESTIGKEIT_LAENGS, STATUS) VALUES "
+                          "(:p, :n, :t, :m, 'RAM-Ex', 'C7', 'FA7', '17469', :d, :di, :zf, :st)"),
+                  dict(p=pid, n=str(nest), t=teil, m=material, d=dt.datetime(2026, 12, 1, 8, 0), di=dichte, zf=zf,
+                       st=status))
+
+
+def test_zahl_und_runden():
+    assert zahl("31,488") == 31.488 and zahl("1.234,5") == 1234.5 and zahl(" ") is None and zahl("abc") is None
+    assert runden(1.2134) == "1,213" and runden(31.488) == "31,5" and runden(None) == ""
+
+
+def test_formular_ohne_verfahren_und_aus_laufendem_auftrag(cfg, repo, stamm, tmp_path):
+    lk_e = sa.create_engine(f"sqlite:///{tmp_path / 'lk.db'}")
+    lk_schema(lk_e)
+    with repo.rx_engine.begin() as c:
+        c.exec_driver_sql("UPDATE RX_Anlage SET MASCHINENNR = '17469' WHERE \"KEY\" = 'EX1'")
+        c.exec_driver_sql("UPDATE RX_Bereich SET LK_ABTEILUNG = 'Insel 4 RAM'")
+    with lk_e.begin() as c:
+        c.execute(sa.text("INSERT INTO Data (Maschine, Auftrag, Abteilung, Teilenummer, Charge, UpdateTime) "
+                          "VALUES ('17469', '4711000', 'Insel 4 RAM', '700123', 'CH-55', :u)"), {"u": dt.datetime.now()})
+    _messung(repo, "P0000001", 1, teil="700123", material="FKM80")
+    client = TestClient(create_app(cfg, repo, stamm, lk=LeistungskennwerteRepo(lk_e)))
+    html = client.get("/anlage/EX1").text
+    assert 'name="verfahren"' not in html
+    for wert in ('value="4711000"', 'value="700123"', 'value="CH-55"', 'value="FKM80"'):
+        assert wert in html, wert
+    assert "laufendem Auftrag (Leistungskennwerte)" in html
+    assert client.get("/anlage/EX1/material", params={"teil": "700123"}).json() == {"material": "FKM80"}
+    # Auftrag beendet -> kein laufender Auftrag
+    with lk_e.begin() as c:
+        c.execute(sa.text("UPDATE Data SET Auftrag = 'Completed'"))
+    assert 'value="4711000"' not in client.get("/anlage/EX1").text
+
+
+def test_probe_ohne_verfahren_bekommt_ram_ex(cfg, repo, stamm):
+    client = TestClient(create_app(cfg, repo, stamm))
+    r = client.post("/anlage/EX1", data={"token": "t-v", "teilenummer": "T-FRR", "material": "EPDM70",
+                                          "charge": "C1", "anzahl": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    pid = r.headers["location"].split("/probe/")[1].split("?")[0]
+    assert repo.probe(pid)["VERFAHREN"] == "RAM-Ex"
+
+
+def test_messwerte_je_probe_und_verlauf(cfg, repo, stamm):
+    _messung(repo, "P0000010", 1, dichte="1,21", zf="9,5")
+    _messung(repo, "P0000010", 2, dichte="1,23", zf="10,5", status="Gesperrt")
+    _messung(repo, "P0000011", 1, teil="ANDERS", dichte="1,10")
+    bl = messwerte_probe(repo.engine, "P0000010", material_spec=repo.material_spec("EPDM70", "RAM-Ex"))
+    flach = bl[0]
+    assert [s.key for s in flach.spalten] == ["DICHTE", "ZUGFESTIGKEIT_LAENGS"]
+    assert abs(flach.mittel["DICHTE"] - 1.22) < 1e-9 and flach.mittel["ZUGFESTIGKEIT_LAENGS"] == 10.0
+    assert flach.spalten[0].grenzen == "1,1 – 1,3"
+    spalten, zeilen = verlauf(repo.engine, teil="T-FRR")
+    assert [z["PROBEID"] for z in zeilen] == ["P0000010"] and zeilen[0]["ANZAHL"] == 2 and zeilen[0]["GESPERRT"] == 1
+    assert len(verlauf(repo.engine)[1]) == 2
+
+    client = TestClient(create_app(cfg, repo, stamm))
+    with repo.rx_engine.begin() as c:
+        repo.lege_probe_an(c, "P0000010", "transfer", TEILENUMMER="T-FRR", MATERIAL="EPDM70", VERFAHREN="RAM-Ex")
+    html = client.get("/probe/P0000010").text
+    assert 'id="messwerte"' in html and "1,22" in html and "Nest 2" in html
+    html = client.get("/messwerte", params={"teil": "T-FRR"}).text
+    assert "P0000010" in html and "P0000011" not in html and "1 gesperrt" in html

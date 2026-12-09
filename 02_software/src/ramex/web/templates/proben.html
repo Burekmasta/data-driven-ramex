@@ -2,6 +2,7 @@
 {% block titel %}Suche{% endblock %}
 {% block inhalt %}
 <h1>Proben suchen</h1>
+<p class="sek"><a href="/messwerte">Messwerte der letzten Proben</a></p>
 <form method="get" action="/proben" class="leiste" style="max-width:560px">
   <input type="search" name="q" value="{{ q }}" placeholder="Proben-ID, Charge, Teilenummer oder Auftrag" aria-label="Suche" autofocus>
 </form>
