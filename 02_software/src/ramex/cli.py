@@ -230,7 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         PlanungRepo(repo.rx_engine).init_tabellen()
         from .ablieferung import AblieferungRepo
         AblieferungRepo(repo.rx_engine).init_tabellen()
-        wo = f"lokal in {cfg.lokal_datei}" if repo.getrennt else "in der Materialdatenbank"
+        wo = (f"lokal in {cfg.lokal_datei}" if cfg.lesemodus else
+              f"in {repo.rx_engine.url.database}" if repo.getrennt else "in der Materialdatenbank")
         print(f"RX_-Tabellen, Stammdatentabellen und PID-Zähler {wo} angelegt")
     elif args.befehl == "rohre-import":
         from .rohre import RohrRepo, archiviere_access, importiere_access, lese_accdb

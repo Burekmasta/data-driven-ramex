@@ -54,6 +54,8 @@ class Konfig:
     lesemodus: bool = False
     lokal_datei: Path = Path("ramex_lokal.db")
     pid_sequenz: str = "dbo.RX_ProbeID_Seq"
+    # Eigene Datenbank für die RX_-Tabellen (z. B. EKTB_RAM). Leer = RX_-Tabellen liegen in der Materialdatenbank.
+    rx_db_url: str = ""
     eingaenge: list[Eingang] = field(default_factory=list)
     archiv: Path = Path("archiv")
     fehler: Path = Path("fehler")
@@ -131,6 +133,7 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
         lesemodus=os.environ.get("RAMEX_LESEMODUS", str(db.get("lesemodus", False))).lower() in ("1", "true", "ja"),
         lokal_datei=_pfad(basis, db.get("lokal_datei"), "ramex_lokal.db"),
         pid_sequenz=db.get("pid_sequenz", "dbo.RX_ProbeID_Seq"),
+        rx_db_url=os.environ.get("RAMEX_RX_DB_URL", db.get("rx_url", "")),
         eingaenge=[Eingang(_pfad(basis, e["ordner"], "."), str(e["maschine"])) for e in tr.get("eingang", [])],
         archiv=_pfad(basis, tr.get("archiv"), "archiv"),
         fehler=_pfad(basis, tr.get("fehler"), "fehler"),

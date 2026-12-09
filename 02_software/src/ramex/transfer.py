@@ -190,32 +190,32 @@ class TransferService:
         if dry_run:
             return TransferErgebnis(ergebnis, meldung, pid, methode, status, gesperrt, aus)
 
-        # --- Schreiben: eine Transaktion
-        with self.repo.transaktion() as c:
+        # --- Schreiben: eine Transaktion (mc = Materialdatenbank, rc = RX_-Tabellen; oft dieselbe)
+        with self.repo.beide_transaktionen() as (mc, rc):
             if pid is None:
-                pid = self.repo.naechste_pid(c)
-            if not self.repo.probe_existiert(c, pid):
-                self.repo.lege_probe_an(c, pid, "transfer", TEILENUMMER=teil, MATERIAL=material, VERFAHREN=verfahren,
+                pid = self.repo.naechste_pid(rc)
+            if not self.repo.probe_existiert(rc, pid):
+                self.repo.lege_probe_an(rc, pid, "transfer", TEILENUMMER=teil, MATERIAL=material, VERFAHREN=verfahren,
                                         CHARGE=ex.param("charge"), AUFTRAG=ex.param("auftrag"), STATUS="in_pruefung")
-            self.repo.lege_pruefauftraege_an(c, pid, list(ablauf.pruefungen))
+            self.repo.lege_pruefauftraege_an(rc, pid, list(ablauf.pruefungen))
 
             tabelle = {pp.RINGZUG: "Messungen_Ring", pp.RUECK: "Messungen_Rueck"}.get(methode, "Messungen_Material")
-            self.repo.fuege_messungen_ein(c, tabelle, self._messzeilen(ex, aus, pid, maschine, methode, bemerkung))
+            self.repo.fuege_messungen_ein(mc, tabelle, self._messzeilen(ex, aus, pid, maschine, methode, bemerkung))
 
             if methode == pp.RINGZUG:
-                self.repo.teil_spec_log(c, pid, "Datum_Ring", self._spec_log(spec, kw.RING_SPEC_LOG_GRUPPEN))
+                self.repo.teil_spec_log(mc, pid, "Datum_Ring", self._spec_log(spec, kw.RING_SPEC_LOG_GRUPPEN))
             elif methode == pp.RUECK:
-                self.repo.teil_spec_log(c, pid, "Datum_Rueck", self._spec_log(spec, kw.RUECK_SPEC_LOG_GRUPPEN))
+                self.repo.teil_spec_log(mc, pid, "Datum_Rueck", self._spec_log(spec, kw.RUECK_SPEC_LOG_GRUPPEN))
             else:
                 werte = self._spec_log(spec, kw.MATERIAL_SPEC_LOG_GRUPPEN)
                 for f in kw.MATERIAL_KOMBI_FLAGS:
                     roh = {k.lower(): v for k, v in spec.items()}.get(f.lower())
                     werte[f] = "" if roh is None else ("1" if ist_wahr(roh) else "0")
-                self.repo.material_spec_log(c, pid, werte)
+                self.repo.material_spec_log(mc, pid, werte)
 
-            self.repo.setze_status(c, pid, status, gesperrt)
-            self.repo.setze_pruefauftrag(c, pid, methode, "nio" if aus.nio else "io", maschine, aus.nio_text())
-            self.repo.setze_probe_status(c, pid, "gesperrt" if nio_gesamt else
+            self.repo.setze_status(mc, pid, status, gesperrt)
+            self.repo.setze_pruefauftrag(rc, pid, methode, "nio" if aus.nio else "io", maschine, aus.nio_text())
+            self.repo.setze_probe_status(rc, pid, "gesperrt" if nio_gesamt else
                                          ("frei" if status == pp.STATUS_FREI else "in_pruefung"))
 
         # --- Mail (nach dem Commit; ein Mailfehler macht die Übertragung nicht rückgängig)

@@ -57,10 +57,11 @@ def repo(tmp_path: Path) -> Repository:
     return baue_test_repo(tmp_path / "test.db")
 
 
-def baue_test_repo(db_datei: Path) -> Repository:
+def baue_test_repo(db_datei: Path, rx_datei: Path | None = None) -> Repository:
+    """rx_datei: RX_-Tabellen in eigener Datenbank (wie EKTB_RAM neben der Materialdatenbank)."""
     engine = sa.create_engine(f"sqlite:///{db_datei}")
     legacy_schema(engine)
-    r = Repository(engine)
+    r = Repository(engine, rx_engine=sa.create_engine(f"sqlite:///{rx_datei}") if rx_datei else None)
     r.init_rx_tabellen(pid_start=1013029)
     with engine.begin() as c:
         mat = sa.table("Stamm_Material", *[sa.column(x) for x in

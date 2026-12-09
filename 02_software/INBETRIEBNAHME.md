@@ -128,7 +128,11 @@ ramex.bat rohre-import "K:\Kf_Inseln\FI4\03 RAMEX\02 Projekte\2019\RAM-Extrusion
 ```
 
 * `db-init` legt alle `RX_`-Tabellen und die Proben-ID-Sequenz an; vorhandene Tabellen bleiben unverändert.
-  Wer lieber ein Skript an den DBA gibt: `sql/001_rx_tabellen.sql` (wird aus dem Code erzeugt).
+  Von Hand in SSMS: `sql/001_rx_tabellen.sql` öffnen, Datenbank wählen, F5. Darf mehrfach laufen.
+* **Eigene RAMEX-Datenbank** (z. B. `EKTB_RAM`): Skript dort ausführen, im Abschnitt „Proben-ID-Sequenz“
+  `@materialdatenbank` auf den Namen der Materialdatenbank setzen (damit die PIDs anschließen), und in
+  `ramex.toml` unter `[datenbank]` zusätzlich `rx_url = "…/EKTB_RAM?…"` eintragen. Die Materialdatenbank
+  bekommt dann keine neuen Tabellen; RAMEX schreibt dort nur Messwerte (`Messungen_*`, `*SpecLog`) wie das VBA.
 * Für `rohre-import` muss die Access-Datei lesbar sein: entweder `.venv\Scripts\python -m pip install access-parser`
   (klappt nur bis Python 3.13) oder der **Microsoft-Access-ODBC-Treiber** (64-bit; bei Office meist vorhanden –
   prüfen: `installieren.bat` zeigt die ODBC-Treiber an, gesucht ist „Microsoft Access Driver (*.mdb, *.accdb)“).

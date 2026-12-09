@@ -1,3 +1,4 @@
+import pytest
 import sqlalchemy as sa
 
 from ramex.proben import probe_anlegen
@@ -19,6 +20,13 @@ def _mails(cfg):
     return sorted(p.read_text(encoding="utf-8") for p in cfg.mail.ordner.glob("*.eml")) if cfg.mail.ordner.exists() else []
 
 
+
+@pytest.fixture(params=["gemeinsam", "getrennt"])
+def repo(request, tmp_path):
+    """Alle Transfer-Tests laufen zweimal: RX_-Tabellen in der Materialdatenbank und in eigener Datenbank."""
+    from conftest import baue_test_repo
+    return baue_test_repo(tmp_path / "test.db", tmp_path / "ramex.db" if request.param == "getrennt" else None)
+
 def test_export_lesen(tmp_path):
     p = schreibe_export(tmp_path / "e.xlsx", flach_param(ProbenID="p1013099"), FLACH_KOPF, flach_zeilen())
     e = lese_export(p)
@@ -39,6 +47,8 @@ def test_nur_flachzug_ohne_label_vergibt_neue_pid(tmp_path, service, repo, cfg):
     assert len(_rows(repo, "MaterialSpecLog", erg.pid)) == 1
     assert repo.probe(erg.pid)["STATUS"] == "frei"
     assert any("Freigabe!" in m for m in _mails(cfg))
+    tab_mat = set(sa.inspect(repo.engine).get_table_names())
+    assert ("RX_Probe" not in tab_mat) == repo.getrennt              # getrennt: Materialdatenbank bleibt ohne RX_
 
 
 def test_nio_nest_wird_gesperrt_und_markiert(tmp_path, service, repo, cfg):

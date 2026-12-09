@@ -104,3 +104,29 @@ def test_weboberflaeche_zeigt_lesemodus(toml):
     seite = c.get("/halle").text
     assert 'class="nav-lesemodus"' in seite
     assert c.get("/health").json() == {"status": "ok"}
+
+
+def test_eigene_ramex_datenbank(tmp_path):
+    """[datenbank] rx_url: RX_-Tabellen in eigener Datenbank (z. B. EKTB_RAM), Materialdatenbank bleibt unverändert."""
+    import sqlalchemy as sa
+    from types import SimpleNamespace
+    from ramex.db import Repository
+    from ramex.db_check import db_check
+    cfg = SimpleNamespace(db_url=f"sqlite:///{tmp_path / 'mat.db'}", rx_db_url=f"sqlite:///{tmp_path / 'ram.db'}",
+                          pid_sequenz="dbo.RX_ProbeID_Seq", lesemodus=False)
+    repo = Repository.aus_konfig(cfg)
+    assert repo.getrennt and not repo.nur_lesen
+    with repo.engine.begin() as c:
+        c.exec_driver_sql("CREATE TABLE Messungen_Material (ID INTEGER PRIMARY KEY, PROBEID VARCHAR(20))")
+        c.exec_driver_sql("INSERT INTO Messungen_Material (PROBEID) VALUES ('P1013020')")
+    b = db_check({"materialdatenbank": repo.engine, "ramex": repo.rx_engine})
+    assert any(s == "FEHLT" and "[ramex] RX_-Tabellen fehlen" in t for s, t in b.zeilen)
+    repo.init_rx_tabellen()
+    with repo.rx_transaktion() as c:
+        assert repo.naechste_pid(c) == "P1013021"                    # schließt an Materialdatenbank an
+    assert "RX_Probe" not in sa.inspect(repo.engine).get_table_names()
+    from ramex import db
+    from ramex.db_check import rx_tabellennamen
+    db.metadata.create_all(repo.rx_engine, tables=[db.metadata.tables[t] for t in rx_tabellennamen()])  # = SQL-Skript
+    b = db_check({"materialdatenbank": repo.engine, "ramex": repo.rx_engine})
+    assert not any("RX_-Tabellen fehlen" in t for _, t in b.zeilen)

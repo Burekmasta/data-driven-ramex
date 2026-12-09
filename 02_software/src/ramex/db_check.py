@@ -70,7 +70,7 @@ class Bericht:
         return "\n".join(f"{s:<6} {t}" for s, t in self.zeilen)
 
 
-def pruefe_db(name: str, engine: Engine | None, bericht: Bericht) -> None:
+def pruefe_db(name: str, engine: Engine | None, bericht: Bericht, rx_hier: bool = True) -> None:
     if engine is None:
         bericht.add("INFO", f"[{name}] keine URL konfiguriert – übersprungen")
         return
@@ -93,6 +93,8 @@ def pruefe_db(name: str, engine: Engine | None, bericht: Bericht) -> None:
         else:
             bericht.add("OK", f"[{name}] {tabelle} ({len(spalten)} Spalten geprüft)")
     if name == "materialdatenbank":
+        if rx_hier:
+            _rx_tabellen(engine, tabellen, bericht, "materialdatenbank")
         _materialdatenbank_extra(engine, tabellen, bericht)
     if name == "spc" and "data" in tabellen:
         spalten = [c["name"] for c in insp.get_columns(tabellen["data"])]
@@ -107,11 +109,6 @@ def _pos(spalten: list[str], i: int) -> str:
 
 
 def _materialdatenbank_extra(engine: Engine, tabellen: dict[str, str], bericht: Bericht) -> None:
-    rx = [t for t in ("RX_Probe", "RX_Pruefauftrag", "RX_Transfer", "RX_Labeldruck", "RX_Abteilung", "RX_Bereich",
-                      "RX_Anlage", "RX_Drucker", "RX_Teil", "RX_Messauftrag", "RX_Rohrtyp", "RX_Rohrsatz",
-                      "RX_RohrEreignis", "RX_Lagerartikel") if t.lower() not in tabellen]
-    bericht.add("INFO" if rx else "OK", "RX_-Tabellen fehlen noch (ramex db-init): " + ", ".join(rx) if rx
-                else "Alle RX_-Tabellen vorhanden")
     if "messungen_material" in tabellen:
         try:
             with engine.connect() as c:
@@ -127,10 +124,43 @@ def _materialdatenbank_extra(engine: Engine, tabellen: dict[str, str], bericht: 
             bericht.add("INFO", f"Dezimaltrennzeichen nicht prüfbar: {e}")
 
 
+def rx_tabellennamen() -> list[str]:
+    from . import ablieferung, belegung, betrieb, db, lager, planung, messwerterfassung, rohre, stammdaten  # noqa: F401
+    return [t.name for t in db.metadata.sorted_tables if t.name != "RX_PidZaehler"]
+
+
+def _rx_tabellen(engine: Engine, tabellen: dict[str, str], bericht: Bericht, name: str) -> None:
+    fehlend = [t for t in rx_tabellennamen() if t.lower() not in tabellen]
+    bericht.add("FEHLT" if name == "ramex" and fehlend else "INFO" if fehlend else "OK",
+                f"[{name}] RX_-Tabellen fehlen noch (sql/001_rx_tabellen.sql): " + ", ".join(fehlend) if fehlend
+                else f"[{name}] alle {len(rx_tabellennamen())} RX_-Tabellen vorhanden")
+    if engine.dialect.name == "mssql":
+        try:
+            with engine.connect() as c:
+                da = c.execute(sa.text("SELECT 1 FROM sys.sequences WHERE name = 'RX_ProbeID_Seq'")).first()
+            bericht.add("OK" if da else "FEHLT" if name == "ramex" else "INFO",
+                        f"[{name}] PID-Sequenz RX_ProbeID_Seq " + ("vorhanden" if da else "fehlt noch"))
+        except Exception as e:
+            bericht.add("INFO", f"[{name}] PID-Sequenz nicht prüfbar: {e}")
+
+
+def _pruefe_ramex(engine: Engine, bericht: Bericht) -> None:
+    try:
+        tabellen = {t.lower(): t for t in sa.inspect(engine).get_table_names()}
+    except Exception as e:
+        bericht.add("FEHLT", f"[ramex] keine Verbindung: {e}")
+        return
+    bericht.add("OK", f"[ramex] Verbindung ({engine.url.render_as_string(hide_password=True)})")
+    _rx_tabellen(engine, tabellen, bericht, "ramex")
+
+
 def db_check(engines: dict[str, Engine | None]) -> Bericht:
     b = Bericht()
+    ramex = engines.get("ramex")
     for name in ("materialdatenbank", "leistungskennwerte", "spc", "messwerte"):
-        pruefe_db(name, engines.get(name), b)
+        pruefe_db(name, engines.get(name), b, rx_hier=ramex is None)
+    if ramex is not None:
+        _pruefe_ramex(ramex, b)
     return b
 
 
@@ -138,4 +168,4 @@ def engines_aus_konfig(cfg: Any) -> dict[str, Engine | None]:
     def e(url: str) -> Engine | None:
         return sa.create_engine(url, pool_pre_ping=True) if url else None
     return {"materialdatenbank": e(cfg.db_url), "leistungskennwerte": e(cfg.lk_db_url), "spc": e(cfg.spc_db_url),
-            "messwerte": e(cfg.messwerte_db_url)}
+            "messwerte": e(cfg.messwerte_db_url), "ramex": e(getattr(cfg, "rx_db_url", ""))}

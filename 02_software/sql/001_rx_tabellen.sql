@@ -2,18 +2,19 @@
 -- AUTOMATISCH ERZEUGT mit: python -m ramex.sql_schema > sql/001_rx_tabellen.sql – nicht von Hand ändern.
 --
 -- So geht's im SQL Server Management Studio:
---   1. Oben in der Datenbank-Auswahl die richtige Datenbank wählen (ZUERST die Testdatenbank).
---   2. Optional unten bei "@letzte_pid_altes_system" die letzte PID aus dem alten Tool eintragen.
+--   1. Oben in der Datenbank-Auswahl die Datenbank für die RX_-Tabellen wählen: entweder die
+--      Materialdatenbank selbst oder eine eigene RAMEX-Datenbank (z. B. EKTB_RAM). ZUERST die Testumgebung.
+--   2. Unten im Abschnitt "Proben-ID-Sequenz" die zwei Werte prüfen.
 --   3. Ausführen (F5). Im Reiter "Meldungen" steht, was angelegt wurde.
 --
 -- Das Skript darf beliebig oft laufen: Vorhandenes wird übersprungen, bestehende Tabellen
 -- (Messungen_*, Stamm_*, …) werden nicht verändert, es wird nichts gelöscht.
 -- Alternativ legt "ramex db-init" dasselbe an.
 
--- Schutz: abbrechen, wenn die falsche Datenbank gewählt ist (danach wird nichts mehr ausgeführt).
-IF DB_NAME() IN ('master', 'model', 'msdb', 'tempdb') OR OBJECT_ID(N'dbo.Messungen_Material', N'U') IS NULL
+-- Schutz: abbrechen, wenn eine Systemdatenbank gewählt ist (danach wird nichts mehr ausgeführt).
+IF DB_NAME() IN ('master', 'model', 'msdb', 'tempdb')
 BEGIN
-    RAISERROR('Falsche Datenbank gewählt: dbo.Messungen_Material fehlt. Oben die Materialdatenbank auswählen.', 16, 1);
+    RAISERROR('Systemdatenbank gewählt. Oben die Datenbank für die RX_-Tabellen auswählen.', 16, 1);
     SET NOEXEC ON;
 END
 GO
@@ -24,18 +25,26 @@ GO
 -- Erste neue PID = höchste PID in Messungen_Material bzw. im alten Tool + 1.
 -- WICHTIG: Ab dann darf nur noch RAMEX PIDs vergeben (sonst entstehen doppelte Nummern).
 DECLARE @letzte_pid_altes_system INT = 0;   -- z. B. 1013028 für P1013028 (letzte Nummer im Blatt "Data"), 0 = nur Datenbank
-DECLARE @in_db INT = (SELECT MAX(TRY_CAST(SUBSTRING(PROBEID, 2, 20) AS INT))
-                      FROM dbo.Messungen_Material WHERE PROBEID LIKE 'P[0-9]%');
-DECLARE @start INT = (SELECT MAX(v) FROM (VALUES (ISNULL(@in_db, 0)), (@letzte_pid_altes_system)) AS x(v)) + 1;
-DECLARE @sql NVARCHAR(200);
-IF NOT EXISTS (SELECT 1 FROM sys.sequences WHERE name = 'RX_ProbeID_Seq' AND schema_id = SCHEMA_ID('dbo'))
+DECLARE @materialdatenbank SYSNAME = N'';    -- nur bei eigener RAMEX-Datenbank: Name der Materialdatenbank, z. B. N'EKTB_Materialdatenbank'
+DECLARE @in_db INT, @sql NVARCHAR(400), @quelle NVARCHAR(300);
+IF OBJECT_ID(N'dbo.Messungen_Material', N'U') IS NOT NULL
+    SET @quelle = N'dbo.Messungen_Material';
+ELSE IF @materialdatenbank <> N'' AND OBJECT_ID(QUOTENAME(@materialdatenbank) + N'.dbo.Messungen_Material', N'U') IS NOT NULL
+    SET @quelle = QUOTENAME(@materialdatenbank) + N'.dbo.Messungen_Material';
+IF EXISTS (SELECT 1 FROM sys.sequences WHERE name = 'RX_ProbeID_Seq' AND schema_id = SCHEMA_ID('dbo'))
+    PRINT 'Sequenz RX_ProbeID_Seq existiert schon – unverändert.';
+ELSE IF @quelle IS NULL
+    RAISERROR('Sequenz NICHT angelegt: Messungen_Material nicht gefunden. Bei eigener RAMEX-Datenbank oben @materialdatenbank eintragen und erneut ausführen.', 16, 1);
+ELSE
 BEGIN
+    SET @sql = N'SELECT @m = MAX(TRY_CAST(SUBSTRING(PROBEID, 2, 20) AS INT)) FROM ' + @quelle + N' WHERE PROBEID LIKE ''P[0-9]%''';
+    EXEC sp_executesql @sql, N'@m INT OUTPUT', @m = @in_db OUTPUT;
+    DECLARE @start INT = (SELECT MAX(v) FROM (VALUES (ISNULL(@in_db, 0)), (@letzte_pid_altes_system)) AS x(v)) + 1;
     SET @sql = N'CREATE SEQUENCE dbo.RX_ProbeID_Seq AS INT START WITH ' + CAST(@start AS NVARCHAR(12)) + N' INCREMENT BY 1';
     EXEC (@sql);
+    PRINT 'Höchste PID in ' + @quelle + ': ' + ISNULL('P' + CAST(@in_db AS VARCHAR(12)), 'keine');
     PRINT 'Sequenz RX_ProbeID_Seq angelegt. Erste neue PID: P' + RIGHT('0000000' + CAST(@start AS VARCHAR(12)), 7);
 END
-ELSE
-    PRINT 'Sequenz RX_ProbeID_Seq existiert schon – unverändert.';
 GO
 
 IF OBJECT_ID(N'dbo.RX_Ablieferung', N'U') IS NULL

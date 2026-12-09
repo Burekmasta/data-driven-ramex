@@ -125,8 +125,8 @@ def erzeuge_engine(url: str) -> Engine:
 
 class Repository:
     """engine = Materialdatenbank (Messungen_*, Stamm_*, *SpecLog, DSC).
-    rx_engine = Ort der neuen RX_-Tabellen. Im Normalbetrieb dieselbe Datenbank; im Lesemodus eine lokale
-    SQLite-Datei, und `engine` ist schreibgeschützt."""
+    rx_engine = Ort der neuen RX_-Tabellen: dieselbe Datenbank, eine eigene (z. B. EKTB_RAM, `[datenbank] rx_url`)
+    oder im Lesemodus eine lokale SQLite-Datei (dann ist `engine` schreibgeschützt)."""
 
     def __init__(self, engine: Engine, pid_sequenz: str = "dbo.RX_ProbeID_Seq", rx_engine: Engine | None = None):
         self.engine = engine
@@ -139,7 +139,10 @@ class Repository:
 
     @classmethod
     def aus_konfig(cls, cfg: Any) -> "Repository":
+        rx_url = getattr(cfg, "rx_db_url", "")
         if not cfg.lesemodus:
+            if rx_url:                         # RX_-Tabellen in eigener Datenbank (z. B. EKTB_RAM)
+                return cls(erzeuge_engine(cfg.db_url), cfg.pid_sequenz, rx_engine=erzeuge_engine(rx_url))
             return cls.aus_url(cfg.db_url, cfg.pid_sequenz)
         Path(cfg.lokal_datei).parent.mkdir(parents=True, exist_ok=True)
         return cls(schreibschutz(erzeuge_engine(cfg.db_url), "Materialdatenbank"), cfg.pid_sequenz,
@@ -169,6 +172,18 @@ class Repository:
         """Transaktion nur für RX_-Tabellen."""
         with self.rx_engine.begin() as conn:
             yield conn
+
+    @contextmanager
+    def beide_transaktionen(self) -> Iterator[tuple[Connection, Connection]]:
+        """(Materialdatenbank, RX_-Tabellen). Liegt beides in einer Datenbank, ist es eine Transaktion.
+        Getrennt: erst wird die Materialdatenbank bestätigt, dann die RX_-Tabellen; scheitert die
+        Materialdatenbank, wird auch in den RX_-Tabellen nichts gespeichert."""
+        if not self.getrennt:
+            with self.engine.begin() as c:
+                yield c, c
+            return
+        with self.rx_engine.begin() as rc, self.engine.begin() as mc:
+            yield mc, rc
 
     def init_rx_tabellen(self, pid_start: int | None = None) -> None:
         """Legt die neuen RX_-Tabellen (und auf MSSQL die PID-Sequenz) an. Bestehende Tabellen bleiben unberührt."""
