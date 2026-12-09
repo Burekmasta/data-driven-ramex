@@ -1,17 +1,19 @@
 # Kopieren nach ramex.toml und anpassen. Relative Pfade gelten relativ zu dieser Datei.
 
 [datenbank]
+# ODBC-Treiber: auf den Firmen-PCs ist "ODBC Driver 17 for SQL Server" installiert. Fehler „Datenquellname wurde
+# nicht gefunden“ heißt: Treiber-Version passt nicht (installierte Treiber zeigt installieren.bat an).
 # Für den Probebetrieb unbedingt zuerst die TEST-Datenbank verwenden!
 # Name aus dem VBA (MaterialDataTransfer, Modul Globals). Fehlermeldung 4060 „Cannot open database“ heißt:
 # Datenbank gibt es so nicht oder dein Windows-Konto hat dort keinen Zugriff -> bei der IT nachfragen.
-url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank_TEST_MR?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank_TEST_MR?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
 # Das VBA hat Zahlen als Text im Gebietsschema von Excel gespeichert ("31,488").
 # VOR dem Echtbetrieb prüfen:  SELECT TOP 20 ZUGFESTIGKEIT_LAENGS FROM Messungen_Material ORDER BY ID DESC
 dezimaltrennzeichen = ","
 pid_sequenz = "dbo.RX_ProbeID_Seq"
 # Optional: RAMEX-eigene Tabellen (RX_) in einer eigenen Datenbank statt in der Materialdatenbank.
 # Leer lassen, wenn die RX_-Tabellen in der Materialdatenbank liegen.
-# rx_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_RAM?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# rx_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_RAM?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
 # Lesemodus (ohne Schreibrechte): Firmendatenbanken nur lesen, RAMEX-eigene Tabellen in einer lokalen SQLite-Datei.
 # Details: INBETRIEBNAHME.md, Abschnitt 4a.
 lesemodus = false
@@ -46,7 +48,7 @@ admin_passwort = ""
 [hallenplan]
 # Datenbank der Messwerterfassung (MAIN_RAM.xlsm) – nur lesend. Den Maschinenstillstand erkennt RAMEX aus den
 # Prozessdaten; nur ohne [prozessdaten] wird noch der alte Schalter (Tabelle RAMEX) gelesen.
-url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Leistungskennwerte?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Leistungskennwerte?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
 aktualisierung_sekunden = 30
 # Pfad zur Messwerterfassung je Maschine (wird im Detailfenster zum Kopieren angezeigt)
 messwerterfassung_pfad = 'K:\Messwerterfassung\{lk_abteilung}\{maschinennr}.xlsm'
@@ -64,8 +66,8 @@ quelle = ""
 [messwerterfassung]
 # Ersetzt die Maschinen-Exceldateien K:\Messwerterfassung\<Insel>\<MaschNr>.xlsm
 # Eigener Datenbank-Benutzer mit Passwort über die Umgebung setzen, nicht hier eintragen.
-messwerte_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Messwerte?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
-spc_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_SPC_Teilenummer?driver=ODBC+Driver+18+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+messwerte_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Messwerte?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+spc_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_SPC_Teilenummer?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
 # Mail bei verletzten Eingriffsgrenzen an RAM-Ex-Teilen (im Excel fest im Code)
 ram_eg_empfaenger = ["BIE.RamEx-Eingriffsgrenzen@example.invalid"]
 
