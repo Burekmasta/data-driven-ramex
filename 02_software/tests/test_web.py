@@ -24,7 +24,7 @@ def test_probe_anlegen_druckt_und_leitet_weiter(client, repo, tmp_path):
     seite = client.get(r.headers["location"])
     assert "Probe angelegt, Labels gedruckt." in seite.text
     assert "Ringzug" in seite.text and "Rückstellverhalten" in seite.text
-    assert len(list((tmp_path / "labels").glob("*.zpl"))) == 3
+    assert len(list((tmp_path / "labels").glob("*.zpl"))) == 4      # Flachzug, Dichte, Ringzug, Rück
     assert r.cookies.get("ramex_bediener") == "MR"
 
 
@@ -63,7 +63,7 @@ def test_offen_suche_nachdruck(client, repo):
     assert client.get("/proben?q=C42").text.count(pid) >= 1
     assert client.get(f"/proben?q={pid.lower()}", follow_redirects=False).status_code == 303
     r = client.post(f"/probe/{pid}/nachdruck", data={"pruefung": "Ringzug", "anzahl": "1"})
-    assert "Labels gedruckt." in r.text and len(repo.labeldrucke(pid)) == 4
+    assert "Labels gedruckt." in r.text and len(repo.labeldrucke(pid)) == 5
 
 
 def test_unbekannte_seiten(client):
@@ -76,7 +76,7 @@ def test_api_mit_schluessel(client, cfg):
     body = {"anlage": "EX1", "teilenummer": "T-X", "material": "EPDM70", "verfahren": "RAM-Ex", "charge": "C1"}
     assert client.post("/api/proben", json=body).status_code == 401
     r = client.post("/api/proben", json=body, headers={"X-API-Key": "geheim"})
-    assert r.status_code == 200 and r.json()["pruefungen"] == ["Flachzug"] and r.json()["labels"] == 2
+    assert r.status_code == 200 and r.json()["pruefungen"] == ["Flachzug", "Dichte"] and r.json()["labels"] == 4
     pid = r.json()["pid"]
     assert client.get(f"/api/proben/{pid}", headers={"X-API-Key": "geheim"}).json()["probe"]["CHARGE"] == "C1"
     assert client.post("/api/proben", json={**body, "anlage": "XX"}, headers={"X-API-Key": "geheim"}).status_code == 422
@@ -89,7 +89,7 @@ def test_demo_ablauf_probe_labels_zwick_mail(cfg, repo, stamm):
     loc = client.post("/anlage/EX1", data={**FORM, "token": "demo1"}, follow_redirects=False).headers["location"]
     pid = loc.split("/")[-1].split("?")[0]
     seite = client.get(f"/probe/{pid}")
-    assert seite.text.count('class="label-svg"') == 6          # 3 Prüfungen x 2 Labels je Prüfung (EX1)
+    assert seite.text.count('class="label-svg"') == 8          # 4 Prüfungen x 2 Labels je Prüfung (EX1)
     assert "i.O. prüfen" in seite.text and 'href="/demo"' in seite.text
     r = client.post(f"/demo/zwick/{pid}", data={"methode": "Flachzug", "variante": "io"})
     assert "Zwick Flachzug" in r.text and "weitere Prüfungen ausstehend" in r.text

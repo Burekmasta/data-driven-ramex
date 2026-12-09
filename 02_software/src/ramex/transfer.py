@@ -214,7 +214,9 @@ class TransferService:
                 self.repo.material_spec_log(mc, pid, werte)
 
             self.repo.setze_status(mc, pid, status, gesperrt)
-            self.repo.setze_pruefauftrag(rc, pid, methode, "nio" if aus.nio else "io", maschine, aus.nio_text())
+            for pruefung, teil_aus in self._je_pruefgeraet(methode, aus).items():
+                self.repo.setze_pruefauftrag(rc, pid, pruefung, "nio" if teil_aus.nio else "io", maschine,
+                                             teil_aus.nio_text())
             self.repo.setze_probe_status(rc, pid, "gesperrt" if nio_gesamt else
                                          ("frei" if status == pp.STATUS_FREI else "in_pruefung"))
 
@@ -266,6 +268,18 @@ class TransferService:
                     z["NESTLFDNR"] = str(zaehler[wert])
             zeilen.append(z)
         return zeilen
+
+    @staticmethod
+    def _je_pruefgeraet(methode: str, aus: Auswertung) -> dict[str, Auswertung]:
+        """Flachzug-Export: Dichte/Shore/Kugeldruck haben eigene Prüfaufträge (eigenes Label) und bekommen
+        ihr eigenes Ergebnis; der Flachzug-Auftrag nur die Zug-/Dehnungswerte. Andere Methoden: ein Auftrag."""
+        if methode != pp.FLACHZUG:
+            return {methode: aus}
+        gruppen: dict[str, list] = {methode: []}
+        for e in aus.ergebnisse:
+            gruppen.setdefault(pp.geraet_fuer_spec(e.merkmal.spec), []).append(e)
+        return {g: Auswertung(liste, reihe_gesperrt=aus.reihe_gesperrt and any(e.nio for e in liste))
+                for g, liste in gruppen.items()}
 
     @staticmethod
     def _spec_log(spec: Mapping[str, Any], gruppen: tuple[str, ...]) -> dict[str, str]:

@@ -226,10 +226,11 @@ def admin_router(cfg: Konfig, stamm: StammdatenRepo, seite: Callable[..., Any]) 
             _feld("bemerkung", "Bemerkung", w.get("BEMERKUNG"), hinweis="z. B. Typ, Baujahr, Besonderheiten."),
             _feld("arbeitsplatz", "Arbeitsplatz", w.get("ARBEITSPLATZ"), hinweis="SAP-Arbeitsplatz (Hierarchie), z. B. 18001."),
             _feld("werkzeuge", "Mögliche Werkzeuge", w.get("WERKZEUGE"), hinweis="z. B. 1/4/6/10/12-Fach."),
-            _feld("pruefungen", "Prüfungen", pruef, "checkboxes",
-                  optionen=[(m, m) for m in pp.PRUEFMETHODEN],
-                  hinweis="Standardprüfungen. Ringzug/Rückstellverhalten kommen automatisch dazu, "
-                          "wenn die Teilenummer sie verlangt."),
+            _feld("pruefungen", "Ersatz-Prüfungen", pruef, "checkboxes",
+                  optionen=[(m, m) for m in pp.PRUEFUNGEN],
+                  hinweis="Normalerweise leer lassen: Die Prüfungen kommen aus den Grenzwerten in Stamm_Material "
+                          "(Material/Verfahren) und Stamm_Teilenummer. Nur wenn ein Material dort fehlt, "
+                          "werden diese gedruckt (leer = Flachzug)."),
             _feld("labels_pro_pruefung", "Labels je Prüfung", w.get("LABELS_PRO_PRUEFUNG", 1), "number"),
             _feld("drucker_id", "Eigener Drucker", w.get("DRUCKER_ID"), "select",
                   optionen=drucker_optionen("Drucker des Bereichs verwenden")),

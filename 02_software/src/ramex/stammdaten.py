@@ -202,11 +202,9 @@ def _pruefungen(v: Any) -> list[str]:
         liste = [x.strip() for x in v.split(",") if x.strip()]
     else:
         liste = [_text(x) for x in (v or []) if _text(x)]
-    if not liste:
-        raise StammdatenFehler("Mindestens eine Prüfung angeben")
-    falsch = [x for x in liste if x not in pp.PRUEFMETHODEN]
+    falsch = [x for x in liste if x not in pp.PRUEFUNGEN]
     if falsch:
-        raise StammdatenFehler(f"Unbekannte Prüfung: {', '.join(falsch)} (erlaubt: {', '.join(pp.PRUEFMETHODEN)})")
+        raise StammdatenFehler(f"Unbekannte Prüfung: {', '.join(falsch)} (erlaubt: {', '.join(pp.PRUEFUNGEN)})")
     return list(dict.fromkeys(liste))
 
 

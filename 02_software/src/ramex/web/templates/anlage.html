@@ -5,8 +5,8 @@
 <h1>{{ anlage.name }}</h1>
 <p class="sek">{{ anlage.abteilung }} · {{ anlage.bereich }} · Labels an {{ anlage.drucker.name if anlage.drucker else "keinen Drucker (bitte in den Stammdaten einrichten)" }}</p>
 <p class="sek">
-  Standardprüfung: {{ anlage.pruefungen | join(", ") }}. Ringzug und Rückstellverhalten kommen automatisch dazu,
-  wenn die Teilenummer sie verlangt.{% if letzte %} Vorbelegt mit den Daten von {{ letzte.PROBEID }}.{% endif %}
+  Die Labels richten sich nach den Grenzwerten des Materials in Stamm_Material (je Prüfgerät ein Label);
+  Ringzug und Rückstellverhalten kommen dazu, wenn die Teilenummer sie verlangt.{% if letzte %} Vorbelegt mit den Daten von {{ letzte.PROBEID }}.{% endif %}
 </p>
 {% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
 

@@ -42,7 +42,6 @@ def test_drucker_der_anlage_vor_bereich(stamm):
 
 @pytest.mark.parametrize("kwargs,meldung", [
     (dict(pruefungen=["Rundzug"]), "Unbekannte Prüfung"),
-    (dict(pruefungen=[]), "Mindestens eine"),
     (dict(labels_pro_pruefung=0), "Labels je Prüfung"),
 ])
 def test_anlage_validierung(stamm, kwargs, meldung):

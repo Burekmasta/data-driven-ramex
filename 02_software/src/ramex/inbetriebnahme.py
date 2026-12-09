@@ -90,7 +90,7 @@ def pruefen(*, cfg: Any, repo: Any, stamm: Any, belegung: Any = None, planung: A
         ab.add("FEHLT", "Keine aktiven Anlagen – stammdaten-import ausführen")
     for a in anlagen:
         fehlt = [n for n, v in (("Maschinennummer", a.maschinennr), ("Position im Hallenplan", a.pos_x is not None),
-                                ("Prüfungen", a.pruefungen), ("Labeldrucker", a.drucker)) if not v]
+                                ("Labeldrucker", a.drucker)) if not v]
         nice = [n for n, v in (("Arbeitsplatz", a.arbeitsplatz), ("Abteilung in Leistungskennwerte", a.lk_abteilung))
                 if not v]
         if fehlt:
@@ -98,7 +98,8 @@ def pruefen(*, cfg: Any, repo: Any, stamm: Any, belegung: Any = None, planung: A
         elif nice:
             ab.add("WARN", f"{a.key}: {', '.join(nice)} fehlt")
         else:
-            ab.add("OK", f"{a.key} {a.maschinennr} · AP {a.arbeitsplatz} · {', '.join(a.pruefungen)} · {a.drucker.name}")
+            ersatz = f" · Ersatz-Prüfung {', '.join(a.pruefungen)}" if a.pruefungen else ""
+            ab.add("OK", f"{a.key} {a.maschinennr} · AP {a.arbeitsplatz}{ersatz} · {a.drucker.name}")
 
     # ------------------------------------------------------------------ Drucker
     ab = Abschnitt("Labeldrucker")
@@ -140,7 +141,7 @@ def pruefen(*, cfg: Any, repo: Any, stamm: Any, belegung: Any = None, planung: A
     else:
         ab.add("INFO", "Keine Verbindung zu EKTB_SPC_Teilenummer konfiguriert – Messwerterfassung nicht geprüft")
     zaehler = {"ok": 0, "fehlt": 0, "warn": 0}
-    spec_cache: dict[tuple[str, str], bool] = {}
+    spec_cache: dict[tuple[str, str], Any] = {}
     teilinfo: dict[str, dict[str, Any]] = {}
     for t in sorted(herkunft):
         x = rx_teile.get(t)
@@ -148,10 +149,12 @@ def pruefen(*, cfg: Any, repo: Any, stamm: Any, belegung: Any = None, planung: A
         stamm_tn = _sicher(ab, lambda: repo.teil_stamm(t), f"Stamm_Teilenummer {t}") if t else None
         key = (material, verfahren)
         if material and verfahren and key not in spec_cache:
-            spec_cache[key] = bool(_sicher(ab, lambda: repo.material_spec(material, verfahren),
-                                           f"Stamm_Material {material}/{verfahren}"))
-        spec = spec_cache.get(key, False)
-        teilinfo[t] = {"material": material, "verfahren": verfahren, "spec": spec, "stamm": stamm_tn}
+            spec_cache[key] = _sicher(ab, lambda: repo.material_spec(material, verfahren),
+                                      f"Stamm_Material {material}/{verfahren}")
+        spec_dict = spec_cache.get(key)
+        spec = spec_dict is not None
+        teilinfo[t] = {"material": material, "verfahren": verfahren, "spec": spec, "spec_dict": spec_dict,
+                       "stamm": stamm_tn}
         fehlt, warn = [], []
         if x is None:
             fehlt.append("nicht in RAMEX-Stammdaten (teile-import / Stammdaten → Teilenummern)")
@@ -205,17 +208,18 @@ def pruefen(*, cfg: Any, repo: Any, stamm: Any, belegung: Any = None, planung: A
         for t, quelle in sorted(teile.items()):
             info = teilinfo.get(t) or {"material": "", "verfahren": "", "spec": False,
                                        "stamm": _sicher(ab, lambda: repo.teil_stamm(t), f"Stamm_Teilenummer {t}")}
-            plan = pp.pruefplan_neue_probe(a.pruefungen, info["stamm"])
+            plan = pp.pruefplan_neue_probe(info.get("spec_dict"), info["stamm"], a.pruefungen)
             erg.pruefplan.append({"extruder": a.key, "teil": t, "material": info["material"],
                                   "verfahren": info["verfahren"], "quelle": quelle, "pruefungen": plan,
                                   "labels_je": a.labels_pro_pruefung, "labels": len(plan) * a.labels_pro_pruefung,
                                   "drucker": a.drucker.name if a.drucker else "–", "spec": info["spec"]})
-    n_kombi = sum(1 for z in erg.pruefplan if len(z["pruefungen"]) > 1)
+    n_kombi = sum(1 for z in erg.pruefplan if pp.RINGZUG in z["pruefungen"])
     ab.add("INFO", f"{len(erg.pruefplan)} Kombinationen Extruder/Teil, davon {n_kombi} mit Ring/Rück. "
                    "Liste vom Labor freigeben lassen (CSV-Export).")
     for z in erg.pruefplan:
-        if not z["spec"] and pp.FLACHZUG in z["pruefungen"]:
-            ab.add("WARN", f"{z['extruder']} · {z['teil']}: {', '.join(z['pruefungen'])} – Flachzug ohne Spezifikation")
+        if not z["spec"]:
+            ab.add("WARN", f"{z['extruder']} · {z['teil']}: Material {z['material'] or '–'}/{z['verfahren'] or '–'} "
+                           f"nicht in Stamm_Material – Ersatzregel: {', '.join(z['pruefungen'])}")
 
     # ------------------------------------------------------------------ Mail
     ab = Abschnitt("Mail")

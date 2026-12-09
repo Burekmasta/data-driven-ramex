@@ -27,8 +27,8 @@ def test_check_findet_luecken(cfg, repo, stamm):
     assert "keine Spezifikation in Stamm_Material für GIBTSNICHT / RAM-Ex" in teile
     assert "Messintervall leer" in teile
     plan_ex1 = {z["teil"]: z for z in erg.pruefplan if z["extruder"] == "EX1"}
-    assert plan_ex1["T-FRR"]["pruefungen"] == ["Flachzug", "Ringzug", "Rückstellverhalten"]      # Kombi FL/RI/RÜ
-    assert plan_ex1["T-FRR"]["labels"] == 6 and plan_ex1["T-FRR"]["spec"]                          # 3 × 2 Labels
+    assert plan_ex1["T-FRR"]["pruefungen"] == ["Flachzug", "Dichte", "Ringzug", "Rückstellverhalten"]  # Material + Kombi
+    assert plan_ex1["T-FRR"]["labels"] == 8 and plan_ex1["T-FRR"]["spec"]                          # 4 × 2 Labels
     assert plan_ex1["T-UNBEKANNT"]["pruefungen"] == ["Flachzug"]
     mail = dict((t.split(" ")[0], s) for s, t in _zeilen(erg, "Mail"))
     assert any(s == "FEHLT" and "Versand aus" in t for s, t in _zeilen(erg, "Mail"))              # backend datei
@@ -36,7 +36,7 @@ def test_check_findet_luecken(cfg, repo, stamm):
     assert any("PID" in t or "nächste PID" in t for _, t in _zeilen(erg, "Proben-ID"))
     assert any(s == "FEHLT" and "Admin-Passwort" in t for s, t in _zeilen(erg, "Sicherheit"))
     csv = erg.pruefplan_csv()
-    assert csv.startswith("﻿Extruder;Teilenummer") and "T-FRR" in csv and "Flachzug, Ringzug" in csv
+    assert csv.startswith("﻿Extruder;Teilenummer") and "T-FRR" in csv and "Flachzug, Dichte, Ringzug" in csv
 
 
 def test_check_im_browser(cfg, repo, stamm):

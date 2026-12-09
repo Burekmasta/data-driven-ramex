@@ -33,15 +33,17 @@ def probe_anlegen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, *, anlag
     if a is None or not a.aktiv:
         raise ValueError(f"Anlage '{anlage}' ist nicht angelegt oder deaktiviert")
     teil_stamm = repo.teil_stamm(teilenummer)
-    plan = pruefungen or pp.pruefplan_neue_probe(a.pruefungen, teil_stamm)
-    ungueltig = [p for p in plan if p not in pp.PRUEFMETHODEN]
+    spec = repo.material_spec(material, verfahren)
+    plan = pruefungen or pp.pruefplan_neue_probe(spec, teil_stamm, a.pruefungen)
+    ungueltig = [p for p in plan if p not in pp.PRUEFUNGEN]
     if ungueltig:
-        raise ValueError(f"Unbekannte Prüfmethode(n): {', '.join(ungueltig)}")
+        raise ValueError(f"Unbekannte Prüfung(en): {', '.join(ungueltig)}")
 
     warnungen = []
     # Fehlende Spezifikation schon in der Produktion melden, nicht erst im Labor
-    if any(p in (pp.FLACHZUG, pp.SCHLAUCHZUG) for p in plan) and repo.material_spec(material, verfahren) is None:
-        warnungen.append(f"Keine Spezifikation für {material} / {verfahren} – Transfer im Labor wird scheitern")
+    if spec is None:
+        warnungen.append(f"Keine Spezifikation für {material} / {verfahren} in Stamm_Material – Labels nach "
+                         f"Ersatzregel ({', '.join(plan)}), Transfer im Labor wird scheitern")
     if a.drucker is None:
         warnungen.append(f"Für {a.name} ist kein Labeldrucker eingerichtet")
 

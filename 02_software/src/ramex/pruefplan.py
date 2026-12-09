@@ -15,7 +15,15 @@ FLACHZUG = "Flachzug"
 RINGZUG = "Ringzug"
 RUECK = "Rückstellverhalten"
 SCHLAUCHZUG = "Schlauchzug"
-PRUEFMETHODEN = (FLACHZUG, RINGZUG, RUECK, SCHLAUCHZUG)
+PRUEFMETHODEN = (FLACHZUG, RINGZUG, RUECK, SCHLAUCHZUG)     # Prüfmethoden im Zwick-Export
+
+# Eigene Prüfgeräte mit eigenem Label. Die Werte kommen weiterhin über den Flachzug-Export der Zwick;
+# das Label kennzeichnet den Prüfkörper für das jeweilige Gerät.
+DICHTE = "Dichte"
+SHORE = "Shore"
+KUGEL = "Kugeldruck"
+GERAET_JE_SPEC = {"DICHTE": DICHTE, "SHORE": SHORE, "KUGELDRUCK": KUGEL}   # alle übrigen Grenzwerte -> Flachzug
+PRUEFUNGEN = (FLACHZUG, DICHTE, SHORE, KUGEL, RINGZUG, RUECK, SCHLAUCHZUG)  # alles, wofür ein Label gedruckt wird
 
 GESTANZT = "Flachzug gestanzt"
 GESPRITZT = "Flachzug gespritzt"
@@ -101,10 +109,27 @@ def status_nach_pruefung(ablauf: Ablauf, pruefmethode: str, ring_vorhanden: bool
     return STATUS_FREI
 
 
-def pruefplan_neue_probe(basis: list[str], teil_stamm: Mapping[str, Any] | None) -> list[str]:
-    """Prüfaufträge für eine neu angelegte Probe: Basis aus der Anlagen-Konfiguration
-    plus Ring/Rück, wenn die Teilenummer eine Kombi-Prüfung verlangt."""
-    plan = list(dict.fromkeys(basis))
+def geraet_fuer_spec(spec: str) -> str:
+    """Grenzwert-Spalte in Stamm_Material -> Prüfung (Label), z. B. DICHTE -> Dichte, ZUGFESTIGKEIT_LAENGS -> Flachzug."""
+    return GERAET_JE_SPEC.get(spec.upper(), FLACHZUG)
+
+
+def pruefungen_aus_material(material_spec: Mapping[str, Any]) -> list[str]:
+    """Wo in Stamm_Material ein Grenzwert (Auswertemethode) steht, ist die zugehörige Prüfung nötig."""
+    from .auswertung import grenzwerte
+    noetig = {geraet_fuer_spec(g) for g in kw.MATERIAL_SPEC_LOG_GRUPPEN if grenzwerte(material_spec, g).aktiv}
+    return [p for p in PRUEFUNGEN if p in noetig]
+
+
+def pruefplan_neue_probe(material_spec: Mapping[str, Any] | None, teil_stamm: Mapping[str, Any] | None,
+                         ersatz: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """Prüfaufträge (= Labels) für eine neue Probe, wie im alten System aus den Stammdaten:
+    Grenzwerte in Stamm_Material (je Material/Verfahren) bestimmen die Prüfungen, Stamm_Teilenummer
+    ergänzt Ring/Rück. Fehlt das Material in Stamm_Material: `ersatz` (Einstellung am Extruder) bzw. Flachzug."""
+    plan = pruefungen_aus_material(material_spec) if material_spec is not None else []
+    if not plan:
+        plan = list(ersatz) or [FLACHZUG]
+    plan = list(dict.fromkeys(plan))
     if teil_stamm is not None and FLACHZUG in plan:
         plan.append(RINGZUG)
         if ist_wahr(teil_stamm.get("KOMBI_FL_RI_RÜ", teil_stamm.get("KOMBI_FL_RI_RUE"))):

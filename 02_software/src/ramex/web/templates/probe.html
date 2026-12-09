@@ -49,7 +49,9 @@
       <td class="sek befund-zelle">{{ a.MELDUNG or "" }}</td>
       {% if demo %}
       <td>
-        {% if a.STATUS in ("offen", "wartet_auf_werte") %}
+        {% if a.STATUS in ("offen", "wartet_auf_werte") and a.PRUEFMETHODE in ("Dichte", "Shore", "Kugeldruck") %}
+        <span class="sek">kommt mit dem Flachzug</span>
+        {% elif a.STATUS in ("offen", "wartet_auf_werte") %}
         <form method="post" action="/demo/zwick/{{ probe.PROBEID }}" class="demo-knoepfe">
           <input type="hidden" name="methode" value="{{ a.PRUEFMETHODE }}">
           <button class="sekundaer klein" type="submit" name="variante" value="io">i.O. prüfen</button>

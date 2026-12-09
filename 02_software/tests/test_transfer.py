@@ -65,14 +65,17 @@ def test_kombi_flach_ring_rueck_mit_label(tmp_path, service, repo, cfg, stamm):
     probe = probe_anlegen(cfg, repo, stamm, anlage="EX1", teilenummer="T-FRR", material="EPDM70", verfahren="RAM-Ex",
                           charge="C7")
     pid = probe.pid
-    assert probe.pruefungen == ["Flachzug", "Ringzug", "Rückstellverhalten"] and probe.labels == 6
-    assert len(list((tmp_path / "labels").glob("*.zpl"))) == 3
+    # Grenzwerte in Stamm_Material (EPDM70: Zug/Dehnung + Dichte) + Stamm_Teilenummer (Kombi FL/RI/RÜ)
+    assert probe.pruefungen == ["Flachzug", "Dichte", "Ringzug", "Rückstellverhalten"] and probe.labels == 8
+    assert len(list((tmp_path / "labels").glob("*.zpl"))) == 4
 
     # 1) Flachzug
     f = schreibe_export(tmp_path / "f.xlsx", flach_param(**{"Teile-Nr.": "T-FRR", "ProbenID": pid}),
                         FLACH_KOPF, flach_zeilen())
     erg = service.verarbeite(f, "17469")
     assert erg.ergebnis is Ergebnis.TEIL_IO and erg.status == "FL IO"
+    status = {a["PRUEFMETHODE"]: a["STATUS"] for a in repo.pruefauftraege(pid)}
+    assert status["Flachzug"] == "io" and status["Dichte"] == "io"        # Dichte-Werte kamen mit dem Flachzug-Export
 
     # 2) Ringzug, Nest 2 n.i.O.
     ring_kopf = ["Nest Nr.", "smax"]
@@ -100,7 +103,7 @@ def test_kombi_flach_ring_rueck_mit_label(tmp_path, service, repo, cfg, stamm):
     log = _rows(repo, "TeilenummerSpecLog", pid)[0]
     assert log["Datum_Ring"] and log["Datum_Rueck"] and log["FORCE4S"] == "MN2"
     assert {a["PRUEFMETHODE"]: a["STATUS"] for a in repo.pruefauftraege(pid)} == {
-        "Flachzug": "io", "Ringzug": "nio", "Rückstellverhalten": "io"}
+        "Flachzug": "io", "Dichte": "io", "Ringzug": "nio", "Rückstellverhalten": "io"}
     assert repo.probe(pid)["STATUS"] == "gesperrt"
 
 
@@ -179,3 +182,18 @@ def test_watcher_verschiebt_dateien(tmp_path, service, cfg):
     assert not list(eingang.iterdir())
     assert len(list(cfg.archiv.rglob("ok.xlsx"))) == 1
     assert (cfg.fehler / "kaputt.xlsx.txt").read_text(encoding="utf-8").count("Rundzug") == 1
+
+
+def test_dichte_nio_eigener_pruefauftrag(tmp_path, service, repo, cfg, stamm):
+    """Dichte außerhalb der Grenzen: der Dichte-Auftrag wird n.i.O., der Flachzug-Auftrag bleibt i.O."""
+    probe = probe_anlegen(cfg, repo, stamm, anlage="EX1", teilenummer="T-X", material="EPDM70", verfahren="RAM-Ex",
+                          charge="C8")
+    assert probe.pruefungen == ["Flachzug", "Dichte"]
+    zeilen = flach_zeilen()
+    zeilen[0][3], zeilen[3][3] = 1.6, 1.6                                 # Dichte 1,1–1,3
+    f = schreibe_export(tmp_path / "d.xlsx", flach_param(ProbenID=probe.pid), FLACH_KOPF, zeilen)
+    erg = service.verarbeite(f, "17469")
+    assert erg.ergebnis is Ergebnis.NIO
+    a = {x["PRUEFMETHODE"]: x for x in repo.pruefauftraege(probe.pid)}
+    assert a["Dichte"]["STATUS"] == "nio" and "Dichte" in a["Dichte"]["MELDUNG"]
+    assert a["Flachzug"]["STATUS"] == "io"

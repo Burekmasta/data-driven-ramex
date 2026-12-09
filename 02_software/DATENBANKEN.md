@@ -94,7 +94,7 @@ Anlegen mit `ramex.bat db-init` oder `sql/001_rx_tabellen.sql` (dort mit allen D
 |---|---|---|---|
 | `RX_Abteilung` | – | Abteilungen | `ID, NAME, AKTIV` |
 | `RX_Bereich` | – | Bereiche/Inseln mit Labeldrucker und Abteilungsname in Leistungskennwerte | `ID, ABTEILUNG_ID, NAME, DRUCKER_ID, LK_ABTEILUNG, AKTIV` |
-| `RX_Anlage` | MAIN_RAM Hallenplan, Excel `<MaschNr>.xlsm` | Maschinen: Kürzel, Name, Maschinen-/SAP-Nr., Position im Hallenplan, Prüfungen, Einstellungen der Messwerterfassung | `KEY, NAME, BEREICH_ID, MASCHINENNR, SAP_NR, BEMERKUNG, ARBEITSPLATZ, WERKZEUGE, PRUEFUNGEN, LABELS_PRO_PRUEFUNG, DRUCKER_ID, POS_X, POS_Y, MW_KOMMENTAR_ESP, MW_ZEITSTEMPEL, MW_GEMEINSAME_ZEIT, MW_LK_SENDEN, MW_INSEL, AKTIV` |
+| `RX_Anlage` | MAIN_RAM Hallenplan, Excel `<MaschNr>.xlsm` | Maschinen: Kürzel, Name, Maschinen-/SAP-Nr., Position im Hallenplan, Ersatz-Prüfungen (nur falls das Material in `Stamm_Material` fehlt), Einstellungen der Messwerterfassung | `KEY, NAME, BEREICH_ID, MASCHINENNR, SAP_NR, BEMERKUNG, ARBEITSPLATZ, WERKZEUGE, PRUEFUNGEN, LABELS_PRO_PRUEFUNG, DRUCKER_ID, POS_X, POS_Y, MW_KOMMENTAR_ESP, MW_ZEITSTEMPEL, MW_GEMEINSAME_ZEIT, MW_LK_SENDEN, MW_INSEL, AKTIV` |
 | `RX_Teil` | MAIN_RAM „Settings“ (Intervalle) | Teilenummern mit Material, Verfahren, Prüfintervall | `TEILENUMMER, BEZEICHNUNG, MATERIAL, VERFAHREN, BEREICH_ID, PRUEF_INTERVALL_H, KUNDE, EXTRUDER, WERKZEUG, ROHRE, STUNDENLEISTUNG, STANGENLAENGE_M, AKTIV` |
 | `RX_Drucker` | VBA (fester Drucker) | Labeldrucker (Zebra im Netz oder Datei) | `ID, NAME, ART, HOST, PORT, ORDNER, BREITE_MM, HOEHE_MM, DPI, STANDORT, AKTIV` |
 
@@ -104,7 +104,7 @@ Anlegen mit `ramex.bat db-init` oder `sql/001_rx_tabellen.sql` (dort mit allen D
 |---|---|---|---|
 | `RX_ProbeID_Seq` (Sequenz) | „letzte PID + 1“ im Excel | vergibt Proben-IDs ohne Doppelvergabe. **Startwert über der höchsten vorhandenen PID** (zuletzt P1013028) | – |
 | `RX_Probe` | MaterialDataTransfer | eine Zeile je Probe/PID mit Anlage, Teil, Charge, Status | `PROBEID, ERSTELLT_AM, ERSTELLT_VON, QUELLE, ANLAGE, TEILENUMMER, MATERIAL, VERFAHREN, CHARGE, AUFTRAG, STATUS` |
-| `RX_Pruefauftrag` | – (neu) | welche Prüfungen je Probe offen/erledigt sind | `ID, PROBEID, PRUEFMETHODE, STATUS, ANGELEGT_AM, ERLEDIGT_AM, MASCHINE, MELDUNG` |
+| `RX_Pruefauftrag` | – (neu) | welche Prüfungen je Probe offen/erledigt sind. Angelegt aus den Grenzwerten in `Stamm_Material` (je Prüfgerät: Flachzug, Dichte, Shore, Kugeldruck) plus Ring/Rück laut `Stamm_Teilenummer`; je Auftrag werden Labels gedruckt | `ID, PROBEID, PRUEFMETHODE, STATUS, ANGELEGT_AM, ERLEDIGT_AM, MASCHINE, MELDUNG` |
 | `RX_Transfer` | – (neu) | Protokoll jeder Zwick-Datei, verhindert doppeltes Übertragen | `ID, ZEITPUNKT, DATEINAME, DATEI_HASH, PROBEID, PRUEFMETHODE, MASCHINE, ERGEBNIS, MELDUNG` |
 | `RX_Labeldruck` | – (neu) | Protokoll jedes Labeldrucks | `ID, ZEITPUNKT, PROBEID, PRUEFMETHODE, ANZAHL, DRUCKER, BENUTZER` |
 
