@@ -112,6 +112,8 @@ def test_altes_tablar_ohne_stammdatum_bleibt_text(rohre):
                     reason="baut eine alte SQLite-Tabelle nach")
 def test_spalten_werden_bei_alter_tabelle_ergaenzt(repo):
     with repo.engine.begin() as c:
+        c.execute(sa.text("DROP TABLE RX_RohrEreignis"))
+        c.execute(sa.text("DROP TABLE RX_Rohrsatz"))
         c.execute(sa.text("CREATE TABLE RX_Rohrsatz (ID INTEGER PRIMARY KEY, BEZEICHNUNG VARCHAR(60))"))
     RohrRepo(repo.engine).init_tabellen()
     spalten = {s["name"] for s in sa.inspect(repo.engine).get_columns("RX_Rohrsatz")}

@@ -96,7 +96,7 @@ def lager_demo(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> None:
                         verfahren="RAM-Ex", charge="2611-0430", auftrag="4720", drucken=False)
     with repo.rx_transaktion() as c:                 # Prüfung i.O. (in echt: Zwick-Transfer)
         repo.setze_pruefauftrag(c, gut.pid, "Flachzug", "io", "17469", "")
-        repo.setze_probe_status(c, gut.pid, "frei")
+        repo.setze_probe_status(c, gut.pid, "Frei")
     lid = lager.speichere_lager(None, name="Stangenlager RAM", reihen=7, faecher=12, versatz=True, stangenlaenge=2,
                                 reihen_anlagen={1: "EX1", 2: "EX4", 3: "EX2", 4: "EX1", 5: "EX13"})
     jetzt = dt.datetime.now()

@@ -40,6 +40,7 @@ def test_sap_nummer_und_bemerkung(stamm):
                     reason="baut eine alte SQLite-Tabelle nach")
 def test_spalten_werden_in_alter_tabelle_ergaenzt(repo):
     with repo.engine.begin() as c:
+        c.execute(sa.text("DROP TABLE RX_Anlage"))
         c.execute(sa.text("CREATE TABLE RX_Anlage (\"KEY\" VARCHAR(30) PRIMARY KEY, NAME VARCHAR(100))"))
     StammdatenRepo(repo.engine).init_tabellen()
     spalten = {s["name"] for s in sa.inspect(repo.engine).get_columns("RX_Anlage")}

@@ -126,7 +126,7 @@ def _materialdatenbank_extra(engine: Engine, tabellen: dict[str, str], bericht: 
 
 def rx_tabellennamen() -> list[str]:
     from . import ablieferung, belegung, betrieb, db, lager, planung, messwerterfassung, rohre, stammdaten  # noqa: F401
-    return [t.name for t in db.metadata.sorted_tables if t.name != "RX_PidZaehler"]
+    return [t.name for t in db.metadata.sorted_tables if t.name != "RX_PidZaehler" and not t.schema]
 
 
 def _rx_tabellen(engine: Engine, tabellen: dict[str, str], bericht: Bericht, name: str) -> None:

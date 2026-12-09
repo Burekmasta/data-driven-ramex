@@ -27,6 +27,7 @@
       <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') }}">Suche</a>
       <a href="/stammdaten" class="{{ 'aktiv' if pfad.startswith('/stammdaten') }}"><span class="nav-lang">Stammdaten</span><span class="nav-kurz">Daten</span></a>
       {% if demo_modus %}<a href="/demo" class="nav-demo {{ 'aktiv' if pfad.startswith('/demo') }}">Demo</a>{% endif %}
+      {% if cfg.modus and cfg.modus != "produktiv" %}<span class="nav-lesemodus" title="RAMEX schreibt in die {{ cfg.modus }}-Datenbanken (ramex.toml: [datenbank] modus)">{{ cfg.modus | upper }}</span>{% endif %}
       {% if lesemodus %}<span class="nav-lesemodus" title="Firmendatenbanken werden nur gelesen. RAMEX-eigene Daten liegen lokal.">Lesemodus</span>{% endif %}
       <a class="logo" href="/" aria-label="Startseite"><img src="/static/logo-ekkt.png" alt="ElringKlinger Kunststofftechnik" width="566" height="201"></a>
     </div>

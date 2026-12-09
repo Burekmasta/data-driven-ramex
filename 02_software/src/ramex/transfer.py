@@ -19,7 +19,7 @@ from . import kennwerte as kw
 from . import pruefplan as pp
 from .auswertung import Auswertung, SpezFehler, fehlende_messwerte, ist_wahr, spec_rohwerte, werte_aus
 from .config import Konfig
-from .db import Repository
+from .db import PROBE_FREI, PROBE_GESPERRT, PROBE_IN_PRUEFUNG, Repository
 from .kennwerte import kennwert_fuer_ueberschrift
 from .zwick import ExportFehler, ZwickExport, lese_export, zahl
 
@@ -196,7 +196,7 @@ class TransferService:
                 pid = self.repo.naechste_pid(rc)
             if not self.repo.probe_existiert(rc, pid):
                 self.repo.lege_probe_an(rc, pid, "transfer", TEILENUMMER=teil, MATERIAL=material, VERFAHREN=verfahren,
-                                        CHARGE=ex.param("charge"), AUFTRAG=ex.param("auftrag"), STATUS="in_pruefung")
+                                        CHARGE=ex.param("charge"), AUFTRAG=ex.param("auftrag"), STATUS=PROBE_IN_PRUEFUNG)
             self.repo.lege_pruefauftraege_an(rc, pid, list(ablauf.pruefungen))
 
             tabelle = {pp.RINGZUG: "Messungen_Ring", pp.RUECK: "Messungen_Rueck"}.get(methode, "Messungen_Material")
@@ -217,8 +217,8 @@ class TransferService:
             for pruefung, teil_aus in self._je_pruefgeraet(methode, aus).items():
                 self.repo.setze_pruefauftrag(rc, pid, pruefung, "nio" if teil_aus.nio else "io", maschine,
                                              teil_aus.nio_text())
-            self.repo.setze_probe_status(rc, pid, "gesperrt" if nio_gesamt else
-                                         ("frei" if status == pp.STATUS_FREI else "in_pruefung"))
+            self.repo.setze_probe_status(rc, pid, PROBE_GESPERRT if nio_gesamt else
+                                         (PROBE_FREI if status == pp.STATUS_FREI else PROBE_IN_PRUEFUNG))
 
         # --- Mail (nach dem Commit; ein Mailfehler macht die Übertragung nicht rückgängig)
         auftrag = ex.param("auftrag")

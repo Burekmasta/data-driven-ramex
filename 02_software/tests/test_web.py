@@ -129,3 +129,43 @@ def test_sql_server_legt_beim_start_keine_tabellen_an(cfg, repo, stamm, caplog):
     create_app(cfg, repo, stamm)
     assert "RX_Rohrsatz" not in sa.inspect(repo.rx_engine).get_table_names()
     assert "fehlen RX_-Tabellen" in caplog.text and "RX_Rohrsatz" in caplog.text
+
+
+def test_neue_probe_traegt_maschinennummer_und_gross_geschriebenen_status(repo, stamm, cfg):
+    from ramex.proben import probe_anlegen
+    a = stamm.anlagen()[0]
+    with repo.rx_engine.begin() as c:
+        c.exec_driver_sql(f"UPDATE RX_Anlage SET MASCHINENNR = '17469' WHERE \"KEY\" = '{a.key}'")
+    p = probe_anlegen(cfg, repo, stamm, anlage=a.key, teilenummer="T1", material="EPDM70", verfahren="RAM-Ex",
+                      charge="C1", auftrag="A1", drucken=False)
+    with repo.rx_engine.connect() as c:
+        roh = c.exec_driver_sql(f"SELECT ANLAGE, BEARBEITUNGSSTATUS FROM RX_Probe WHERE PROBEID = '{p.pid}'").one()
+    assert tuple(roh) == ("17469", "Angelegt")
+    assert repo.probe(p.pid)["ANLAGE"] == a.key                    # im Code weiter das Kürzel
+    assert repo.letzte_probe(a.key)["PROBEID"] == p.pid
+
+
+def test_umschalter_test_produktiv(tmp_path):
+    from ramex.config import lade_konfig as lade
+    t = tmp_path / "ramex.toml"
+    t.write_text('[datenbank]\nmodus = "test"\nurl = "sqlite:///x.db"\n'
+                 '[datenbank.test]\nurl = "sqlite:///test.db"\nproben_tabelle = "DB_TEST.dbo.ProbenID"\n'
+                 '[datenbank.produktiv]\nurl = "sqlite:///prod.db"\nproben_tabelle = "DB.dbo.ProbenID"\n', encoding="utf-8")
+    k = lade(t)
+    assert (k.modus, k.db_url, k.proben_tabelle) == ("test", "sqlite:///test.db", "DB_TEST.dbo.ProbenID")
+    t.write_text(t.read_text(encoding="utf-8").replace('modus = "test"', 'modus = "produktiv"'), encoding="utf-8")
+    k = lade(t)
+    assert (k.modus, k.db_url, k.proben_tabelle) == ("produktiv", "sqlite:///prod.db", "DB.dbo.ProbenID")
+
+
+def test_proben_tabelle_dreiteilig():
+    import sqlalchemy as sa
+    from sqlalchemy.dialects import mssql
+    from ramex import db
+    try:
+        db.setze_proben_tabelle("EKTB_Materialdatenbank_TEST.dbo.ProbenID")
+        sql = str(sa.select(db.RX_PROBE.c.PROBEID).compile(dialect=mssql.dialect()))
+        assert "[EKTB_Materialdatenbank_TEST].dbo.[ProbenID]" in sql
+    finally:
+        db.setze_proben_tabelle("")
+    assert db.RX_PROBE.name == "RX_Probe" and db.RX_PROBE.schema is None

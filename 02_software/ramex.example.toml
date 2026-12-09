@@ -14,6 +14,22 @@ pid_sequenz = "dbo.RX_ProbeID_Seq"
 # Optional: RAMEX-eigene Tabellen (RX_) in einer eigenen Datenbank statt in der Materialdatenbank.
 # Leer lassen, wenn die RX_-Tabellen in der Materialdatenbank liegen.
 # rx_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_RAM?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+
+# ---- Umschalter Test / Produktiv --------------------------------------------------------------------------
+# Eine Zeile ändern, RAMEX neu starten. Die Werte aus dem gewählten Abschnitt ersetzen url/rx_url oben.
+# Im Testmodus zeigt die Menüleiste „TEST“.
+# proben_tabelle: führende Proben-Tabelle als Datenbank.dbo.Tabelle (sonst gilt das Synonym dbo.RX_Probe).
+# modus = "test"
+#
+# [datenbank.test]
+# url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank_TEST?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# rx_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_RAM?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# proben_tabelle = "EKTB_Materialdatenbank_TEST.dbo.ProbenID"
+#
+# [datenbank.produktiv]
+# url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_Materialdatenbank?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# rx_url = "mssql+pyodbc://@dbbieqs.ekgroup.org/EKTB_RAM?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes&TrustServerCertificate=yes"
+# proben_tabelle = "EKTB_Materialdatenbank.dbo.ProbenID"
 # Lesemodus (ohne Schreibrechte): Firmendatenbanken nur lesen, RAMEX-eigene Tabellen in einer lokalen SQLite-Datei.
 # Details: INBETRIEBNAHME.md, Abschnitt 4a.
 lesemodus = false

@@ -56,6 +56,9 @@ class Konfig:
     pid_sequenz: str = "dbo.RX_ProbeID_Seq"
     # Eigene Datenbank für die RX_-Tabellen (z. B. EKTB_RAM). Leer = RX_-Tabellen liegen in der Materialdatenbank.
     rx_db_url: str = ""
+    # Aktiver Datenbank-Modus (nur Anzeige/Log) und Proben-Tabelle als DB.dbo.Tabelle (leer = RX_Probe bzw. Synonym)
+    modus: str = ""
+    proben_tabelle: str = ""
     eingaenge: list[Eingang] = field(default_factory=list)
     archiv: Path = Path("archiv")
     fehler: Path = Path("fehler")
@@ -109,7 +112,14 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
     roh = tomllib.loads(pfad.read_text(encoding="utf-8"))
     basis = pfad.parent
 
-    db = roh.get("datenbank", {})
+    db = dict(roh.get("datenbank", {}))
+    # Umschalter: modus = "test" | "produktiv" – Werte aus [datenbank.<modus>] überschreiben die allgemeinen
+    modus = str(os.environ.get("RAMEX_MODUS", db.get("modus", ""))).strip()
+    if modus:
+        profil = db.get(modus)
+        if not isinstance(profil, dict):
+            raise ValueError(f"[datenbank] modus = \"{modus}\", aber Abschnitt [datenbank.{modus}] fehlt")
+        db.update(profil)
     db_url = os.environ.get("RAMEX_DB_URL", db.get("url", ""))
     if not db_url:
         raise ValueError("[datenbank] url fehlt")
@@ -134,6 +144,8 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
         lokal_datei=_pfad(basis, db.get("lokal_datei"), "ramex_lokal.db"),
         pid_sequenz=db.get("pid_sequenz", "dbo.RX_ProbeID_Seq"),
         rx_db_url=os.environ.get("RAMEX_RX_DB_URL", db.get("rx_url", "")),
+        modus=modus,
+        proben_tabelle=str(db.get("proben_tabelle", "")).strip(),
         eingaenge=[Eingang(_pfad(basis, e["ordner"], "."), str(e["maschine"])) for e in tr.get("eingang", [])],
         archiv=_pfad(basis, tr.get("archiv"), "archiv"),
         fehler=_pfad(basis, tr.get("fehler"), "fehler"),

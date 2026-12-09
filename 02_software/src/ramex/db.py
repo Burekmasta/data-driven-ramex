@@ -46,7 +46,42 @@ RX_PROBE = sa.Table(
     sa.Column("BEARBEITUNGSSTATUS", sa.Unicode(30), nullable=False, key="STATUS"),
 )
 # Für SELECTs: Ergebnis-Schlüssel = Name im Code (STATUS statt BEARBEITUNGSSTATUS)
-PROBE_SPALTEN = [c.label(c.key) for c in RX_PROBE.c]
+def setze_proben_tabelle(voll: str) -> None:
+    """RX_PROBE auf eine Tabelle in einer anderen Datenbank lenken, z. B. "EKTB_Materialdatenbank_TEST.dbo.ProbenID".
+
+    Nur für SQL Server (dreiteiliger Name). Ersetzt das Synonym dbo.RX_Probe, damit Test/Produktiv per
+    ramex.toml umschaltbar ist. Leer = zurück auf RX_Probe.
+    """
+    teile = [t.strip("[] ") for t in voll.split(".")] if voll.strip() else []
+    if teile and (len(teile) != 3 or not all(teile)):
+        raise ValueError(f"proben_tabelle muss Datenbank.Schema.Tabelle sein, nicht {voll!r}")
+    RX_PROBE.name, RX_PROBE.schema = (teile[2], f"{teile[0]}.{teile[1]}") if teile else ("RX_Probe", None)
+    RX_PROBE.fullname = f"{RX_PROBE.schema}.{RX_PROBE.name}" if RX_PROBE.schema else RX_PROBE.name
+
+
+# Bearbeitungsstatus einer Probe (so steht er in der Datenbank)
+PROBE_ANGELEGT, PROBE_IN_PRUEFUNG, PROBE_FREI, PROBE_GESPERRT = "Angelegt", "In Prüfung", "Frei", "Gesperrt"
+
+# RX_Probe.ANLAGE enthält die Maschinennummer (z. B. 17469); im Code wird mit dem Anlagen-Kürzel (EX1) gearbeitet.
+# Ältere Zeilen mit Kürzel werden weiter verstanden.
+_RXA = sa.table("RX_Anlage", sa.column("KEY"), sa.column("MASCHINENNR"))
+
+
+def anlage_ist(spalte: Any, key: str) -> Any:
+    """Bedingung: Spalte enthält das Kürzel oder die Maschinennummer dieser Anlage."""
+    return sa.or_(spalte == key, spalte.in_(sa.select(_RXA.c.MASCHINENNR).where(
+        _RXA.c.KEY == key, _RXA.c.MASCHINENNR.is_not(None), _RXA.c.MASCHINENNR != "")))
+
+
+def anlage_als_key(spalte: Any) -> Any:
+    """Maschinennummer -> Anlagen-Kürzel (für Anzeige und Verknüpfungen); unbekannte Werte bleiben, wie sie sind."""
+    key = (sa.select(_RXA.c.KEY).where(_RXA.c.MASCHINENNR == spalte, _RXA.c.MASCHINENNR != "")
+           .order_by(_RXA.c.KEY).limit(1).scalar_subquery())
+    return sa.func.coalesce(key, spalte)
+
+
+# Für SELECTs: Ergebnis-Schlüssel = Name im Code (STATUS statt BEARBEITUNGSSTATUS, ANLAGE als Kürzel)
+PROBE_SPALTEN = [anlage_als_key(c).label("ANLAGE") if c.key == "ANLAGE" else c.label(c.key) for c in RX_PROBE.c]
 
 RX_PRUEFAUFTRAG = sa.Table(
     "RX_Pruefauftrag", metadata,
@@ -152,6 +187,8 @@ class Repository:
     @classmethod
     def aus_konfig(cls, cfg: Any) -> "Repository":
         rx_url = getattr(cfg, "rx_db_url", "")
+        if not cfg.lesemodus and getattr(cfg, "proben_tabelle", "") and cfg.db_url.startswith("mssql"):
+            setze_proben_tabelle(cfg.proben_tabelle)
         if not cfg.lesemodus:
             if rx_url:                         # RX_-Tabellen in eigener Datenbank (z. B. EKTB_RAM)
                 return cls(erzeuge_engine(cfg.db_url), cfg.pid_sequenz, rx_engine=erzeuge_engine(rx_url))
@@ -201,7 +238,7 @@ class Repository:
         """Legt die neuen RX_-Tabellen (und auf MSSQL die PID-Sequenz) an. Bestehende Tabellen bleiben unberührt."""
         # RX_Probe kann auf MSSQL ein Synonym auf eine Tabelle in einer anderen Datenbank sein
         # (z. B. EKTB_Materialdatenbank.dbo.ProbenID) – dann nicht anlegen.
-        probe = [] if synonyme(self.rx_engine).get("rx_probe") else [RX_PROBE]
+        probe = [] if RX_PROBE.schema or synonyme(self.rx_engine).get("rx_probe") else [RX_PROBE]
         metadata.create_all(self.rx_engine, tables=[*probe, RX_PRUEFAUFTRAG, RX_TRANSFER, RX_LABELDRUCK,
                                                  *( [] if self.ist_mssql else [RX_PID_ZAEHLER])])
         start = pid_start or (self._hoechste_legacy_pid() + 1)
@@ -281,20 +318,21 @@ class Repository:
 
     def offene_pruefauftraege(self, anlage: str | None = None) -> list[dict[str, Any]]:
         q = (sa.select(RX_PRUEFAUFTRAG.c.PROBEID, RX_PRUEFAUFTRAG.c.PRUEFMETHODE, RX_PRUEFAUFTRAG.c.STATUS,
-                       RX_PRUEFAUFTRAG.c.ANGELEGT_AM, RX_PROBE.c.ANLAGE, RX_PROBE.c.TEILENUMMER,
+                       RX_PRUEFAUFTRAG.c.ANGELEGT_AM, anlage_als_key(RX_PROBE.c.ANLAGE).label("ANLAGE"),
+                       RX_PROBE.c.TEILENUMMER,
                        RX_PROBE.c.CHARGE, RX_PROBE.c.MATERIAL)
              .join_from(RX_PRUEFAUFTRAG, RX_PROBE)
              .where(RX_PRUEFAUFTRAG.c.STATUS.in_(("offen", "wartet_auf_werte")))
              .order_by(RX_PRUEFAUFTRAG.c.ANGELEGT_AM))
         if anlage:
-            q = q.where(RX_PROBE.c.ANLAGE == anlage)
+            q = q.where(anlage_ist(RX_PROBE.c.ANLAGE, anlage))
         with self.rx_engine.connect() as c:
             return [dict(r) for r in c.execute(q).mappings()]
 
     def letzte_probe(self, anlage: str) -> dict[str, Any] | None:
         """Für Vorbelegung des Formulars: zuletzt an dieser Anlage angelegte Probe."""
         with self.rx_engine.connect() as c:
-            row = c.execute(sa.select(*PROBE_SPALTEN).select_from(RX_PROBE).where(RX_PROBE.c.ANLAGE == anlage)
+            row = c.execute(sa.select(*PROBE_SPALTEN).select_from(RX_PROBE).where(anlage_ist(RX_PROBE.c.ANLAGE, anlage))
                             .order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(1)).mappings().first()
             return dict(row) if row else None
 
@@ -303,8 +341,16 @@ class Repository:
              .join_from(RX_PRUEFAUFTRAG, RX_PROBE)
              .where(RX_PRUEFAUFTRAG.c.STATUS.in_(("offen", "wartet_auf_werte")))
              .group_by(RX_PROBE.c.ANLAGE))
-        with self.rx_engine.connect() as c:
-            return {a or "": n for a, n in c.execute(q).all()}
+        with self.rx_engine.connect() as c:          # SQL Server: keine Unterabfrage im GROUP BY -> in Python
+            nr_zu_key: dict[str, str] = {}
+            for key, nr in c.execute(sa.select(_RXA.c.KEY, _RXA.c.MASCHINENNR).order_by(_RXA.c.KEY.desc())).all():
+                if nr:
+                    nr_zu_key[str(nr)] = key
+            out: dict[str, int] = {}
+            for a, n in c.execute(q).all():
+                k = nr_zu_key.get(a or "", a or "")
+                out[k] = out.get(k, 0) + n
+            return out
 
     def suche_proben(self, text: str = "", anlage: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         q = sa.select(*PROBE_SPALTEN).select_from(RX_PROBE).order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(limit)
@@ -313,7 +359,7 @@ class Repository:
             q = q.where(sa.or_(RX_PROBE.c.PROBEID.ilike(muster), RX_PROBE.c.CHARGE.ilike(muster),
                                RX_PROBE.c.TEILENUMMER.ilike(muster), RX_PROBE.c.AUFTRAG.ilike(muster)))
         if anlage:
-            q = q.where(RX_PROBE.c.ANLAGE == anlage)
+            q = q.where(anlage_ist(RX_PROBE.c.ANLAGE, anlage))
         with self.rx_engine.connect() as c:
             return [dict(r) for r in c.execute(q).mappings()]
 
@@ -364,7 +410,7 @@ class Repository:
         return c.execute(sa.select(RX_PROBE.c.PROBEID).where(RX_PROBE.c.PROBEID == pid)).first() is not None
 
     def lege_probe_an(self, c: Connection, pid: str, quelle: str, **felder: Any) -> None:
-        c.execute(RX_PROBE.insert().values(PROBEID=pid, QUELLE=quelle, STATUS=felder.pop("STATUS", "angelegt"),
+        c.execute(RX_PROBE.insert().values(PROBEID=pid, QUELLE=quelle, STATUS=felder.pop("STATUS", PROBE_ANGELEGT),
                                            **felder))
 
     def lege_pruefauftraege_an(self, c: Connection, pid: str, methoden: list[str]) -> None:

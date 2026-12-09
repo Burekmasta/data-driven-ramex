@@ -49,7 +49,7 @@ def probe_anlegen(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, *, anlag
 
     with repo.rx_transaktion() as c:
         pid = repo.naechste_pid(c)
-        repo.lege_probe_an(c, pid, "label", ERSTELLT_VON=benutzer, ANLAGE=a.key, TEILENUMMER=teilenummer,
+        repo.lege_probe_an(c, pid, "label", ERSTELLT_VON=benutzer, ANLAGE=a.maschinennr or a.key, TEILENUMMER=teilenummer,
                            MATERIAL=material, VERFAHREN=verfahren, CHARGE=charge, AUFTRAG=auftrag)
         repo.lege_pruefauftraege_an(c, pid, plan)
 

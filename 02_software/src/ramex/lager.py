@@ -19,7 +19,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection, Engine
 
-from .db import RX_PROBE, RX_PRUEFAUFTRAG, metadata
+from .db import RX_PROBE, RX_PRUEFAUFTRAG, anlage_ist, metadata
 
 RX_LAGER = sa.Table(
     "RX_Lager", metadata,
@@ -244,10 +244,11 @@ class LagerRepo:
         for pid in pids:
             a = auftr.get(pid, [])
             nio = [x for x in a if x.STATUS == "nio"]
-            if nio or probe.get(pid) == "gesperrt":
+            pst = str(probe.get(pid) or "").lower()                     # Bearbeitungsstatus (alt: klein)
+            if nio or pst == "gesperrt":
                 text = "; ".join(f"{x.PRUEFMETHODE}: {(x.MELDUNG or 'n.i.O.').splitlines()[0]}" for x in nio)
                 out[pid] = ("nio", text or "Probe gesperrt")
-            elif probe.get(pid) == "frei" or (a and all(x.STATUS == "io" for x in a)):
+            elif pst == "frei" or (a and all(x.STATUS == "io" for x in a)):
                 out[pid] = ("io", ", ".join(x.PRUEFMETHODE for x in a) + " i.O." if a else "frei")
             elif pid in probe:
                 offen = [x.PRUEFMETHODE for x in a if x.STATUS not in ("io", "nio")]
@@ -321,7 +322,7 @@ class LagerRepo:
                 continue
             q = sa.select(RX_PROBE.c.PROBEID).where(bed)
             if anlage:   # Proben aus dem Zwick-Transfer (auch alte VBA-PIDs) haben keinen Extruder
-                q = q.where(sa.or_(RX_PROBE.c.ANLAGE == anlage, RX_PROBE.c.ANLAGE.is_(None)))
+                q = q.where(sa.or_(anlage_ist(RX_PROBE.c.ANLAGE, anlage), RX_PROBE.c.ANLAGE.is_(None)))
             if teil:
                 q = q.where(sa.or_(RX_PROBE.c.TEILENUMMER == teil, RX_PROBE.c.TEILENUMMER.is_(None)))
             pid = c.execute(q.order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(1)).scalar()

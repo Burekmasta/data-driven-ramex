@@ -66,10 +66,12 @@ MELDUNGEN = {
 STATUS_TEXT = {
     "offen": "Offen", "wartet_auf_werte": "Wartet auf Werte", "io": "i.O.", "nio": "n.i.O.",
     "angelegt": "Angelegt", "in_pruefung": "In Prüfung", "frei": "Frei", "gesperrt": "Gesperrt",
+    "Angelegt": "Angelegt", "In Prüfung": "In Prüfung", "Frei": "Frei", "Gesperrt": "Gesperrt",
 }
 STATUS_KLASSE = {
     "offen": "neutral", "angelegt": "neutral", "in_pruefung": "neutral", "wartet_auf_werte": "warn",
     "io": "ok", "frei": "ok", "nio": "err", "gesperrt": "err",
+    "Angelegt": "neutral", "In Prüfung": "neutral", "Frei": "ok", "Gesperrt": "err",
 }
 
 
@@ -165,6 +167,14 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                 log.info("RX_-Tabellen in %s vollständig", repo.rx_engine.url.database)
         except Exception as e:
             log.warning("RX_-Tabellen nicht prüfbar: %s", e)
+        from ..db import RX_PROBE
+        try:
+            with repo.rx_engine.connect() as c:
+                c.execute(sa.select(sa.func.count()).select_from(RX_PROBE)).scalar()
+            log.info("Modus %s – Proben in %s", cfg.modus or "-", RX_PROBE.fullname)
+        except Exception as e:
+            log.error("Proben-Tabelle %s nicht lesbar (%s) – [datenbank] proben_tabelle prüfen",
+                      RX_PROBE.fullname, str(e).splitlines()[0][:200])
 
     def init(obj: Any, text: str) -> bool:
         """init_tabellen() nur auf SQLite; False, wenn das Anlegen scheitert."""

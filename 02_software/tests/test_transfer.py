@@ -45,7 +45,7 @@ def test_nur_flachzug_ohne_label_vergibt_neue_pid(tmp_path, service, repo, cfg):
     assert rows[0]["ZUGFESTIGKEIT_LAENGS"] == "25" and rows[0]["NESTLFDNR"] == "1" and rows[2]["NESTLFDNR"] == "3"
     assert rows[0]["DICHTE"] == "1,2" and rows[0]["MASCHINE"] == "17469"
     assert len(_rows(repo, "MaterialSpecLog", erg.pid)) == 1
-    assert repo.probe(erg.pid)["STATUS"] == "frei"
+    assert repo.probe(erg.pid)["STATUS"] == "Frei"
     assert any("Freigabe!" in m for m in _mails(cfg))
     tab_mat = set(sa.inspect(repo.engine).get_table_names())
     assert ("RX_Probe" not in tab_mat) == repo.getrennt              # getrennt: Materialdatenbank bleibt ohne RX_
@@ -104,7 +104,7 @@ def test_kombi_flach_ring_rueck_mit_label(tmp_path, service, repo, cfg, stamm):
     assert log["Datum_Ring"] and log["Datum_Rueck"] and log["FORCE4S"] == "MN2"
     assert {a["PRUEFMETHODE"]: a["STATUS"] for a in repo.pruefauftraege(pid)} == {
         "Flachzug": "io", "Dichte": "io", "Ringzug": "nio", "Rückstellverhalten": "io"}
-    assert repo.probe(pid)["STATUS"] == "gesperrt"
+    assert repo.probe(pid)["STATUS"] == "Gesperrt"
 
 
 def test_flach_ring_ohne_rueck_loggt_ringspezifikation(tmp_path, service, repo):

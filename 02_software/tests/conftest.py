@@ -79,7 +79,7 @@ def baue_test_repo(db_datei: Path, rx_datei: Path | None = None) -> Repository:
     engine = _test_engine(db_datei)
     legacy_schema(engine)
     r = Repository(engine, rx_engine=_test_engine(rx_datei) if rx_datei else None)
-    if MSSQL:      # wie sql/001_rx_tabellen.sql: auf SQL Server legt RAMEX selbst keine Tabellen an
+    if True:       # wie sql/001_rx_tabellen.sql: alle RX_-Tabellen (auf SQL Server legt RAMEX selbst keine an)
         from ramex import db
         from ramex.db_check import rx_tabellennamen
         db.metadata.create_all(r.rx_engine, tables=[db.metadata.tables[t] for t in rx_tabellennamen()])
