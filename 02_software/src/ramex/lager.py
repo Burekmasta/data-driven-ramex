@@ -234,7 +234,7 @@ class LagerRepo:
         if not pids:
             return {}
         probe = {r.PROBEID: r.STATUS for r in c.execute(
-            sa.select(RX_PROBE.c.PROBEID, RX_PROBE.c.STATUS).where(RX_PROBE.c.PROBEID.in_(pids)))}
+            sa.select(RX_PROBE.c.PROBEID, RX_PROBE.c.STATUS.label("STATUS")).where(RX_PROBE.c.PROBEID.in_(pids)))}
         auftr: dict[str, list[Any]] = {}
         for r in c.execute(sa.select(RX_PRUEFAUFTRAG.c.PROBEID, RX_PRUEFAUFTRAG.c.PRUEFMETHODE,
                                      RX_PRUEFAUFTRAG.c.STATUS, RX_PRUEFAUFTRAG.c.MELDUNG)

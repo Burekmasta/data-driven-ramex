@@ -351,7 +351,8 @@ class StammdatenRepo:
         return (sa.select(*spalten, RX_BEREICH.c.NAME.label("BEREICH"),
                           RX_BEREICH.c.DRUCKER_ID.label("BEREICH_DRUCKER_ID"), RX_ABTEILUNG.c.NAME.label("ABTEILUNG"),
                           RX_BEREICH.c.LK_ABTEILUNG,
-                          (RX_BEREICH.c.AKTIV & RX_ABTEILUNG.c.AKTIV).label("ELTERN_AKTIV"))
+                          sa.case((RX_BEREICH.c.AKTIV & RX_ABTEILUNG.c.AKTIV, 1), else_=0)
+                          .label("ELTERN_AKTIV"))     # CASE: SQL Server erlaubt keine Bedingung als Spalte
                 .join_from(RX_ANLAGE, RX_BEREICH).join(RX_ABTEILUNG)
                 .order_by(RX_ABTEILUNG.c.NAME, RX_BEREICH.c.NAME, RX_ANLAGE.c.NAME))
 

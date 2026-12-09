@@ -41,8 +41,12 @@ RX_PROBE = sa.Table(
     sa.Column("VERFAHREN", sa.Unicode(50)),
     sa.Column("CHARGE", sa.Unicode(50)),
     sa.Column("AUFTRAG", sa.Unicode(50)),
-    sa.Column("STATUS", sa.Unicode(30), nullable=False),           # angelegt | in_pruefung | frei | gesperrt
+    # In der Datenbank heißt die Spalte BEARBEITUNGSSTATUS (Tabelle ProbenID in der Materialdatenbank),
+    # im Code weiter STATUS. Werte: angelegt | in_pruefung | frei | gesperrt
+    sa.Column("BEARBEITUNGSSTATUS", sa.Unicode(30), nullable=False, key="STATUS"),
 )
+# Für SELECTs: Ergebnis-Schlüssel = Name im Code (STATUS statt BEARBEITUNGSSTATUS)
+PROBE_SPALTEN = [c.label(c.key) for c in RX_PROBE.c]
 
 RX_PRUEFAUFTRAG = sa.Table(
     "RX_Pruefauftrag", metadata,
@@ -266,7 +270,7 @@ class Repository:
 
     def probe(self, pid: str) -> dict[str, Any] | None:
         with self.rx_engine.connect() as c:
-            row = c.execute(sa.select(RX_PROBE).where(RX_PROBE.c.PROBEID == pid)).mappings().first()
+            row = c.execute(sa.select(*PROBE_SPALTEN).select_from(RX_PROBE).where(RX_PROBE.c.PROBEID == pid)).mappings().first()
             return dict(row) if row else None
 
     def pruefauftraege(self, pid: str) -> list[dict[str, Any]]:
@@ -290,7 +294,7 @@ class Repository:
     def letzte_probe(self, anlage: str) -> dict[str, Any] | None:
         """Für Vorbelegung des Formulars: zuletzt an dieser Anlage angelegte Probe."""
         with self.rx_engine.connect() as c:
-            row = c.execute(sa.select(RX_PROBE).where(RX_PROBE.c.ANLAGE == anlage)
+            row = c.execute(sa.select(*PROBE_SPALTEN).select_from(RX_PROBE).where(RX_PROBE.c.ANLAGE == anlage)
                             .order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(1)).mappings().first()
             return dict(row) if row else None
 
@@ -303,7 +307,7 @@ class Repository:
             return {a or "": n for a, n in c.execute(q).all()}
 
     def suche_proben(self, text: str = "", anlage: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
-        q = sa.select(RX_PROBE).order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(limit)
+        q = sa.select(*PROBE_SPALTEN).select_from(RX_PROBE).order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(limit)
         if text:
             muster = f"%{text.strip()}%"
             q = q.where(sa.or_(RX_PROBE.c.PROBEID.ilike(muster), RX_PROBE.c.CHARGE.ilike(muster),

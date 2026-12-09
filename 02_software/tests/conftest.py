@@ -1,6 +1,8 @@
 """Testumgebung: SQLite statt MSSQL, mit nachgebauten Alt-Tabellen (Spalten wie im VBA verwendet)."""
 from __future__ import annotations
 
+import os
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -57,11 +59,26 @@ def repo(tmp_path: Path) -> Repository:
     return baue_test_repo(tmp_path / "test.db")
 
 
+# Optional gegen einen echten SQL Server testen (z. B. Docker):
+#   RAMEX_TEST_MSSQL="mssql+pymssql://sa:<passwort>@localhost:14330" pytest
+# Jede Test-Datenbank wird dort neu angelegt (Name zufällig).
+MSSQL = os.environ.get("RAMEX_TEST_MSSQL", "")
+
+
+def _test_engine(datei: Path) -> sa.Engine:
+    if not MSSQL:
+        return sa.create_engine(f"sqlite:///{datei}")
+    name = "t_" + uuid.uuid4().hex[:12]
+    with sa.create_engine(MSSQL + "/master", isolation_level="AUTOCOMMIT").connect() as c:
+        c.exec_driver_sql(f"CREATE DATABASE [{name}]")
+    return sa.create_engine(f"{MSSQL}/{name}")
+
+
 def baue_test_repo(db_datei: Path, rx_datei: Path | None = None) -> Repository:
     """rx_datei: RX_-Tabellen in eigener Datenbank (wie EKTB_RAM neben der Materialdatenbank)."""
-    engine = sa.create_engine(f"sqlite:///{db_datei}")
+    engine = _test_engine(db_datei)
     legacy_schema(engine)
-    r = Repository(engine, rx_engine=sa.create_engine(f"sqlite:///{rx_datei}") if rx_datei else None)
+    r = Repository(engine, rx_engine=_test_engine(rx_datei) if rx_datei else None)
     r.init_rx_tabellen(pid_start=1013029)
     with engine.begin() as c:
         mat = sa.table("Stamm_Material", *[sa.column(x) for x in
@@ -180,10 +197,10 @@ def lk_schema(engine: sa.Engine) -> None:
              sa.Column("Teilenummer", sa.String), sa.Column("Maschine", sa.String), sa.Column("Kommentar", sa.String),
              sa.Column("Datum", sa.DateTime), sa.Column("Massnahme", sa.String), sa.Column("Status", sa.String),
              sa.Column("Datum_Massnahme", sa.DateTime))
-    sa.Table("Settings", md, sa.Column("id", sa.Integer, primary_key=True),
+    sa.Table("Settings", md, sa.Column("id", sa.Integer, primary_key=True, autoincrement=False),
              *[sa.Column(f"EMAIL_NIO_INSEL{i}", sa.String) for i in range(1, 5)])
-    sa.Table("EmailTable", md, sa.Column("ID", sa.Integer, primary_key=True), sa.Column("EmailTo", sa.String))
-    sa.Table("RAMEX", md, sa.Column("Maschine", sa.String, primary_key=True), sa.Column("Stillstand", sa.Boolean))
+    sa.Table("EmailTable", md, sa.Column("ID", sa.Integer, primary_key=True, autoincrement=False), sa.Column("EmailTo", sa.String))
+    sa.Table("RAMEX", md, sa.Column("Maschine", sa.String(50), primary_key=True), sa.Column("Stillstand", sa.Boolean))
     md.create_all(engine)
 
 

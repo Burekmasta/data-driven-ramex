@@ -24,7 +24,7 @@ GO
 DECLARE @fehlend NVARCHAR(400) = N'';
 SELECT @fehlend = @fehlend + s.spalte + N' '
 FROM (VALUES ('PROBEID'), ('ERSTELLT_AM'), ('ERSTELLT_VON'), ('QUELLE'), ('ANLAGE'), ('TEILENUMMER'),
-             ('MATERIAL'), ('VERFAHREN'), ('CHARGE'), ('AUFTRAG'), ('STATUS')) AS s(spalte)
+             ('MATERIAL'), ('VERFAHREN'), ('CHARGE'), ('AUFTRAG'), ('BEARBEITUNGSSTATUS')) AS s(spalte)
 WHERE COL_LENGTH(N'dbo.ProbenID', s.spalte) IS NULL;
 IF @fehlend <> N''
 BEGIN
