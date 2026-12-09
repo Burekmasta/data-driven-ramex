@@ -166,16 +166,18 @@ durch das Labor. Dieselbe Übersicht im Browser: Stammdaten → Inbetriebnahme-C
 ## 6a. Prozessdaten aus PM-QUALITY
 
 RAMEX liest PM-QUALITY **nur** (REST-API, OAuth2 Client Credentials). Ein Sammler holt im Hintergrund von
-`ramex web` alle 60 s die neuen Werte je Extruder und legt sie in `prozessdaten.sqlite3` neben der
-`ramex.toml` ab. Hallenplan und Extruder-Ansicht lesen nur diese Datei – schnell, und bei einem
+`ramex web` alle 30 s die neuen Werte aller Extruder und legt sie in `prozessdaten.sqlite3` neben der
+`ramex.toml` ab. Ist die Extruder-Ansicht offen, fragt RAMEX diesen einen Extruder zusätzlich jede Sekunde ab
+(Live-Kurve der letzten 5 Minuten); schließt man die Seite, endet das nach 20 s. Welcher Extruder in PM-QUALITY
+welcher ist und welche Charge gerade läuft, sucht RAMEX selbst (wie `scan_all_extruders.py`). Hallenplan und Extruder-Ansicht lesen nur diese Datei – schnell, und bei einem
 Ausfall von PM-QUALITY bleibt der Verlauf sichtbar; die Lücke holt der Sammler danach nach (bis 72 h).
 
 1. Zugangsdaten als Umgebungsvariablen setzen (nicht in die ramex.toml):
    `setx RAMEX_PM_CLIENT_ID "…"` und `setx RAMEX_PM_CLIENT_SECRET "…"`, danach neues Fenster öffnen.
-2. In `ramex.toml` unter `[prozessdaten]`: `quelle = "pm_quality"`, `host`, die Zuordnung
-   `[prozessdaten.maschinen]` (Maschinennummer = Extrudername in PM-QUALITY) und die Batch-IDs
-   (`batch_datei` oder `[prozessdaten.batches]`).
-3. Testen: `ramex prozessdaten --einmal` (ein Abruf, Ergebnis je Maschine), `ramex prozessdaten --stand`
+2. In `ramex.toml` unter `[prozessdaten]`: `quelle = "pm_quality"` und `host`. In den Stammdaten braucht
+   jeder Extruder seine Maschinennummer; das Kürzel (EX13) ordnet ihn der Einheit „13RAM…“ zu.
+3. Testen: `ramex prozessdaten --zuordnung` (Extruder -> Einheit -> Charge),
+   `ramex prozessdaten --einmal` (ein Abruf, Ergebnis je Maschine), `ramex prozessdaten --stand`
    (letzter Wert und Fehler je Kanal), `ramex prozessdaten --datenpunkte <BATCH>` (alle Signale eines Batches).
 4. `ramex web` neu starten. In der Extruder-Ansicht steht unter dem Diagramm „PM-QUALITY: letzter Wert …“.
 

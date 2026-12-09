@@ -20,6 +20,12 @@ class FakePm:
     def __init__(self):
         self.anfragen = []
         self.token_abrufe = 0
+        self.einheiten = [{"id": 7, "name": "13RAM Insel 4"}, {"id": 8, "name": "05RAM Insel 4"},
+                          {"id": 9, "name": "Presse 1"}]
+        # Batches ohne productionUnitName -> Zuordnung über den Namen RAM13…; jüngster gewinnt
+        self.batches = {"13RAM Insel 4": [{"id": "B41", "name": "RAM13-0815", "startTime": "2026-12-01T06:00:00Z"},
+                                          {"id": "B42", "name": "RAM13-0816", "startTime": "2026-12-08T06:00:00Z"},
+                                          {"id": "X1", "name": "RAM131-1", "startTime": "2026-12-09T06:00:00Z"}]}
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         self.anfragen.append(req.url)
@@ -28,6 +34,10 @@ class FakePm:
             return httpx.Response(200, json={"access_token": f"tok{self.token_abrufe}", "expires_in": 3600})
         if req.headers.get("Authorization") != f"Bearer tok{self.token_abrufe}":
             return httpx.Response(401)
+        if req.url.path.endswith("/productionunits"):
+            return httpx.Response(200, json=self.einheiten)
+        if req.url.path.endswith("/pmquality/batches"):
+            return httpx.Response(200, json={"items": self.batches.get(req.url.params["ProductionUnitName"], [])})
         if req.url.path.endswith("/datapoints"):
             return httpx.Response(200, json={"items": PUNKTE})
         punkt = int(req.url.path.split("/")[-2])
@@ -92,11 +102,10 @@ def test_fehlende_zugangsdaten_und_batch(tmp_path, monkeypatch):
         monkeypatch.delenv(v, raising=False)
     e = PmEinstellungen(speicher=tmp_path / "pm.sqlite3", maschinen={"17469": "EX13"})
     s = Sammler(e, klient=PmKlient(e, session=httpx.Client(transport=httpx.MockTransport(FakePm()))))
-    assert "keine Batch-ID" in s.einmal(JETZT)["17469"]
+    assert "RAMEX_PM_CLIENT_ID" in s.einmal(JETZT)["17469"]
     (tmp_path / "extruder_uebersicht.csv").write_text("extruder;batch_id\nEX13;B42\n", encoding="utf-8-sig")
     e.batch_datei = tmp_path / "extruder_uebersicht.csv"
-    assert s.batch_fuer("17469") == "B42"
-    assert "RAMEX_PM_CLIENT_ID" in s.einmal(JETZT)["17469"]
+    assert s.batch_fuer("17469") == "B42"              # Rückfall auf die CSV, wenn die Suche nicht geht
 
 
 def test_aufraeumen(tmp_path):
@@ -119,3 +128,59 @@ def test_extruder_seite_mit_pm_daten(cfg, repo, stamm, tmp_path):
     assert "Batch B42" in html and "t2: Signal mehrdeutig" in html
     j = client.get("/api/prozess/EX1", params={"stunden": 0.5}).json()
     assert j["quelle"] == "PM-QUALITY" and any(w is not None for w in j["werte"]["druck"])
+
+
+def test_batch_wird_wie_scan_all_extruders_gefunden(tmp_path):
+    fake = FakePm()
+    e = PmEinstellungen(speicher=tmp_path / "pm.sqlite3", nachladen_h=0.1, pause_s=0)
+    s = Sammler(e, klient=PmKlient(e, "id", "geheim", session=httpx.Client(transport=httpx.MockTransport(fake))),
+                maschinen=lambda: ["17469"])
+    s.hinweise["17469"] = "EX13"                       # Anlagen-Kürzel -> Einheit 13RAM…
+    assert [u["name"] for u in s.einheiten()] == ["05RAM Insel 4", "13RAM Insel 4"]
+    assert s.einheit_fuer("17469") == "13RAM Insel 4"
+    assert s.batch_fuer("17469") == "B42"              # RAM131-1 gehört zu Extruder 131, nicht 13
+    assert s.einmal(JETZT)["17469"] > 0
+    # neue Charge: wird nach batch_pruefen_s erkannt, Werte laufen ohne Lücke weiter
+    fake.batches["13RAM Insel 4"].append({"id": "B43", "name": "RAM13-0817", "startTime": "2026-12-09T11:00:00Z"})
+    assert s.batch_fuer("17469") == "B42"
+    assert s.batch_fuer("17469", neu_suchen=True) == "B43"
+
+
+def test_unbekannter_extruder_meldet_zuordnung(tmp_path):
+    fake = FakePm()
+    e = PmEinstellungen(speicher=tmp_path / "pm.sqlite3", pause_s=0)
+    s = Sammler(e, klient=PmKlient(e, "id", "geheim", session=httpx.Client(transport=httpx.MockTransport(fake))),
+                maschinen=lambda: ["99999"])
+    s.hinweise["99999"] = "EX42"
+    assert "nicht gefunden" in s.einmal(JETZT)["99999"]
+
+
+def test_live_abruf_rohwerte_und_api(cfg, repo, stamm, tmp_path):
+    from ramex.pmquality import LiveDienst
+    fake = FakePm()
+    e, s = _sammler(tmp_path, fake, live_nachlauf_s=0.3, live_takt_s=0.5)
+    jetzt = dt.datetime.now(UTC)
+    s.einmal(jetzt - dt.timedelta(seconds=30))
+    n = len(fake.anfragen)
+    assert s.live("17469") > 0
+    neu = [u for u in fake.anfragen[n:] if "From" in u.params]
+    assert len(neu) == 4 and all(dt.datetime.fromisoformat(u.params["From"]) > jetzt - dt.timedelta(minutes=1)
+                                 for u in neu)
+    # Rohwerte (5-s-Abstand) für die Sekundenansicht, Raster für längere Zeiträume
+    q = PmQualityQuelle(e, live=LiveDienst(s))
+    roh = q.verlauf("17469", dt.datetime.now() - dt.timedelta(minutes=2), dt.datetime.now(), schritt_s=1)
+    grob = q.verlauf("17469", dt.datetime.now() - dt.timedelta(minutes=2), dt.datetime.now(), schritt_s=60)
+    assert len(roh) > len(grob) >= 2
+
+    with repo.rx_engine.begin() as c:
+        c.exec_driver_sql("UPDATE RX_Anlage SET MASCHINENNR = '17469', POS_X = 10, POS_Y = 10 WHERE \"KEY\" = 'EX1'")
+    client = TestClient(create_app(cfg, repo, stamm, prozess=q))
+    j = client.get("/api/prozess/EX1/live").json()
+    assert j["aktuell"]["t1"] is not None and j["aktuell"]["druck_spitze"] >= j["aktuell"]["druck"]
+    assert j["stand"]["batch"] == "B42" and j["stand"]["alter_s"] < 60 and len(j["t"]) > 20
+    assert "17469" in q.live.aktiv()                   # Aufruf startet den Live-Thread …
+    import time
+    time.sleep(1.2)
+    assert "17469" not in q.live.aktiv()               # … der ohne weitere Aufrufe wieder endet
+    html = client.get(f"/halle/{stamm.anlage('EX1').bereich_id}", params={"anlage": "EX1"}).text
+    assert 'id="live-kurve"' in html and "/api/prozess/EX1/live" in html

@@ -1068,3 +1068,8 @@ td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 /* Zusatzkanäle aus PM-QUALITY: je Kanal ein schmales Diagramm unter Druck/Temperatur */
 .kurve-rahmen.neben { margin-top: 8px; }
 .kurve.neben .linie { stroke: var(--text-2); stroke-width: 1.5; fill: none; }
+.live-rahmen { margin: 8px 0 16px; }
+.live-punkt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
+@media (prefers-reduced-motion: no-preference) { .live-punkt { animation: live-puls 2s ease-in-out infinite; } }
+@keyframes live-puls { 50% { opacity: .35; } }
+#live-alter.err { color: var(--err); }

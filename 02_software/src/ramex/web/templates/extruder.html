@@ -86,15 +86,21 @@
     {% for k, info in kanaele.items() %}
     <div class="kanal">
       <span class="kanal-name"><i class="strich s-{{ k }}"></i>{{ info.name }}</span>
-      <span class="kanal-wert">{% if p and p.aktuell[k] is not none %}{{ "%.0f" | format(p.aktuell[k]) }}{% else %}–{% endif %}<span class="sek"> {{ info.einheit }}</span></span>
+      <span class="kanal-wert" data-kanal="{{ k }}">{% if p and p.aktuell[k] is not none %}{{ "%.0f" | format(p.aktuell[k]) }}{% else %}–{% endif %}<span class="sek"> {{ info.einheit }}</span></span>
     </div>
     {% endfor %}
     {% for n in detail.nebenkurven or [] %}
     <div class="kanal">
       <span class="kanal-name">{{ n.name }}</span>
-      <span class="kanal-wert">{% if n.aktuell is not none %}{{ "%.4g" | format(n.aktuell) }}{% else %}–{% endif %}<span class="sek"> {{ n.einheit }}</span></span>
+      <span class="kanal-wert" data-kanal="{{ n.kanal }}">{% if n.aktuell is not none %}{{ "%.4g" | format(n.aktuell) }}{% else %}–{% endif %}<span class="sek"> {{ n.einheit }}</span></span>
     </div>
     {% endfor %}
+  </div>
+  {% endif %}
+  {% if live_takt_ms %}
+  <div class="live-rahmen" id="live" data-url="/api/prozess/{{ detail.anlage.key | urlencode }}/live">
+    <p class="sek"><span class="live-punkt"></span> <strong>Live</strong> · letzte 5 Minuten, jede Sekunde aus PM-QUALITY · <span id="live-alter">verbinde …</span></p>
+    <svg class="kurve live" id="live-kurve" viewBox="0 0 1000 200" role="img" aria-label="Live-Verlauf der letzten 5 Minuten"></svg>
   </div>
   {% endif %}
   <div class="kurve-rahmen" id="kurve">
@@ -416,6 +422,63 @@
     if (window.visualViewport && visualViewport.scale > 1.01) return true;  // mit zwei Fingern vergrößert
     return false;
   }
+  {% if live_takt_ms %}
+  // Sekundentakt: nur Werte und Live-Kurve, ohne die Seite neu zu laden
+  var liveLaeuft = false;
+  function liveZeichnen(d) {
+    var svg = document.getElementById("live-kurve");
+    if (!svg) return;
+    var L = 52, B = 1000 - 52 - 76, felder = [["Druck (bar)", ["druck"], 24, 64], ["Temperatur (°C)", ["t1", "t2", "t3", "t4"], 124, 64]];
+    var x = function (t) { return L + (t - d.von) / Math.max(d.bis - d.von, 1) * B; };
+    var o = "";
+    felder.forEach(function (f) {
+      var alle = [];
+      f[1].forEach(function (k) { (d.werte[k] || []).forEach(function (w) { if (w !== null) alle.push(w); }); });
+      var lo = alle.length ? Math.min.apply(null, alle) : 0, hi = alle.length ? Math.max.apply(null, alle) : 1;
+      if (f[1][0] === "druck") lo = 0;
+      if (hi - lo < 1) { hi += 1; lo -= 1; }
+      var y = function (w) { return f[2] + f[3] - (w - lo) / (hi - lo) * f[3]; };
+      o += '<text class="feldtitel" x="' + L + '" y="' + (f[2] - 10) + '">' + f[0] + '</text>';
+      [lo, hi].forEach(function (w) {
+        o += '<line class="raster" x1="' + L + '" x2="' + (L + B) + '" y1="' + y(w).toFixed(1) + '" y2="' + y(w).toFixed(1) + '"/>' +
+             '<text class="achse" x="' + (L - 8) + '" y="' + (y(w) + 4).toFixed(1) + '" text-anchor="end">' + Math.round(w) + '</text>';
+      });
+      f[1].forEach(function (k) {
+        var p = "", neu = true;
+        (d.werte[k] || []).forEach(function (w, i) {
+          if (w === null) { neu = true; return; }
+          p += (neu ? "M" : "L") + x(d.t[i]).toFixed(1) + "," + y(w).toFixed(1); neu = false;
+        });
+        o += '<path class="linie ' + k + '" d="' + p + '"/>';
+      });
+    });
+    svg.innerHTML = o;
+  }
+  function liveTakt() {
+    var box = document.getElementById("live"), seite = document.getElementById("extruder-seite");
+    if (liveLaeuft || document.hidden || !box || !seite || seite.dataset.live !== "1") return;
+    liveLaeuft = true;
+    fetch(box.dataset.url, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d) return;
+      document.querySelectorAll("#extruder-seite .kanal-wert[data-kanal]").forEach(function (el) {
+        var k = el.dataset.kanal, w = k === "druck" ? d.aktuell.druck_spitze : d.aktuell[k];
+        if (w === null || w === undefined) return;
+        var einheit = el.querySelector(".sek");
+        el.textContent = (Math.abs(w) >= 100 || k.charAt(0) === "t" || k === "druck") ? Math.round(w) : (+w.toPrecision(4)).toLocaleString("de-DE");
+        if (einheit) el.appendChild(einheit);
+      });
+      var alter = d.stand && d.stand.alter_s, el = document.getElementById("live-alter");
+      if (el) {
+        el.textContent = alter === null || alter === undefined ? "noch keine Werte" :
+          (alter < 90 ? "letzter Wert vor " + Math.round(alter) + " s" : "letzter Wert vor " + Math.round(alter / 60) + " min – PM-QUALITY liefert gerade nichts Neues");
+        el.className = alter !== null && alter < 15 ? "" : "err";
+      }
+      liveZeichnen(d);
+    }).catch(function () {}).then(function () { liveLaeuft = false; });
+  }
+  liveTakt();
+  setInterval(liveTakt, {{ live_takt_ms }});
+  {% endif %}
   setInterval(function () {
     var seite = document.getElementById("extruder-seite");
     if (document.hidden || !seite || seite.dataset.live !== "1" || beschaeftigt()) return;

@@ -9,6 +9,7 @@ Stammdaten (/stammdaten): Passwort "demo", Benutzername beliebig.
 from __future__ import annotations
 
 import datetime as dt
+import math
 import shutil
 import sys
 from pathlib import Path
@@ -275,6 +276,72 @@ def kardex_demo(rohre: RohrRepo) -> None:
     print(f"Kardex: {len(k.tablare())} Tablare")
 
 
+def pm_quality_demo(cfg: Konfig, stamm: StammdatenRepo, sim: Simulation):
+    """Nachgebaute PM-QUALITY-API (Werte aus der Simulation, alle 2 s ein Messpunkt) + echter Sammler/Live-Dienst."""
+    import httpx
+
+    from ramex.pmquality import SIGNALE, LiveDienst, PmEinstellungen, PmKlient, PmQualityQuelle, Sammler
+    anlagen = [a for a in stamm.anlagen(nur_aktiv=True) if a.maschinennr]
+    einheit_nr = {}
+    for a in anlagen:
+        nr = int("".join(ch for ch in a.key if ch.isdigit()) or 0)
+        einheit_nr[f"{nr:02d}RAM Demo"] = a.maschinennr
+    adressen = list(SIGNALE)
+    kanal = {"DB_PROZ_DR_IST_MAX": "druck", "DB_TMP_T_IST1": "t1", "DB_TMP_T_IST2": "t2", "DB_TMP_T_IST3": "t3",
+             "DB_TMP_T_IST4": "t4"}
+
+    def antwort(req: httpx.Request) -> httpx.Response:
+        pfad = req.url.path
+        if pfad == "/connect/token":
+            return httpx.Response(200, json={"access_token": "demo", "expires_in": 3600})
+        if pfad.endswith("/productionunits"):
+            return httpx.Response(200, json=[{"id": i, "name": n} for i, n in enumerate(einheit_nr)])
+        if pfad.endswith("/pmquality/batches"):
+            n = req.url.params["ProductionUnitName"]
+            return httpx.Response(200, json=[{"id": f"B-{einheit_nr[n]}", "productionUnitName": n,
+                                              "startTime": "2026-01-01T00:00:00Z"}] if n in einheit_nr else [])
+        teile = pfad.split("/")
+        maschine = teile[teile.index("batches") + 1][2:]
+        if pfad.endswith("/datapoints"):
+            return httpx.Response(200, json=[{"id": i, "address": f"PLC/{a}"} for i, a in enumerate(adressen)])
+        adresse = adressen[int(teile[-2])]
+        von = dt.datetime.fromisoformat(req.url.params["From"]).astimezone().replace(tzinfo=None)
+        bis = min(dt.datetime.fromisoformat(req.url.params["To"]).astimezone().replace(tzinfo=None), dt.datetime.now())
+        von = von.replace(microsecond=0) + dt.timedelta(seconds=von.second % 2 + (1 if von.microsecond else 0))
+        if bis <= von:
+            return httpx.Response(200, json=[])
+        v = sim.verlauf(maschine, von, bis, schritt_s=2)
+        k = kanal.get(adresse)
+        werte = []
+        for i, t in enumerate(v.zeiten):
+            if k:
+                w = v.werte[k][i]
+            elif adresse == "DB_PROZ_T_ZYK_IST":
+                w = 40 + (zlib_crc(maschine) % 20) + 0.5 * math.sin(t.timestamp() / 90)
+            elif adresse == "DB_ROHR_DELTA_Hub":
+                w = round((t.timestamp() % 600) / 600 * 180, 1)
+            else:
+                w = 1.0 if (v.werte["druck"][i] or 0) > 20 else 0.0
+            werte.append({"timestamp": t.astimezone(dt.timezone.utc).isoformat(), "value": w})
+        seite, groesse = int(req.url.params["PageNumber"]), int(req.url.params["PageSize"])
+        return httpx.Response(200, json=werte[(seite - 1) * groesse: seite * groesse])
+
+    e = PmEinstellungen(speicher=Path(cfg.label_ordner).parent / "prozessdaten_demo.sqlite3", nachladen_h=2,
+                        intervall_s=30, pause_s=0)
+    klient = PmKlient(e, "demo", "demo", session=httpx.Client(transport=httpx.MockTransport(antwort)))
+    sammler = Sammler(e, klient=klient, maschinen=lambda: [a.maschinennr for a in anlagen])
+    sammler.hinweise.update({a.maschinennr: a.key for a in anlagen})
+    print("PM-QUALITY (nachgebaut): erster Abruf …")
+    sammler.einmal()
+    sammler.starten()
+    return PmQualityQuelle(e, speicher=sammler.speicher, live=LiveDienst(sammler))
+
+
+def zlib_crc(text: str) -> int:
+    import zlib
+    return zlib.crc32(text.encode())
+
+
 if __name__ == "__main__":
     cfg, repo, stamm = aufbauen()
     mess = messplatz_aufbauen(cfg, repo, stamm)
@@ -298,5 +365,7 @@ if __name__ == "__main__":
     still.setze("EX7", "Kein Auftrag", zeit=dt.datetime.now() - dt.timedelta(hours=20), benutzer="Demo")
     if "--ohne-prozessdaten" in sys.argv:    # so sieht es heute in der Firma aus (noch kein PM Quality Live)
         prozess = None
+    if "--pm-quality" in sys.argv:           # ganzer Weg über die (nachgebaute) PM-QUALITY-REST-API
+        prozess = pm_quality_demo(cfg, stamm, prozess)
     uvicorn.run(create_app(cfg, repo, stamm, lk, mess, rohre, demo=True, prozess=prozess),
                 host="0.0.0.0" if "--netz" in sys.argv else "127.0.0.1", port=8765)

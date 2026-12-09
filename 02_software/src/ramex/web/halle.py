@@ -410,7 +410,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                 from ..kurven import nebenkurve
                 from ..prozessdaten import ZUSATZ_INFO
                 detail["nebenkurven"] = [
-                    {"name": ZUSATZ_INFO[k].name, "einheit": ZUSATZ_INFO[k].einheit,
+                    {"kanal": k, "name": ZUSATZ_INFO[k].name, "einheit": ZUSATZ_INFO[k].einheit,
                      "aktuell": next((w for w in reversed(v.werte[k]) if w is not None), None),
                      "svg": Markup(nebenkurve(v, k, f_von, anzeige_bis, jetzt))}
                     for k in ZUSATZ_INFO if any(w is not None for w in v.werte.get(k) or [])]
@@ -425,6 +425,8 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                      zeitraeume=ZEITRAUM_TEXT, kanaele=KANAL_INFO, prozess_aktiv=prozess is not None,
                      intervall_s=cfg.hallenplan_aktualisierung_s, lk_aktiv=lk is not None,
                      messung_aktiv=messung_aktiv, quelle=prozess.name if prozess else "", gruende=gruende_liste,
+                     live_takt_ms=int(getattr(getattr(prozess, "e", None), "live_takt_s", 0) * 1000)
+                     if hasattr(prozess, "interesse") else 0,
                      f_von=f_von, f_bis=f_bis, auftrag=auftrag, auftrag_info=info, hinweis=hinweis,
                      live=not (von or bis or auftrag), still_aktiv=still is not None, detail_jetzt=jetzt,
                      request_pfad=str(request.url.path) + ("?" + request.url.query if request.url.query else ""))
@@ -466,6 +468,25 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
     # für die MCP-Schnittstelle: dieselben Berechnungen wie der Hallenplan
     r.dienste = {"plan_bereiche": plan_bereiche, "daten": daten, "aufgaben": aufgaben_der_schicht,  # type: ignore[attr-defined]
                  "messplan": messplan, "messungen": messungen}
+
+    @r.get("/api/prozess/{key}/live")
+    def api_live(key: str, minuten: float = 5):
+        """Für die Extruder-Seite im Sekundentakt: aktuelle Werte und die letzten Minuten in voller Auflösung.
+        Jeder Aufruf hält die Live-Abfrage bei PM-QUALITY für diesen Extruder am Laufen."""
+        a = stamm.anlage(key)
+        if a is None or prozess is None or not a.maschinennr:
+            raise HTTPException(404, "Anlage unbekannt oder keine Prozessdatenquelle eingerichtet")
+        if hasattr(prozess, "interesse"):
+            prozess.interesse(a.maschinennr)
+        bis = dt.datetime.now()
+        von = bis - dt.timedelta(minutes=min(max(minuten, 0.5), 60))
+        v = prozess.verlauf(a.maschinennr, von, bis, schritt_s=1)
+        aktuell = {k: next((w for w in reversed(ws) if w is not None), None) for k, ws in v.werte.items()}
+        aktuell["druck_spitze"] = aktuelle_werte(v, minuten=10)["druck"] if v.zeiten else None
+        return {"anlage": a.key, "von": int(von.timestamp() * 1000), "bis": int(bis.timestamp() * 1000),
+                "stand": {k: (w.isoformat(timespec="seconds") if isinstance(w, dt.datetime) else w)
+                          for k, w in (prozess.stand(a.maschinennr) if hasattr(prozess, "stand") else {}).items()},
+                "aktuell": aktuell, "t": [int(t.timestamp() * 1000) for t in v.zeiten], "werte": v.werte}
 
     @r.get("/api/prozess/{key}")
     def api_prozess(key: str, stunden: float = 8, schritt_s: int = 60):

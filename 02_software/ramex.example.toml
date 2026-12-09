@@ -84,17 +84,20 @@ quelle = ""
 # host = "bievmpmq1"
 # tls_pruefen = false            # internes Zertifikat; besser: ca_datei = "pmquality-ca.pem" (von der IT)
 # speicher = "prozessdaten.sqlite3"
-# intervall_s = 60               # Abrufabstand; PM-QUALITY wird Maschine für Maschine nacheinander gefragt
+# intervall_s = 30               # alle Extruder reihum (Hallenplan, Verlauf)
+# live_takt_s = 1                # der gerade angezeigte Extruder zusätzlich jede Sekunde (nur solange die Seite offen ist)
+# batch_pruefen_s = 300          # so oft nach einer neuen Charge (Batch) suchen
 # nachladen_h = 24               # beim allerersten Start so weit zurück holen
 # raster_s = 10                  # lokal gespeichertes Raster (Druck = Maximum, sonst Mittelwert)
 # aufbewahren_tage = 90          # lokal; die Rohdaten bleiben in PM-QUALITY
 # sammler = true                 # false: Sammler nicht in ramex web, sondern separat: ramex prozessdaten
-# batch_datei = "extruder_uebersicht.csv"   # aus scan_all_extruders.py (Spalten extruder;batch_id)
-#
-# [prozessdaten.maschinen]       # Maschinennummer in RAMEX = Name des Extruders in PM-QUALITY
-# "17469" = "EX13"
-# [prozessdaten.batches]         # alternativ fest: Extruder (oder Maschinennummer) = Batch-ID
-# EX13 = "12345"
+# Zuordnung Extruder -> PM-QUALITY und aktuelle Charge sucht RAMEX selbst (wie scan_all_extruders.py):
+# Anlagen-Kürzel EX13 -> Produktionseinheit "13RAM…" -> jüngster Batch. Prüfen: ramex prozessdaten --zuordnung
+# Nur wenn das nicht passt:
+# [prozessdaten.maschinen]       # Maschinennummer in RAMEX = Name der Produktionseinheit in PM-QUALITY
+# "17469" = "13RAM…"
+# [prozessdaten.batches]         # Charge fest vorgeben (Einheit oder Maschinennummer = Batch-ID)
+# batch_datei = "extruder_uebersicht.csv"   # Rückfall, falls die Suche gestört ist
 # [prozessdaten.signale]         # nur bei abweichenden Adressen: Adresse = Kanal (druck, t1..t4, zyklus, hub, status)
 # DB_PROZ_DR_IST_MAX = "druck"
 
