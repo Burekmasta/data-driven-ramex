@@ -130,7 +130,15 @@ def rx_tabellennamen() -> list[str]:
 
 
 def _rx_tabellen(engine: Engine, tabellen: dict[str, str], bericht: Bericht, name: str) -> None:
-    fehlend = [t for t in rx_tabellennamen() if t.lower() not in tabellen]
+    from .db import synonyme
+    try:
+        syn = synonyme(engine)
+    except Exception:
+        syn = {}
+    for s, ziel in syn.items():
+        if s.startswith("rx_"):
+            bericht.add("INFO", f"[{name}] {s} ist ein Synonym auf {ziel}")
+    fehlend = [t for t in rx_tabellennamen() if t.lower() not in tabellen and t.lower() not in syn]
     bericht.add("FEHLT" if name == "ramex" and fehlend else "INFO" if fehlend else "OK",
                 f"[{name}] RX_-Tabellen fehlen noch (sql/001_rx_tabellen.sql): " + ", ".join(fehlend) if fehlend
                 else f"[{name}] alle {len(rx_tabellennamen())} RX_-Tabellen vorhanden")

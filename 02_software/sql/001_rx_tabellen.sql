@@ -47,7 +47,7 @@ BEGIN
 END
 GO
 
-IF OBJECT_ID(N'dbo.RX_Ablieferung', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Ablieferung') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Ablieferung] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -77,7 +77,7 @@ END
 ELSE PRINT 'vorhanden: RX_Ablieferung';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Abteilung', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Abteilung') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Abteilung] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -91,7 +91,7 @@ END
 ELSE PRINT 'vorhanden: RX_Abteilung';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Auftrag', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Auftrag') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Auftrag] (
     	[FA] NVARCHAR(30) NOT NULL, 
@@ -119,7 +119,7 @@ END
 ELSE PRINT 'vorhanden: RX_Auftrag';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Belegung', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Belegung') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Belegung] (
     	[ANLAGE] VARCHAR(30) NOT NULL, 
@@ -144,7 +144,7 @@ END
 ELSE PRINT 'vorhanden: RX_Belegung';
 GO
 
-IF OBJECT_ID(N'dbo.RX_BelegungVerlauf', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_BelegungVerlauf') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_BelegungVerlauf] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -172,7 +172,7 @@ END
 ELSE PRINT 'vorhanden: RX_BelegungVerlauf';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Drucker', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Drucker') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Drucker] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -194,7 +194,7 @@ END
 ELSE PRINT 'vorhanden: RX_Drucker';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Labeldruck', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Labeldruck') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Labeldruck] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -211,7 +211,7 @@ END
 ELSE PRINT 'vorhanden: RX_Labeldruck';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Lager', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Lager') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Lager] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -230,7 +230,7 @@ END
 ELSE PRINT 'vorhanden: RX_Lager';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Lagerartikel', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Lagerartikel') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Lagerartikel] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -246,7 +246,7 @@ END
 ELSE PRINT 'vorhanden: RX_Lagerartikel';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Messauftrag', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Messauftrag') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Messauftrag] (
     	[ANLAGE] VARCHAR(30) NOT NULL, 
@@ -264,7 +264,7 @@ END
 ELSE PRINT 'vorhanden: RX_Messauftrag';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Probe', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Probe') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Probe] (
     	[PROBEID] VARCHAR(20) NOT NULL, 
@@ -285,7 +285,7 @@ END
 ELSE PRINT 'vorhanden: RX_Probe';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Rohrtyp', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Rohrtyp') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Rohrtyp] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -304,7 +304,7 @@ END
 ELSE PRINT 'vorhanden: RX_Rohrtyp';
 GO
 
-IF OBJECT_ID(N'dbo.RX_StillstandGrund', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_StillstandGrund') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_StillstandGrund] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -322,7 +322,7 @@ END
 ELSE PRINT 'vorhanden: RX_StillstandGrund';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Transfer', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Transfer') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Transfer] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -342,7 +342,7 @@ END
 ELSE PRINT 'vorhanden: RX_Transfer';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Bereich', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Bereich') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Bereich] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -361,7 +361,7 @@ END
 ELSE PRINT 'vorhanden: RX_Bereich';
 GO
 
-IF OBJECT_ID(N'dbo.RX_KardexTablar', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_KardexTablar') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_KardexTablar] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -379,7 +379,7 @@ END
 ELSE PRINT 'vorhanden: RX_KardexTablar';
 GO
 
-IF OBJECT_ID(N'dbo.RX_LagerBuchung', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_LagerBuchung') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_LagerBuchung] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -410,7 +410,7 @@ END
 ELSE PRINT 'vorhanden: RX_LagerBuchung';
 GO
 
-IF OBJECT_ID(N'dbo.RX_LagerFach', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_LagerFach') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_LagerFach] (
     	[LAGER_ID] INTEGER NOT NULL, 
@@ -427,7 +427,7 @@ END
 ELSE PRINT 'vorhanden: RX_LagerFach';
 GO
 
-IF OBJECT_ID(N'dbo.RX_LagerReihe', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_LagerReihe') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_LagerReihe] (
     	[LAGER_ID] INTEGER NOT NULL, 
@@ -442,7 +442,7 @@ END
 ELSE PRINT 'vorhanden: RX_LagerReihe';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Pruefauftrag', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Pruefauftrag') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Pruefauftrag] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -462,7 +462,7 @@ END
 ELSE PRINT 'vorhanden: RX_Pruefauftrag';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Anlage', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Anlage') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Anlage] (
     	[KEY] VARCHAR(30) NOT NULL, 
@@ -493,7 +493,7 @@ END
 ELSE PRINT 'vorhanden: RX_Anlage';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Rohrsatz', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Rohrsatz') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Rohrsatz] (
     	[ID] INTEGER NOT NULL IDENTITY, 
@@ -525,7 +525,7 @@ END
 ELSE PRINT 'vorhanden: RX_Rohrsatz';
 GO
 
-IF OBJECT_ID(N'dbo.RX_Teil', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_Teil') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_Teil] (
     	[TEILENUMMER] NVARCHAR(50) NOT NULL, 
@@ -549,7 +549,7 @@ END
 ELSE PRINT 'vorhanden: RX_Teil';
 GO
 
-IF OBJECT_ID(N'dbo.RX_RohrEreignis', N'U') IS NULL
+IF OBJECT_ID(N'dbo.RX_RohrEreignis') IS NULL
 BEGIN
     CREATE TABLE [dbo].[RX_RohrEreignis] (
     	[ID] INTEGER NOT NULL IDENTITY, 

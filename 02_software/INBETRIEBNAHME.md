@@ -133,6 +133,10 @@ ramex.bat rohre-import "K:\Kf_Inseln\FI4\03 RAMEX\02 Projekte\2019\RAM-Extrusion
   `@materialdatenbank` auf den Namen der Materialdatenbank setzen (damit die PIDs anschließen), und in
   `ramex.toml` unter `[datenbank]` zusätzlich `rx_url = "…/EKTB_RAM?…"` eintragen. Die Materialdatenbank
   bekommt dann keine neuen Tabellen; RAMEX schreibt dort nur Messwerte (`Messungen_*`, `*SpecLog`) wie das VBA.
+* **Proben-Tabelle in der Materialdatenbank** (eine Zeile je PID, z. B. `EKTB_Materialdatenbank.dbo.ProbenID`):
+  `sql/002_rx_probe_in_materialdatenbank.sql` in SSMS ausführen. Es ergänzt dort Primärschlüssel und Standardwert,
+  löscht die leere `EKTB_RAM.dbo.RX_Probe` und legt stattdessen ein Synonym `RX_Probe` → `ProbenID` an.
+  RAMEX schreibt dann direkt in `ProbenID`; an der `ramex.toml` ändert sich nichts.
 * Für `rohre-import` muss die Access-Datei lesbar sein: entweder `.venv\Scripts\python -m pip install access-parser`
   (klappt nur bis Python 3.13) oder der **Microsoft-Access-ODBC-Treiber** (64-bit; bei Office meist vorhanden –
   prüfen: `installieren.bat` zeigt die ODBC-Treiber an, gesucht ist „Microsoft Access Driver (*.mdb, *.accdb)“).

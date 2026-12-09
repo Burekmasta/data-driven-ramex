@@ -29,5 +29,5 @@ def test_sql_skript_ist_aktuell():
     from ramex import db
     tabellen = [t.name for t in db.metadata.sorted_tables if t.name != "RX_PidZaehler"]
     for t in tabellen:                                # mehrfach ausführbar: jede Tabelle nur, wenn sie fehlt
-        assert f"IF OBJECT_ID(N'dbo.{t}', N'U') IS NULL" in sql and f"CREATE TABLE [dbo].[{t}]" in sql
+        assert f"IF OBJECT_ID(N'dbo.{t}') IS NULL" in sql and f"CREATE TABLE [dbo].[{t}]" in sql
     assert "START WITH 1100000" not in sql and "@letzte_pid_altes_system" in sql   # schließt an alte PIDs an

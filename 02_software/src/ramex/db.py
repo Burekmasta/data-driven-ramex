@@ -21,6 +21,14 @@ from sqlalchemy.engine import Connection, Engine
 
 metadata = sa.MetaData()
 
+def synonyme(engine: Engine) -> dict[str, str]:
+    """MSSQL-Synonyme der Datenbank: kleingeschriebener Name -> Ziel (z. B. rx_probe -> [EKTB_Materialdatenbank].[dbo].[ProbenID])."""
+    if engine.dialect.name != "mssql":
+        return {}
+    with engine.connect() as c:
+        return {r[0].lower(): r[1] for r in c.execute(sa.text("SELECT name, base_object_name FROM sys.synonyms"))}
+
+
 RX_PROBE = sa.Table(
     "RX_Probe", metadata,
     sa.Column("PROBEID", sa.String(20), primary_key=True),
@@ -187,7 +195,10 @@ class Repository:
 
     def init_rx_tabellen(self, pid_start: int | None = None) -> None:
         """Legt die neuen RX_-Tabellen (und auf MSSQL die PID-Sequenz) an. Bestehende Tabellen bleiben unberührt."""
-        metadata.create_all(self.rx_engine, tables=[RX_PROBE, RX_PRUEFAUFTRAG, RX_TRANSFER, RX_LABELDRUCK,
+        # RX_Probe kann auf MSSQL ein Synonym auf eine Tabelle in einer anderen Datenbank sein
+        # (z. B. EKTB_Materialdatenbank.dbo.ProbenID) – dann nicht anlegen.
+        probe = [] if synonyme(self.rx_engine).get("rx_probe") else [RX_PROBE]
+        metadata.create_all(self.rx_engine, tables=[*probe, RX_PRUEFAUFTRAG, RX_TRANSFER, RX_LABELDRUCK,
                                                  *( [] if self.ist_mssql else [RX_PID_ZAEHLER])])
         start = pid_start or (self._hoechste_legacy_pid() + 1)
         with self.rx_transaktion() as c:

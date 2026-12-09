@@ -116,7 +116,7 @@ def skript() -> str:
         befehle = [str(CreateTable(t).compile(dialect=dialekt)).strip() + ";"]
         befehle += [str(CreateIndex(i).compile(dialect=dialekt)).strip() + ";"
                     for i in sorted(t.indexes, key=lambda i: i.name or "")]
-        teile.append(f"IF OBJECT_ID(N'dbo.{t.name}', N'U') IS NULL\nBEGIN\n"
+        teile.append(f"IF OBJECT_ID(N'dbo.{t.name}') IS NULL\nBEGIN\n"
                      + _einruecken(_mit_dbo("\n".join(befehle)))
                      + f"\n    PRINT 'angelegt:  {t.name}';\nEND\n"
                      + f"ELSE PRINT 'vorhanden: {t.name}';\nGO\n")
