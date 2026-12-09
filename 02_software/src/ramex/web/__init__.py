@@ -415,6 +415,17 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                                                              "text": str(exc), "titel": "Lesemodus",
                                                              "lesemodus": True}, status_code=409)
 
+    @app.exception_handler(Exception)
+    def unerwartet(request: Request, exc: Exception):
+        """Statt nur „Internal Server Error“: Fehler ins Log (mit Traceback) und lesbar im Browser anzeigen."""
+        logging.getLogger("ramex.web").exception("Fehler bei %s %s", request.method, request.url.path)
+        text = f"{type(exc).__name__}: {exc}"[:1500]
+        if request.url.path.startswith("/api") or request.url.path.startswith("/mcp"):
+            return JSONResponse({"detail": text}, status_code=500)
+        return tpl.TemplateResponse(request, "fehler.html", {"cfg": cfg, "pfad": request.url.path, "meldung": None,
+                                                             "text": text + "\n\n(Details in log/ramex.log)",
+                                                             "titel": "Interner Fehler"}, status_code=500)
+
     @app.exception_handler(HTTPException)
     def http_fehler(request: Request, exc: HTTPException):
         if request.url.path.startswith("/api") or request.url.path == "/health":

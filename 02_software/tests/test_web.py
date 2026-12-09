@@ -102,3 +102,16 @@ def test_demo_ablauf_probe_labels_zwick_mail(cfg, repo, stamm):
     assert "Gesperrt" in client.get(f"/demo/mails/{name}").text
     assert client.get("/demo").status_code == 200
     assert TestClient(create_app(cfg, repo, stamm)).get("/demo").status_code == 404   # ohne Demo-Modus nicht da
+
+
+def test_unerwarteter_fehler_wird_angezeigt(cfg, repo, stamm, monkeypatch):
+    """Kein nacktes „Internal Server Error“: die Ursache steht im Browser und im Log."""
+    cfg.admin_passwort = "pw"
+    app = create_app(cfg, repo, stamm)
+
+    def kaputt(*a, **k):
+        raise RuntimeError("Spalte XY gibt es nicht")
+    monkeypatch.setattr(stamm, "drucker_liste", kaputt)
+    c = TestClient(app, raise_server_exceptions=False)
+    r = c.post("/anmelden", data={"passwort": "pw", "weiter": "/stammdaten"}, follow_redirects=True)
+    assert r.status_code == 500 and "RuntimeError: Spalte XY gibt es nicht" in r.text and "ramex.log" in r.text
