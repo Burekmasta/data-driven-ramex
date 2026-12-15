@@ -77,7 +77,8 @@ class PmEinstellungen:
     fehler_pause_s: int = 600                # Signal mit Serverfehler so lange auslassen (bremst sonst jede Runde)
     zeitstempel: str = "utc"                 # Zeitstempel ohne Zeitzone von PM-QUALITY: "utc" oder "lokal"
     ruhe_min: float = 5.0                    # so lange kein neuer Wert -> Extruder gilt als aus
-    ruhe_pruefen_s: int = 120                # ausgeschaltete Extruder nur so oft prüfen, und nur mit einem Signal
+    ruhe_pruefen_s: int = 120                # Signale ohne aktuelle Werte nur so oft prüfen (im Hintergrund)
+    pruef_parallel: int = 2                  # gleichzeitige Prüfanfragen auf ruhige Signale (dauern bis ~30 s)
     aktuell_min: float = 1.0                 # je Runde höchstens so weit zurück; Älteres holt der Nachlader
                                              # (PM-QUALITY braucht ~60 ms je Wert: 1 min bei 1 Hz ≈ 4 s)
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
@@ -120,6 +121,7 @@ class PmEinstellungen:
             fehler_pause_s=max(0, int(d.get("fehler_pause_s", 600))),
             zeitstempel="lokal" if str(d.get("zeitstempel", "utc")).lower() == "lokal" else "utc",
             ruhe_min=max(0.5, float(d.get("ruhe_min", 5))), ruhe_pruefen_s=max(10, int(d.get("ruhe_pruefen_s", 120))),
+            pruef_parallel=max(1, min(8, int(d.get("pruef_parallel", 2)))),
             aktuell_min=max(0.25, float(d.get("aktuell_min", 1))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
             live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
@@ -476,6 +478,17 @@ class Speicher:
 
 
 # ------------------------------------------------------------------------------------------------ Sammler
+def _nr(text: str) -> tuple[int, str]:
+    """EX2 vor EX10."""
+    import re
+    z = re.search(r"\d+", text)
+    return (int(z.group()) if z else 999, text)
+
+
+# Reihenfolge beim Prüfen ruhiger Signale: Temperaturen zuerst – sie kommen auch, wenn der Extruder nur warm ist
+RANG = {"t1": 0, "t2": 1, "t3": 1, "t4": 1, "zyklus": 2, "druck": 3, "hub": 4, "status": 5}
+
+
 class Sammler:
     """Holt je Maschine und Kanal alles seit dem letzten Wert und legt es im Speicher ab."""
 
@@ -492,8 +505,11 @@ class Sammler:
         self._lock = threading.Lock()                      # schützt _sperren und die Einheiten-Liste
         self._sperren: dict[str, threading.Lock] = {}      # je Maschine: Charge/Datenpunkte nur einmal suchen
         self._pause: dict[tuple[str, str], float] = {}     # (Maschine, Kanal) -> nach Serverfehler auslassen bis
-        self._ruhig_geprueft: dict[str, float] = {}        # ausgeschalteter Extruder -> zuletzt geprüft
-        self.aus: set[str] = set()                         # Extruder ohne aktuelle Werte (gilt als aus)
+        self._ruhig_geprueft: dict[tuple[str, str], float] = {}   # ruhiges Signal -> zuletzt geprüft
+        self._im_flug: set[tuple[str, str]] = set()        # gerade laufende Abfragen (Runde, Live, Prüfung)
+        self._flug_lock = threading.Lock()
+        self._pools: dict[str, Any] = {}
+        self.aus: set[str] = set()                         # Extruder, bei denen kein Signal aktuelle Werte hat
         self._stopp = threading.Event()
         self.letzter_lauf: dict[str, Any] = {}
 
@@ -562,41 +578,68 @@ class Sammler:
             self._punkte[batch] = m
         return self._punkte[batch]
 
-    def einmal(self, jetzt: dt.datetime | None = None, nachholen: bool = False) -> dict[str, Any]:
-        """Eine Runde über alle Maschinen: die letzten aktuell_min Minuten, parallel. Gibt je Maschine die Zahl
-        neuer Rasterwerte oder den Fehler zurück. nachholen=True holt danach auch alle Lücken (Befehlszeile/Test)."""
-        from concurrent.futures import ThreadPoolExecutor
+    def einmal(self, jetzt: dt.datetime | None = None, nachholen: bool = False,
+               warten: bool = True) -> dict[str, Any]:
+        """Eine Runde über alle Maschinen. Signale mit aktuellen Werten: die letzten aktuell_min Minuten, parallel.
+        Ruhige Signale (kein Wert seit ruhe_min) prüft ein eigener kleiner Pool höchstens alle ruhe_pruefen_s –
+        Abfragen ohne Daten dauern bei PM-QUALITY bis ~30 s und dürfen die laufenden Extruder nicht aufhalten.
+        warten=False (Dauerbetrieb): auf diese Prüfungen nicht warten. Gibt je Maschine die Zahl neuer Rasterwerte
+        oder den Fehler zurück. nachholen=True holt danach auch alle Lücken (Befehlszeile/Test)."""
         ende = jetzt or dt.datetime.now(dt.timezone.utc)
         self._bezug = ende.timestamp()           # "jetzt" für nachholen (Tests rechnen mit fester Zeit)
         t0 = time.time()
         ergebnis: dict[str, Any] = {}
         maschinen = list(self._maschinen())
-        with ThreadPoolExecutor(max_workers=self.e.parallel, thread_name_prefix="pm-runde") as pool:
-            vorbereitet = {m: pool.submit(self._vorbereiten, m) for m in maschinen}
-            jobs: dict[str, list[Any]] = {}
-            for m, f in vorbereitet.items():
-                try:
-                    batch, auftraege = f.result()
-                except Exception as ex:                   # eine Maschine darf die anderen nicht aufhalten
-                    log.warning("PM-QUALITY %s: %s", m, ex)
-                    ergebnis[m] = f"Fehler: {ex}"
-                    continue
-                if self._auswahl(m, ende, self.e.ruhe_pruefen_s) == "alle":
-                    jobs[m] = [pool.submit(self._kanal, m, batch, k, p, ende) for k, p in auftraege]
-                elif self._auswahl(m, ende, self.e.ruhe_pruefen_s, merken=True) == "pruefen":
-                    jobs[m] = [pool.submit(self._pruefen, m, batch, auftraege, ende)]
+        vorbereitet = {m: self._pool("runde").submit(self._vorbereiten, m) for m in maschinen}
+        jobs: dict[str, list[Any]] = {}
+        pruefen: list[tuple[tuple[int, float], str, str, str, Any, list[tuple[str, Any]]]] = []
+        for m, f in vorbereitet.items():
+            try:
+                batch, auftraege = f.result()
+            except Exception as ex:                   # eine Maschine darf die anderen nicht aufhalten
+                log.warning("PM-QUALITY %s: %s", m, ex)
+                ergebnis[m] = f"Fehler: {ex}"
+                continue
+            jobs[m] = []
+            ruhig: list[tuple[str, Any]] = []
+            for k, p in auftraege:
+                if not self._ruhig(self._letzte(m, k), ende.timestamp()):
+                    f2 = self._abfrage("runde", m, batch, k, p, ende)
+                    if f2 is not None:
+                        jobs[m].append(f2)
                 else:
-                    jobs[m] = []
-            for m, fs in jobs.items():
-                n, fehler = 0, None
-                for f in fs:
-                    try:
-                        n += f.result()
-                    except Exception as ex:
-                        fehler = ex
-                if fehler is not None:
-                    log.warning("PM-QUALITY %s: %s", m, fehler)
-                ergebnis[m] = f"Fehler: {fehler}" if fehler is not None and not n else n
+                    ruhig.append((k, p))
+            ruhig.sort(key=lambda a: RANG.get(a[0], 9))
+            faellig = [a for a in ruhig if time.time() - self._ruhig_geprueft.get((m, a[0]), 0) >= self.e.ruhe_pruefen_s]
+            if jobs[m] or len(ruhig) < len(auftraege):
+                # Extruder liefert: jedes ruhige Signal einzeln prüfen (z. B. Druck bei "warm, ohne Druck")
+                pruefen += [((RANG.get(k, 9), -(self._letzte(m, k) or 0)), m, batch, k, p, []) for k, p in faellig]
+            elif ruhig and ruhig[0] in faellig:
+                # Extruder liefert nichts: nur ein Signal (Temperatur) prüfen; kommen Werte, die übrigen hinterher
+                k, p = ruhig[0]
+                for k2, _ in ruhig[1:]:
+                    self._ruhig_geprueft[(m, k2)] = time.time()
+                pruefen.append(((RANG.get(k, 9), -(self._letzte(m, k) or 0)), m, batch, k, p, ruhig[1:]))
+        # erst die Temperaturen (kommen auch, wenn der Extruder nur warm ist), zuletzt gelaufene zuerst
+        geprueft: dict[str, list[Any]] = {}
+        for _, m, batch, k, p, rest in sorted(pruefen, key=lambda x: x[0]):
+            self._ruhig_geprueft[(m, k)] = time.time()
+            f2 = self._abfrage("pruef", m, batch, k, p, ende, danach=rest)
+            if f2 is not None:
+                geprueft.setdefault(m, []).append(f2)
+        for m in jobs:
+            fs = jobs[m] + (geprueft.get(m, []) if warten else [])
+            n, fehler = 0, None
+            for f in fs:
+                try:
+                    n += f.result()
+                except Exception as ex:
+                    fehler = ex
+            if fehler is not None:
+                log.warning("PM-QUALITY %s: %s", m, fehler)
+            ergebnis[m] = f"Fehler: {fehler}" if fehler is not None and not n else n
+        self.aus = {m for m in jobs if all(self._ruhig(self._letzte(m, k), ende.timestamp())
+                                           for k in self.e.signale.values())}
         if nachholen:
             for m, n in self.nachholen().items():
                 if isinstance(ergebnis.get(m), int):
@@ -665,53 +708,82 @@ class Sammler:
                                   geholt_bis=ende.timestamp())
         return n
 
+    def _pool(self, art: str) -> Any:
+        """Dauerhafte Thread-Pools: "runde" (aktive Signale, parallel) und "pruef" (ruhige Signale, pruef_parallel)."""
+        from concurrent.futures import ThreadPoolExecutor
+        with self._lock:
+            if art not in self._pools:
+                n = {"pruef": self.e.pruef_parallel, "live": 16}.get(art, max(self.e.parallel, 2))
+                self._pools[art] = ThreadPoolExecutor(max_workers=n, thread_name_prefix=f"pm-{art}")
+            return self._pools[art]
+
+    def _abfrage(self, art: str, maschine: str, batch: str, kanal: str, punkt: Any, ende: dt.datetime,
+                 danach: list[tuple[str, Any]] | None = None) -> Any:
+        """Kanal abfragen, außer er wird gerade schon abgefragt (Runde, Live und Prüfung kommen sich nicht in die
+        Quere). Kommen Werte, werden die Signale in danach sofort hinterher geholt (ohne darauf zu warten).
+        Gibt das Future zurück oder None."""
+        schluessel = (maschine, kanal)
+        with self._flug_lock:
+            if schluessel in self._im_flug:
+                return None
+            self._im_flug.add(schluessel)
+
+        def lauf() -> int:
+            try:
+                n = self._kanal(maschine, batch, kanal, punkt, ende)
+            finally:
+                with self._flug_lock:
+                    self._im_flug.discard(schluessel)
+            if n and danach:
+                log.info("PM-QUALITY %s liefert wieder (%s)", self.hinweise.get(maschine, maschine), kanal)
+                fs = [self._abfrage("runde", maschine, batch, k, p, ende) for k, p in danach]
+                for f in fs:                     # laufender Extruder: das geht schnell
+                    try:
+                        n += f.result() if f is not None else 0
+                    except Exception as ex:      # Fehler steht im Stand des Kanals
+                        log.warning("PM-QUALITY %s: %s", maschine, ex)
+            return n
+        try:
+            return self._pool(art).submit(lauf)
+        except RuntimeError:                       # Pool beendet (Programmende)
+            with self._flug_lock:
+                self._im_flug.discard(schluessel)
+            return None
+
+    def _letzte(self, maschine: str, kanal: str) -> float | None:
+        return (self.speicher.stand(maschine, kanal) or {}).get("letzte_zeit")
+
+    def _ruhig(self, letzte: float | None, jetzt: float) -> bool:
+        return not letzte or letzte < jetzt - self.e.ruhe_min * 60
+
     def ist_aus(self, maschine: str, jetzt: float | None = None) -> bool:
         letzte = self.speicher.letzter_wert(maschine)
-        return not letzte or letzte < (jetzt or time.time()) - self.e.ruhe_min * 60
-
-    def _auswahl(self, maschine: str, ende: dt.datetime, abstand_s: float, merken: bool = False) -> str:
-        """"alle" (Extruder läuft), "pruefen" (aus, aber wieder dran: ein Signal fragen) oder "nichts"."""
-        if not self.ist_aus(maschine, ende.timestamp()):
-            self.aus.discard(maschine)
-            return "alle"
-        self.aus.add(maschine)
-        if time.time() - self._ruhig_geprueft.get(maschine, 0) < abstand_s:
-            return "nichts"
-        if merken:
-            self._ruhig_geprueft[maschine] = time.time()
-        return "pruefen"
-
-    def _pruefen(self, maschine: str, batch: str, auftraege: list[tuple[str, Any]], ende: dt.datetime) -> int:
-        """Ausgeschalteter Extruder: erst ein Signal (Druck). Kommen Werte, die übrigen sofort hinterher."""
-        if not auftraege:
-            return 0
-        erster = next((a for a in auftraege if a[0] == "druck"), auftraege[0])
-        n = self._kanal(maschine, batch, erster[0], erster[1], ende)
-        rest = [a for a in auftraege if a is not erster]
-        if not n or not rest:
-            return n
-        self.aus.discard(maschine)
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=len(rest), thread_name_prefix="pm-wieder") as ex:
-            fs = [ex.submit(self._kanal, maschine, batch, k, p, ende) for k, p in rest]
-            for f in fs:
-                try:
-                    n += f.result()
-                except Exception as fehler:          # Fehler steht im Stand des Kanals; die anderen zählen
-                    log.warning("PM-QUALITY %s: %s", maschine, fehler)
-        return n
+        return self._ruhig(letzte, jetzt or time.time())
 
     def _maschine(self, maschine: str, ende: dt.datetime, parallel: bool = False) -> int:
         batch, auftraege = self._vorbereiten(maschine)
-        if parallel:                       # Live: ausgeschalteter Extruder höchstens alle 10 s ein Signal
-            art = self._auswahl(maschine, ende, 10, merken=True)
-            if art != "alle":
-                return self._pruefen(maschine, batch, auftraege, ende) if art == "pruefen" else 0
-        if parallel and len(auftraege) > 1:  # Live: alle Signale gleichzeitig, damit ein Takt unter einer Sekunde bleibt
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=len(auftraege), thread_name_prefix="pm-live") as ex:
-                return sum(ex.map(lambda a: self._kanal(maschine, batch, a[0], a[1], ende), auftraege))
-        return sum(self._kanal(maschine, batch, k, p, ende) for k, p in auftraege)
+        if not parallel:
+            return sum(self._kanal(maschine, batch, k, p, ende) for k, p in auftraege)
+        # Live: aktive Signale gleichzeitig (ein Takt bleibt unter einer Sekunde); ruhige höchstens alle 10 s
+        # im Prüf-Pool, ohne darauf zu warten
+        fs = []
+        for k, p in auftraege:
+            if not self._ruhig(self._letzte(maschine, k), ende.timestamp()):
+                fs.append(self._abfrage("live", maschine, batch, k, p, ende))
+            elif time.time() - self._ruhig_geprueft.get((maschine, k), 0) >= 10:
+                self._ruhig_geprueft[(maschine, k)] = time.time()
+                self._abfrage("pruef", maschine, batch, k, p, ende)
+        n, fehler = 0, None
+        for f in fs:
+            if f is None:
+                continue
+            try:
+                n += f.result()
+            except Exception as ex:
+                fehler = ex
+        if fehler is not None and not n:
+            raise fehler
+        return n
 
     def live(self, maschine: str) -> int:
         """Ein Live-Abruf für einen Extruder (alle Signale parallel)."""
@@ -820,9 +892,23 @@ class Sammler:
             ok = sum(1 for v in erg.values() if not isinstance(v, str))
             zeilen.append(f"Runde {nr} ({len(erg)} Extruder, {self.e.parallel} parallel): "
                           f"{time.perf_counter() - t0:5.2f} s – {ok} ohne Fehler")
-            if self.aus:
-                zeilen.append(f"  gelten als aus (nur alle {self.e.ruhe_pruefen_s} s ein Signal geprüft): "
-                              + ", ".join(sorted(self.hinweise.get(m, m) for m in self.aus)))
+        # Überblick je Extruder: welche Signale liefern gerade, welche sind ruhig (werden nur alle
+        # ruhe_pruefen_s im Hintergrund geprüft), welche haben Fehler
+        zeilen.append("Signale je Extruder (aktiv = Wert in den letzten "
+                      f"{self.e.ruhe_min:g} min, ruhig = nur alle {self.e.ruhe_pruefen_s} s geprüft):")
+        jetzt_s = time.time()
+        je: dict[str, dict[str, list[str]]] = {}
+        for x in self.speicher.staende():
+            d = je.setdefault(x["maschine"], {"aktiv": [], "ruhig": [], "Fehler": []})
+            if x.get("fehler"):
+                d["Fehler"].append(x["kanal"])
+            elif self._ruhig(x.get("letzte_zeit"), jetzt_s):
+                d["ruhig"].append(x["kanal"])
+            else:
+                d["aktiv"].append(x["kanal"])
+        for m in sorted(je, key=lambda m: _nr(self.hinweise.get(m, m))):
+            teile = [f"{art} {' '.join(ks)}" for art, ks in je[m].items() if ks]
+            zeilen.append(f"  {self.hinweise.get(m, m):<5} ({m}): " + " · ".join(teile))
         zeilen.append(f"Noch nachzuholen: {self.speicher.offen_s() / 3600:.1f} h (alle Kanäle zusammen)")
         return zeilen
 
@@ -901,13 +987,15 @@ class Sammler:
         while not self._stopp.is_set():
             t0 = time.time()
             try:
-                self.einmal()
+                self.einmal(warten=False)
             except Exception:
                 log.exception("PM-QUALITY-Sammler")
             self._stopp.wait(max(1.0, self.e.intervall_s - (time.time() - t0)))
 
     def stoppen(self) -> None:
         self._stopp.set()
+        for pool in list(self._pools.values()):
+            pool.shutdown(wait=False, cancel_futures=True)
 
 
 # ------------------------------------------------------------------------------------------------ Live

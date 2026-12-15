@@ -93,8 +93,10 @@ def _zeit_ticks(von: dt.datetime, bis: dt.datetime) -> tuple[list[dt.datetime], 
 
 def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
              marker: list[Marker] | None = None, *, kompakt: bool = False, titel: str = "",
-             band: list[dict[str, Any]] | None = None) -> str:
-    """band: Betriebsabschnitte (betrieb.anteile) als farbige Leiste über dem Druckfeld."""
+             band: list[dict[str, Any]] | None = None, kombi: bool = False) -> str:
+    """band: Betriebsabschnitte (betrieb.anteile) als farbige Leiste über dem Druckfeld.
+    kombi: ein gemeinsames Feld für alle Signale – der Server zeichnet nur Rahmen, Zeitachse, Betrieb und Marker;
+    Linien und Werteachse zeichnet der Browser (Signale ein-/ausblendbar, siehe extruder.html)."""
     m = KLEIN if kompakt else GROSS
     pb = m.breite - m.links - m.rechts
     spanne = max((bis - von).total_seconds(), 1.0)
@@ -119,7 +121,8 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
     o: list[str] = [f'<svg class="kurve{" klein" if kompakt else ""}" viewBox="0 0 {m.breite} {m.hoehe}" {dehnen}'
                     f'role="img" aria-label="{escape(titel or "Prozessverlauf")}" '
                     f'data-von="{int(von.timestamp() * 1000)}" data-bis="{int(bis.timestamp() * 1000)}" '
-                    f'data-links="{m.links}" data-plotbreite="{pb}" data-breite="{m.breite}">']
+                    f'data-links="{m.links}" data-plotbreite="{pb}" data-breite="{m.breite}" '
+                    f'data-oben="{y0_d}" data-unten="{y0_t + m.h_temp}">']
     if titel:
         o.append(f"<title>{escape(titel)}</title>")
 
@@ -130,7 +133,7 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
                  f'height="{y0_t + m.h_temp - y0_d}"/>')
 
     # Raster und Achsen
-    for wert in (0, d_max / 2, d_max):
+    for wert in (() if kombi else (0, d_max / 2, d_max)):
         y = yd(wert)
         o.append(f'<line class="raster{" basis" if wert == 0 else ""}" x1="{m.links}" x2="{m.links + pb}" '
                  f'y1="{y:.1f}" y2="{y:.1f}"/>')
@@ -138,7 +141,7 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
             o.append(f'<text class="achse" x="{m.links - 8}" y="{y + 4:.1f}" text-anchor="end">{wert:.0f}</text>')
     t_schritt = 50 if t_hi - t_lo <= 200 else 100
     wert = t_lo
-    while wert <= t_hi + 0.1:
+    while wert <= t_hi + 0.1 and not kombi:
         y = yt(wert)
         o.append(f'<line class="raster{" basis" if wert == t_lo else ""}" x1="{m.links}" x2="{m.links + pb}" '
                  f'y1="{y:.1f}" y2="{y:.1f}"/>')
@@ -154,8 +157,9 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
                      f'x="{m.links + b["links"] / 100 * pb:.1f}" y="22" width="{max(b["breite"] / 100 * pb, 1):.1f}" '
                      f'height="12" rx="2"><title>{escape(text)}</title></rect>')
     if not kompakt:
-        o.append(f'<text class="feldtitel" x="{m.links}" y="14">Druck (bar)</text>')
-        o.append(f'<text class="feldtitel" x="{m.links}" y="{y0_t - 12}">Temperatur (°C)</text>')
+        if not kombi:
+            o.append(f'<text class="feldtitel" x="{m.links}" y="14">Druck (bar)</text>')
+            o.append(f'<text class="feldtitel" x="{m.links}" y="{y0_t - 12}">Temperatur (°C)</text>')
         ticks, art = _zeit_ticks(von, bis)
         for t in ticks:
             xt = x(t)
@@ -193,6 +197,12 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
         o.append(f'<line class="jetzt" x1="{xj:.1f}" x2="{xj:.1f}" y1="{y0_d}" y2="{y0_t + m.h_temp}"/>')
         if not kompakt:
             o.append(f'<text class="achse jetzt-text" x="{xj + 6:.1f}" y="{y0_t + m.h_temp - 8}">jetzt</text>')
+
+    if kombi:
+        o.append('<g class="y-achse"></g><g class="linien"></g><g class="direkt-texte"></g>')
+        o.append(f'<line class="fadenkreuz" x1="0" x2="0" y1="{y0_d}" y2="{y0_t + m.h_temp}" visibility="hidden"/>')
+        o.append("</svg>")
+        return "".join(o)
 
     # Kurven
     o.append(f'<path class="linie druck" d="{_pfad(xs, [None if w is None else yd(w) for w in v.werte["druck"]])}"/>')
@@ -332,4 +342,4 @@ def laufanteil(band: list[dict[str, Any]]) -> float | None:
 def tooltip_daten(v: Verlauf) -> dict[str, Any]:
     """Stützstellen für Fadenkreuz und Tooltip im Browser."""
     return {"t": [int(t.timestamp() * 1000) for t in v.zeiten],
-            **{k: v.werte[k] for k in ("druck", *TEMPERATUREN)}}
+            **{k: v.werte[k] for k in ("druck", *TEMPERATUREN, "zyklus", "hub", "status") if k in v.werte}}

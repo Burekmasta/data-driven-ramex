@@ -81,26 +81,28 @@
   {% if hinweis %}<p class="meldung warn">{{ hinweis }}</p>{% endif %}
   <p class="sek zoom-hinweis">Zum Vergrößern im Diagramm einen Bereich mit der Maus oder dem Finger waagrecht aufziehen.</p>
   {% if detail.kurve %}
-  {% if live %}
-  <div class="kanaele" aria-label="Aktuelle Werte">
+  {# Ein Diagramm für alle Signale; die Knöpfe zeigen den aktuellen Wert und blenden die Linie ein/aus #}
+  <div class="kanaele" role="group" aria-label="Signale im Diagramm ein- und ausblenden">
     {% for k, info in kanaele.items() %}
-    <div class="kanal">
+    <button type="button" class="kanal" data-schalter="{{ k }}" data-name="{{ info.name }}" data-einheit="{{ info.einheit }}" aria-pressed="true">
       <span class="kanal-name"><i class="strich s-{{ k }}"></i>{{ info.name }}</span>
-      <span class="kanal-wert" data-kanal="{{ k }}">{% if p and p.aktuell[k] is not none %}{{ "%.0f" | format(p.aktuell[k]) }}{% else %}–{% endif %}<span class="sek"> {{ info.einheit }}</span></span>
-    </div>
+      <span class="kanal-wert" data-kanal="{{ k }}">{% if live and p and p.aktuell[k] is not none %}{{ "%.0f" | format(p.aktuell[k]) }}{% else %}–{% endif %}<span class="sek"> {{ info.einheit }}</span></span>
+    </button>
     {% endfor %}
     {% for n in detail.nebenkurven or [] %}
-    <div class="kanal">
-      <span class="kanal-name">{{ n.name }}</span>
-      <span class="kanal-wert" data-kanal="{{ n.kanal }}">{% if n.aktuell is not none %}{{ "%.4g" | format(n.aktuell) }}{% else %}–{% endif %}<span class="sek"> {{ n.einheit }}</span></span>
-    </div>
+    <button type="button" class="kanal" data-schalter="{{ n.kanal }}" data-name="{{ n.name }}" data-einheit="{{ n.einheit }}" aria-pressed="true">
+      <span class="kanal-name"><i class="strich s-{{ n.kanal }}"></i>{{ n.name }}</span>
+      <span class="kanal-wert" data-kanal="{{ n.kanal }}">{% if live and n.aktuell is not none %}{{ "%.4g" | format(n.aktuell) }}{% else %}–{% endif %}<span class="sek"> {{ n.einheit }}</span></span>
+    </button>
     {% endfor %}
   </div>
-  {% endif %}
+  <p class="sek kanal-hinweis">Antippen blendet ein Signal ein oder aus.{% if not live %} Werte am Ende des Zeitraums.{% endif %}</p>
   {% if live_takt_ms %}
-  <div class="live-rahmen" id="live" data-url="/api/prozess/{{ detail.anlage.key | urlencode }}/live">
+  <div class="kurve-rahmen live-rahmen" id="live" data-url="/api/prozess/{{ detail.anlage.key | urlencode }}/live">
     <p class="sek"><span class="live-punkt"></span> <strong>Live</strong> · letzte 5 Minuten, jede Sekunde aus PM-QUALITY · <span id="live-alter">verbinde …</span></p>
-    <svg class="kurve live" id="live-kurve" viewBox="0 0 1000 200" role="img" aria-label="Live-Verlauf der letzten 5 Minuten"></svg>
+    <svg class="kurve live" id="live-kurve" viewBox="0 0 1000 260" role="img" aria-label="Live-Verlauf der letzten 5 Minuten"
+         data-links="52" data-plotbreite="796" data-breite="1000" data-oben="24" data-unten="236"><g class="y-achse"></g><g class="linien"></g><g class="direkt-texte"></g><line class="fadenkreuz" x1="0" x2="0" y1="24" y2="236" visibility="hidden"/></svg>
+    <div class="kurve-tooltip" hidden></div>
   </div>
   {% endif %}
   <div class="kurve-rahmen" id="kurve">
@@ -118,9 +120,6 @@
   {% if ps %}
   <p class="sek">PM-QUALITY: letzter Wert {{ ps.letzter_wert | zeit if ps.letzter_wert else "–" }}{% if ps.batch %} · Batch {{ ps.batch }}{% endif %}{% if ps.fehler %} · <span class="err">{{ ps.fehler | join(", ") }}</span>{% endif %}</p>
   {% endif %}
-  {% for n in detail.nebenkurven or [] %}
-  <div class="kurve-rahmen neben">{{ n.svg }}</div>
-  {% endfor %}
   {% if detail.kurve.marker %}
   <ul class="ereignisse">
     {% for m in detail.kurve.marker | sort(attribute="zeit", reverse=true) %}
@@ -317,51 +316,181 @@
   if (location.search.indexOf("m=") >= 0) {
     var u = new URL(location.href); u.searchParams.delete("m"); history.replaceState(null, "", u);
   }
+  function p2(n) { return (n < 10 ? "0" : "") + n; }
   function hhmm(ms) {
-    var d = new Date(ms), p = function (n) { return (n < 10 ? "0" : "") + n; };
-    return p(d.getDate()) + "." + p(d.getMonth() + 1) + ". " + p(d.getHours()) + ":" + p(d.getMinutes());
+    var d = new Date(ms);
+    return p2(d.getDate()) + "." + p2(d.getMonth() + 1) + ". " + p2(d.getHours()) + ":" + p2(d.getMinutes());
   }
-  var start = null;            // Zoom-Geste läuft
-  function init() {
-  document.querySelectorAll("td[data-zeit]").forEach(function (td) { td.textContent = hhmm(+td.dataset.zeit); });
+  function uhrzeit(ms) { var d = new Date(ms); return p2(d.getHours()) + ":" + p2(d.getMinutes()) + ":" + p2(d.getSeconds()); }
 
-  var rahmen = document.getElementById("kurve"), quelle = document.getElementById("kurve-daten");
-  if (rahmen && quelle) {
-    var d = JSON.parse(quelle.textContent), svg = rahmen.querySelector("svg"),
-        tip = rahmen.querySelector(".kurve-tooltip"), linie = svg.querySelector(".fadenkreuz"),
-        von = +svg.dataset.von, bis = +svg.dataset.bis, links = +svg.dataset.links,
-        pb = +svg.dataset.plotbreite, breite = +svg.dataset.breite,
-        namen = [["druck", "Druck", "bar"], ["t1", "Zone 1", "°C"], ["t2", "Zone 2", "°C"], ["t3", "Zone 3", "°C"], ["t4", "Zone 4", "°C"]];
-    function zeige(ev) {
+  // ---------- Ein Diagramm für alle Signale, jedes einzeln ein-/ausblendbar (Wahl bleibt im Browser gespeichert)
+  var SIGNALE = {}, histD = null, liveD = null, start = null;
+  function signaleLesen() {
+    SIGNALE = {};
+    document.querySelectorAll("#extruder-seite [data-schalter]").forEach(function (b) {
+      SIGNALE[b.dataset.schalter] = { name: b.dataset.name, einheit: b.dataset.einheit };
+    });
+  }
+  function ausgeblendet() {
+    try { return JSON.parse(localStorage.getItem("ramex.kurve.aus") || "[]"); } catch (e) { return []; }
+  }
+  function sichtbar(d) {
+    var a = ausgeblendet();
+    return Object.keys(SIGNALE).filter(function (k) { return a.indexOf(k) < 0 && d.werte[k]; });
+  }
+  function wertText(w, k) {
+    if (w === null || w === undefined) return "–";
+    return (k === "druck" || /^t\d$/.test(k) || Math.abs(w) >= 100) ? String(Math.round(w)) : (+w.toPrecision(3)).toLocaleString("de-DE");
+  }
+  function runde(lo, hi, n) {               // „schöne“ Achsenwerte
+    var roh = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(roh))), f = roh / p;
+    var s = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p, out = [];
+    for (var w = Math.floor(lo / s) * s; w <= hi + s * 0.001; w += s) out.push(+w.toPrecision(12));
+    if (out[out.length - 1] < hi) out.push(+(out[out.length - 1] + s).toPrecision(12));
+    return out;
+  }
+  function zeichne(svg, d) {
+    if (!svg || !d) return;
+    var L = +svg.dataset.links, B = +svg.dataset.plotbreite, O = +svg.dataset.oben, U = +svg.dataset.unten, H = U - O;
+    var x = function (t) { return L + (t - d.von) / Math.max(d.bis - d.von, 1) * B; };
+    var ks = sichtbar(d), gruppen = {};
+    // je Einheit eine Skala: alle Zonen (°C) teilen sich eine, Druck beginnt bei 0
+    ks.forEach(function (k) {
+      var e = SIGNALE[k].einheit || k, g = gruppen[e] || (gruppen[e] = { lo: Infinity, hi: -Infinity });
+      d.werte[k].forEach(function (w) { if (w !== null) { if (w < g.lo) g.lo = w; if (w > g.hi) g.hi = w; } });
+    });
+    var einheiten = Object.keys(gruppen);
+    einheiten.forEach(function (e) {
+      var g = gruppen[e];
+      if (!isFinite(g.lo)) { g.lo = 0; g.hi = 1; }
+      if (e === "bar") g.lo = Math.min(0, g.lo);
+      var r = g.hi - g.lo;
+      if (r < 1e-9) { g.lo -= 1; g.hi += 1; r = 2; }
+      if (e !== "bar") g.lo -= r * 0.05;
+      g.hi += r * 0.05;
+      g.ticks = runde(g.lo, g.hi, 4); g.lo = g.ticks[0]; g.hi = g.ticks[g.ticks.length - 1];
+    });
+    var y = function (g, w) { return U - (w - g.lo) / (g.hi - g.lo) * H; };
+    var achse = "";
+    if (einheiten.length === 1) {           // eine Einheit: echte Werteachse
+      var g1 = gruppen[einheiten[0]];
+      g1.ticks.forEach(function (w, i) {
+        var yy = y(g1, w).toFixed(1);
+        achse += '<line class="raster' + (i ? '' : ' basis') + '" x1="' + L + '" x2="' + (L + B) + '" y1="' + yy + '" y2="' + yy + '"/>' +
+                 '<text class="achse" x="' + (L - 8) + '" y="' + (+yy + 4) + '" text-anchor="end">' + wertText(w, "x") + '</text>';
+      });
+      achse += '<text class="feldtitel" x="' + L + '" y="' + (O - 10) + '">' + (SIGNALE[ks[0]].einheit || SIGNALE[ks[0]].name) + '</text>';
+    } else if (einheiten.length > 1) {      // mehrere Einheiten: keine Doppelachse – jede Einheit auf eigener Skala
+      [0, 0.25, 0.5, 0.75, 1].forEach(function (f) {
+        var yy = (O + f * H).toFixed(1);
+        achse += '<line class="raster' + (f === 1 ? ' basis' : '') + '" x1="' + L + '" x2="' + (L + B) + '" y1="' + yy + '" y2="' + yy + '"/>';
+      });
+      achse += '<text class="feldtitel" x="' + L + '" y="' + (O - 10) + '">Jede Einheit auf eigener Skala – Werte rechts und beim Zeigen</text>';
+    } else {
+      achse += '<text class="achse" x="' + (L + B / 2) + '" y="' + (O + H / 2) + '" text-anchor="middle">Kein Signal gewählt</text>';
+    }
+    var linien = "", enden = [], xEnde = L;
+    ks.forEach(function (k) {
+      var g = gruppen[SIGNALE[k].einheit || k], p = "", neu = true, letzt = null;
+      d.werte[k].forEach(function (w, i) {
+        if (w === null) { neu = true; return; }
+        var xx = x(d.t[i]), yy = y(g, w);
+        p += (neu ? "M" : "L") + xx.toFixed(1) + "," + yy.toFixed(1); neu = false; letzt = [yy, w];
+        if (xx > xEnde) xEnde = xx;
+      });
+      linien += '<path class="linie ' + k + '" d="' + p + '"/>';
+      if (letzt) enden.push({ y: letzt[0], k: k, w: letzt[1] });
+    });
+    // Direktbeschriftung am Ende der Linien, gegen Überlappen auseinandergeschoben
+    enden.sort(function (a, b) { return a.y - b.y; });
+    var lage = [];
+    enden.forEach(function (e, i) { lage.push(i ? Math.max(e.y, lage[i - 1] + 15) : Math.max(e.y, O + 4)); });
+    for (var i = lage.length - 1; i >= 0; i--) lage[i] = Math.min(lage[i], i === lage.length - 1 ? U : lage[i + 1] - 15);
+    var texte = "";
+    enden.forEach(function (e, i) {
+      texte += '<text class="direkt" x="' + (xEnde + 8).toFixed(1) + '" y="' + (lage[i] + 4).toFixed(1) + '">' +
+               SIGNALE[e.k].name + (einheiten.length > 1 ? " " + wertText(e.w, e.k) : "") + '</text>';
+    });
+    svg.querySelector(".y-achse").innerHTML = achse;
+    svg.querySelector(".linien").innerHTML = linien;
+    svg.querySelector(".direkt-texte").innerHTML = texte;
+  }
+  function alleZeichnen() {
+    var a = ausgeblendet();
+    document.querySelectorAll("#extruder-seite [data-schalter]").forEach(function (b) {
+      b.setAttribute("aria-pressed", a.indexOf(b.dataset.schalter) < 0 ? "true" : "false");
+    });
+    var hs = document.querySelector("#kurve svg");
+    if (hs && hs.querySelector(".linien")) zeichne(hs, histD);
+    zeichne(document.getElementById("live-kurve"), liveD);
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("[data-schalter]");
+    if (!b) return;
+    var a = ausgeblendet(), i = a.indexOf(b.dataset.schalter);
+    if (i >= 0) a.splice(i, 1); else a.push(b.dataset.schalter);
+    try { localStorage.setItem("ramex.kurve.aus", JSON.stringify(a)); } catch (e) {}
+    alleZeichnen();
+  });
+  // Fadenkreuz und Werte beim Zeigen (Maus oder Finger)
+  function zeigen(rahmen, svg, daten) {
+    var tip = rahmen.querySelector(".kurve-tooltip"), linie = svg.querySelector(".fadenkreuz");
+    function verstecke() { tip.hidden = true; linie.setAttribute("visibility", "hidden"); }
+    svg.addEventListener("pointermove", function (ev) {
+      var d = daten();
+      if (!d || !d.t.length) { verstecke(); return; }
+      var breite = +svg.dataset.breite, L = +svg.dataset.links, B = +svg.dataset.plotbreite;
       var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * breite;
-      var t = von + (vx - links) / pb * (bis - von);
-      if (vx < links || !d.t.length || t > d.t[d.t.length - 1] + 60000) { verstecke(); return; }
+      var t = d.von + (vx - L) / B * (d.bis - d.von);
+      if (vx < L || t > d.t[d.t.length - 1] + 60000) { verstecke(); return; }
       var lo = 0, hi = d.t.length - 1;
       while (hi - lo > 1) { var mi = (lo + hi) >> 1; if (d.t[mi] < t) lo = mi; else hi = mi; }
       var i = Math.abs(d.t[lo] - t) < Math.abs(d.t[hi] - t) ? lo : hi;
-      var x = links + (d.t[i] - von) / (bis - von) * pb;
+      var x = L + (d.t[i] - d.von) / (d.bis - d.von) * B;
       linie.setAttribute("x1", x); linie.setAttribute("x2", x); linie.setAttribute("visibility", "visible");
-      var h = "<div class='tt-zeit'>" + hhmm(d.t[i]) + "</div>";
-      namen.forEach(function (n) {
-        var w = d[n[0]][i];
-        h += "<div><i class='strich s-" + n[0] + "'></i>" + n[1] + "<b>" + (w == null ? "–" : Math.round(w) + " " + n[2]) + "</b></div>";
+      var h = "<div class='tt-zeit'>" + (d.bis - d.von < 3600000 ? uhrzeit(d.t[i]) : hhmm(d.t[i])) + "</div>";
+      sichtbar(d).forEach(function (k) {
+        var s = SIGNALE[k];
+        h += "<div><i class='strich s-" + k + "'></i>" + s.name + "<b>" + wertText(d.werte[k][i], k) + (s.einheit ? " " + s.einheit : "") + "</b></div>";
       });
       tip.innerHTML = h; tip.hidden = false;
-      var px = x / breite * r.width, rr = rahmen.getBoundingClientRect();
-      var links_px = px + 16 + tip.offsetWidth > rr.width ? px - 16 - tip.offsetWidth : px + 16;
-      tip.style.left = links_px + "px"; tip.style.top = "56px";
-    }
-    function verstecke() { tip.hidden = true; linie.setAttribute("visibility", "hidden"); }
-    svg.addEventListener("pointermove", zeige);
+      var px = x / breite * r.width, rr = rahmen.getBoundingClientRect(), oben = r.top - rr.top;
+      tip.style.left = (px + 16 + tip.offsetWidth > rr.width ? px - 16 - tip.offsetWidth : px + 16) + "px";
+      tip.style.top = (oben + 24) + "px";
+    });
     svg.addEventListener("pointerleave", verstecke);
+  }
+
+  function init() {
+  document.querySelectorAll("td[data-zeit]").forEach(function (td) { td.textContent = hhmm(+td.dataset.zeit); });
+  signaleLesen();
+  var rahmen = document.getElementById("kurve"), quelle = document.getElementById("kurve-daten");
+  histD = null;
+  if (rahmen && quelle) {
+    var roh = JSON.parse(quelle.textContent), svg = rahmen.querySelector("svg"),
+        von = +svg.dataset.von, bis = +svg.dataset.bis, links = +svg.dataset.links,
+        pb = +svg.dataset.plotbreite, breite = +svg.dataset.breite;
+    histD = { t: roh.t, werte: {}, von: von, bis: bis };
+    Object.keys(SIGNALE).forEach(function (k) { if (roh[k]) histD.werte[k] = roh[k]; });
+    // ohne Live: Knöpfe zeigen den letzten Wert im Zeitraum
+    if (!document.getElementById("live")) {
+      document.querySelectorAll("#extruder-seite .kanal-wert[data-kanal]").forEach(function (el) {
+        var ws = histD.werte[el.dataset.kanal] || [], w = null;
+        for (var j = ws.length - 1; j >= 0 && w === null; j--) w = ws[j];
+        var einheit = el.querySelector(".sek");
+        el.textContent = wertText(w, el.dataset.kanal);
+        if (einheit) el.appendChild(einheit);
+      });
+    }
+    zeigen(rahmen, svg, function () { return histD; });
 
     // Zoom: Bereich waagrecht aufziehen -> Seite mit diesem Zeitraum neu laden (feinere Abtastung vom Server)
     var auswahl = document.createElement("div");
     auswahl.className = "zoom-auswahl"; auswahl.hidden = true; rahmen.appendChild(auswahl);
     function vxAus(ev) { var r = svg.getBoundingClientRect(); return (ev.clientX - r.left) / r.width * breite; }
     function iso(ms) {
-      var x = new Date(ms), p = function (n) { return (n < 10 ? "0" : "") + n; };
-      return x.getFullYear() + "-" + p(x.getMonth() + 1) + "-" + p(x.getDate()) + "T" + p(x.getHours()) + ":" + p(x.getMinutes());
+      var x = new Date(ms);
+      return x.getFullYear() + "-" + p2(x.getMonth() + 1) + "-" + p2(x.getDate()) + "T" + p2(x.getHours()) + ":" + p2(x.getMinutes());
     }
     svg.addEventListener("pointerdown", function (ev) {
       var vx = vxAus(ev);
@@ -392,6 +521,9 @@
     svg.addEventListener("pointerup", ende);
     svg.addEventListener("pointercancel", function () { start = null; auswahl.hidden = true; });
   }
+  var lr = document.getElementById("live"), ls = document.getElementById("live-kurve");
+  if (lr && ls) zeigen(lr, ls, function () { return liveD; });
+  alleZeichnen();
   // Links für Zeitraum und „Zurück zu jetzt“ ohne Neuladen der ganzen Seite
   document.querySelectorAll("#extruder-seite .segment a, #extruder-seite a.zurueck-jetzt").forEach(function (a) {
     a.addEventListener("click", function (ev) { ev.preventDefault(); laden(a.href, true); });
@@ -425,35 +557,6 @@
   {% if live_takt_ms %}
   // Sekundentakt: nur Werte und Live-Kurve, ohne die Seite neu zu laden
   var liveLaeuft = false;
-  function liveZeichnen(d) {
-    var svg = document.getElementById("live-kurve");
-    if (!svg) return;
-    var L = 52, B = 1000 - 52 - 76, felder = [["Druck (bar)", ["druck"], 24, 64], ["Temperatur (°C)", ["t1", "t2", "t3", "t4"], 124, 64]];
-    var x = function (t) { return L + (t - d.von) / Math.max(d.bis - d.von, 1) * B; };
-    var o = "";
-    felder.forEach(function (f) {
-      var alle = [];
-      f[1].forEach(function (k) { (d.werte[k] || []).forEach(function (w) { if (w !== null) alle.push(w); }); });
-      var lo = alle.length ? Math.min.apply(null, alle) : 0, hi = alle.length ? Math.max.apply(null, alle) : 1;
-      if (f[1][0] === "druck") lo = 0;
-      if (hi - lo < 1) { hi += 1; lo -= 1; }
-      var y = function (w) { return f[2] + f[3] - (w - lo) / (hi - lo) * f[3]; };
-      o += '<text class="feldtitel" x="' + L + '" y="' + (f[2] - 10) + '">' + f[0] + '</text>';
-      [lo, hi].forEach(function (w) {
-        o += '<line class="raster" x1="' + L + '" x2="' + (L + B) + '" y1="' + y(w).toFixed(1) + '" y2="' + y(w).toFixed(1) + '"/>' +
-             '<text class="achse" x="' + (L - 8) + '" y="' + (y(w) + 4).toFixed(1) + '" text-anchor="end">' + Math.round(w) + '</text>';
-      });
-      f[1].forEach(function (k) {
-        var p = "", neu = true;
-        (d.werte[k] || []).forEach(function (w, i) {
-          if (w === null) { neu = true; return; }
-          p += (neu ? "M" : "L") + x(d.t[i]).toFixed(1) + "," + y(w).toFixed(1); neu = false;
-        });
-        o += '<path class="linie ' + k + '" d="' + p + '"/>';
-      });
-    });
-    svg.innerHTML = o;
-  }
   function liveTakt() {
     var box = document.getElementById("live"), seite = document.getElementById("extruder-seite");
     if (liveLaeuft || document.hidden || !box || !seite || seite.dataset.live !== "1") return;
@@ -464,7 +567,7 @@
         var k = el.dataset.kanal, w = k === "druck" ? d.aktuell.druck_spitze : d.aktuell[k];
         if (w === null || w === undefined) return;
         var einheit = el.querySelector(".sek");
-        el.textContent = (Math.abs(w) >= 100 || k.charAt(0) === "t" || k === "druck") ? Math.round(w) : (+w.toPrecision(4)).toLocaleString("de-DE");
+        el.textContent = wertText(w, k);
         if (einheit) el.appendChild(einheit);
       });
       var alter = d.stand && d.stand.alter_s, el = document.getElementById("live-alter");
@@ -473,7 +576,8 @@
           (alter < 90 ? "letzter Wert vor " + Math.round(alter) + " s" : "letzter Wert vor " + Math.round(alter / 60) + " min – PM-QUALITY liefert gerade nichts Neues");
         el.className = alter !== null && alter < 15 ? "" : "err";
       }
-      liveZeichnen(d);
+      liveD = { t: d.t, werte: d.werte, von: d.von, bis: d.bis };
+      zeichne(document.getElementById("live-kurve"), liveD);
     }).catch(function () {}).then(function () { liveLaeuft = false; });
   }
   liveTakt();

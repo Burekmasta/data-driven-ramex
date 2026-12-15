@@ -403,16 +403,15 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                 mk = marker(a, k["status"], verlauf, proben, jetzt)
                 band = anteile(abschn, f_von, anzeige_bis)
                 detail["kurve"] = {
-                    "svg": Markup(diagramm(v, f_von, anzeige_bis, jetzt, mk, band=band,
-                                           titel=f"{a.key}: Druck und Temperaturzonen")),
+                    "svg": Markup(diagramm(v, f_von, anzeige_bis, jetzt, mk, band=band, kombi=True,
+                                           titel=f"{a.key}: Prozessverlauf")),
                     "daten": tooltip_daten(v),
                     "marker": [m for m in mk if f_von <= m.zeit <= anzeige_bis or m.art == "faellig"]}
-                from ..kurven import nebenkurve
                 from ..prozessdaten import ZUSATZ_INFO
+                # Zusatzkanäle mit Werten: im gemeinsamen Diagramm zuschaltbar
                 detail["nebenkurven"] = [
                     {"kanal": k, "name": ZUSATZ_INFO[k].name, "einheit": ZUSATZ_INFO[k].einheit,
-                     "aktuell": next((w for w in reversed(v.werte[k]) if w is not None), None),
-                     "svg": Markup(nebenkurve(v, k, f_von, anzeige_bis, jetzt))}
+                     "aktuell": next((w for w in reversed(v.werte[k]) if w is not None), None)}
                     for k in ZUSATZ_INFO if any(w is not None for w in v.werte.get(k) or [])]
                 if hasattr(prozess, "stand"):
                     detail["prozess_stand"] = prozess.stand(a.maschinennr)

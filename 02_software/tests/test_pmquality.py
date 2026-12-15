@@ -214,7 +214,7 @@ def test_runde_wartet_nicht_aufs_nachholen_und_laeuft_parallel(tmp_path):
             with sperre:
                 aktiv[0] -= 1
     e = PmEinstellungen(speicher=tmp_path / "pm.sqlite3", batches={"A": "B42", "B": "B42", "C": "B42"},
-                        nachladen_h=24, max_luecke_h=72, pause_s=0, parallel=8)
+                        nachladen_h=24, max_luecke_h=72, pause_s=0, parallel=8, pruef_parallel=8)
     s = Sammler(e, klient=PmKlient(e, "id", "geheim", session=httpx.Client(transport=httpx.MockTransport(langsam))))
     s.klient.token()
     s.einmal(JETZT)
@@ -352,26 +352,33 @@ def test_standard_haelt_abfragen_klein_und_nachholen_begrenzt(tmp_path):
     assert sp.offen_s() == 500
 
 
-def test_ausgeschalteter_extruder_wird_nur_selten_mit_einem_signal_geprueft(tmp_path):
-    """Abfragen auf stehende Extruder dauern bei PM-QUALITY bis ~30 s – sie dürfen die Runde nicht aufhalten."""
+def test_ruhige_signale_werden_selten_und_im_hintergrund_geprueft(tmp_path):
+    """Abfragen ohne Daten dauern bei PM-QUALITY bis ~30 s – sie dürfen laufende Signale nicht aufhalten.
+    Je Signal: ein warmer Extruder ohne Druck liefert Temperaturen, der Druck bleibt ruhig."""
+    import time
     fake = FakePm()
     e, s = _sammler(tmp_path, fake, ruhe_pruefen_s=120)
 
-    def aus(req):                                    # Extruder steht: keine Werte
+    def ohne_druck(req):                     # warm, aber kein Druck: Druck-Datenpunkt (11) liefert nichts
         if req.url.path.endswith("/data"):
             fake.anfragen.append(req.url)
-            return httpx.Response(200, json=[])
+            if "/11/" in req.url.path:
+                time.sleep(0.3)              # leere Abfragen sind langsam
+                return httpx.Response(200, json=[])
         return fake(req)
-    s.klient.s = httpx.Client(transport=httpx.MockTransport(aus))
-    s.einmal(JETZT)
-    daten = [u for u in fake.anfragen if u.path.endswith("/data")]
-    assert daten and all("/11/" in u.path for u in daten)  # nur der Druck
-    assert "17469" in s.aus
-    s.einmal(JETZT + dt.timedelta(seconds=10))
-    assert len([u for u in fake.anfragen if u.path.endswith("/data")]) == len(daten)   # innerhalb 120 s gar nicht
-    # läuft wieder: nach Ablauf prüfen, Druck liefert -> übrige Signale in derselben Runde
-    s.klient.s = httpx.Client(transport=httpx.MockTransport(fake))
-    s._ruhig_geprueft["17469"] = 0
-    n = s.einmal(JETZT + dt.timedelta(seconds=20))["17469"]
-    assert n > 0 and "17469" not in s.aus
-    assert {x["kanal"] for x in s.speicher.staende() if x["letzte_zeit"]} >= {"druck", "t1", "zyklus", "status"}
+    s.klient.s = httpx.Client(transport=httpx.MockTransport(ohne_druck))
+    jetzt = dt.datetime.now(dt.timezone.utc)
+    s.einmal(jetzt)                                                   # erste Runde: alles wird geprüft
+    staende = {x["kanal"]: x for x in s.speicher.staende()}
+    assert staende["t1"]["letzte_zeit"] and not staende["druck"]["letzte_zeit"]
+    assert "17469" not in s.aus                                       # Temperaturen da -> nicht aus
+    vorher = len(fake.anfragen)
+    t0 = time.perf_counter()
+    s.einmal(jetzt + dt.timedelta(seconds=10), warten=False)
+    assert time.perf_counter() - t0 < 0.25                            # Druck (ruhig) wird nicht abgewartet …
+    neu = fake.anfragen[vorher:]
+    assert neu and not any("/11/" in u.path for u in neu)             # … und innerhalb 120 s gar nicht gefragt
+    s._ruhig_geprueft[("17469", "druck")] = 0                         # 120 s später: wieder geprüft
+    s.einmal(jetzt + dt.timedelta(seconds=20))
+    assert any("/11/" in u.path for u in fake.anfragen[vorher:])
+    s.stoppen()

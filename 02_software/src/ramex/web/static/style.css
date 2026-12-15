@@ -287,20 +287,23 @@ button.klein { min-height: 36px; padding: 0 14px; font-size: 14px; }
 /* Prozesskurven – Druck neutral, Temperaturzonen in fester Reihenfolge (validierte Palette, eigene Dunkel-Stufen) */
 :root {
   --s-druck: #1d1d1f; --s-t1: #2a78d6; --s-t2: #eb6834; --s-t3: #1baf7a; --s-t4: #eda100;
+  --s-zyklus: #8b5cc8; --s-hub: #d0457e; --s-status: #6e6e73;
   --b-laeuft: var(--ok); --b-aufheizen: var(--warn); --b-abkuehlen: #2a78d6; --b-bereit: var(--text-2); --b-steht: var(--text-3);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --s-druck: #f5f5f7; --s-t1: #3987e5; --s-t2: #d95926; --s-t3: #199e70; --s-t4: #c98500; --b-abkuehlen: #3987e5; }
+  :root { --s-druck: #f5f5f7; --s-t1: #3987e5; --s-t2: #d95926; --s-t3: #199e70; --s-t4: #c98500; --s-zyklus: #a47ae0; --s-hub: #e0608f; --s-status: #a1a1a6; --b-abkuehlen: #3987e5; }
 }
 .strich { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 8px; vertical-align: middle; background: var(--text-3); }
 .strich.s-druck { background: var(--s-druck); } .strich.s-t1 { background: var(--s-t1); }
 .strich.s-t2 { background: var(--s-t2); } .strich.s-t3 { background: var(--s-t3); } .strich.s-t4 { background: var(--s-t4); }
+.strich.s-zyklus { background: var(--s-zyklus); } .strich.s-hub { background: var(--s-hub); } .strich.s-status { background: var(--s-status); }
 
 .kurve { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--font); }
 .kurve .linie { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .kurve.klein .linie { stroke-width: 1.5; }
 .kurve .druck { stroke: var(--s-druck); stroke-width: 1.5; }
 .kurve .t1 { stroke: var(--s-t1); } .kurve .t2 { stroke: var(--s-t2); } .kurve .t3 { stroke: var(--s-t3); } .kurve .t4 { stroke: var(--s-t4); }
+.kurve .linie.zyklus { stroke: var(--s-zyklus); } .kurve .linie.hub { stroke: var(--s-hub); } .kurve .linie.status { stroke: var(--s-status); stroke-dasharray: 4 3; }
 .kurve .raster { stroke: var(--hairline); stroke-width: 1; }
 .kurve .raster.basis { stroke: var(--text-3); stroke-opacity: .5; }
 .kurve .tick { stroke: var(--text-3); }
@@ -344,8 +347,13 @@ main:has(.ex-kurve) { max-width: 1280px; }
 .segment a:hover { text-decoration: none; }
 .segment a[aria-current] { background: var(--bg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 @media (prefers-color-scheme: dark) { .segment a[aria-current] { background: #3a3a3c; } }
-.kanaele { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
-.kanal { display: flex; flex-direction: column; gap: 2px; }
+.kanaele { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-bottom: 4px; }
+.kanal { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--r-m); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: opacity .2s var(--ease), background .2s var(--ease); }
+.kanal:hover { background: var(--bg-alt); }
+.kanal:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-tint); }
+.kanal[aria-pressed="false"] { opacity: .4; }
+.kanal[aria-pressed="false"] .strich { background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.kanal-hinweis { margin: 0 0 16px 12px; font-size: 13px; }
 .kanal-name { font-size: 13px; color: var(--text-2); }
 .kanal-wert { font-size: 28px; font-weight: 600; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
 .kanal-wert .sek { font-size: 15px; font-weight: 400; letter-spacing: 0; }
@@ -1069,6 +1077,7 @@ td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 .kurve-rahmen.neben { margin-top: 8px; }
 .kurve.neben .linie { stroke: var(--text-2); stroke-width: 1.5; fill: none; }
 .live-rahmen { margin: 8px 0 16px; }
+.live-rahmen > p { margin: 0 0 8px 8px; }
 .live-punkt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
 @media (prefers-reduced-motion: no-preference) { .live-punkt { animation: live-puls 2s ease-in-out infinite; } }
 @keyframes live-puls { 50% { opacity: .35; } }
