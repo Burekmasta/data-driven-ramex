@@ -38,11 +38,12 @@ def test_qr_fuellt_testxpert_maske_mit_tabs():
     from ramex.labels import SCAN_VORLAGEN, layout, scan_inhalt, svg
     d = LabelDaten("P1013030", "Flachzug", "70054108", "0000983942", "RU71201", anlage="EX1",
                    datum=dt.date(2026, 12, 10), auftrag="9013464", verfahren="RAM-Ex")
-    d.inhalt = scan_inhalt(d, SCAN_VORLAGEN["Flachzug"])
-    assert d.inhalt.split("\t") == ["70054108", "9013464", "RU71201", "0000983942", "", "", "", "", "10.12.2026"]
+    d.inhalt = scan_inhalt(d, SCAN_VORLAGEN["Flachzug"], tabs=2)
+    assert d.inhalt.split("\t\t") == ["70054108", "9013464", "RU71201", "0000983942", "Flachzug", "Flachzug gestanzt",
+                                       "RAM-Ex", "", "10.12.2026"]         # Prüfer leer, Bemerkung nicht angesprungen
     assert scan_inhalt(d, ["{pid}", "", ""]) == "P1013030"                # kein Tab ins Leere am Ende
     z = zpl(d, Drucker())
-    assert "^FDMA,70054108\\099013464\\09RU71201" in z          # Tab als Hex im ZPL
+    assert "^FDMA,70054108\\09\\099013464\\09\\09RU71201" in z          # Tab als Hex im ZPL
     lay = layout(d, Drucker())
     assert lay.groesse > 21 and lay.qr_y + lay.groesse * lay.modul <= lay.hoehe   # größerer Code passt aufs Label
     assert "<path" in svg(d, Drucker())

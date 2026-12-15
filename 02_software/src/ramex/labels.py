@@ -37,7 +37,10 @@ class LabelDaten:
 # Die Auswahllisten (Prüfmethode, Prüfkörper, Verfahren, Prüfer, Bemerkung) behält testXpert von Probe zu Probe;
 # sie werden übersprungen – Buchstaben in Auswahllisten bzw. auf Häkchen wirken dort als Tastenkürzel.
 SCAN_VORLAGEN: dict[str, list[str]] = {
-    "Flachzug": ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "", "", "", "", "{datum}"],
+    # testXpert III, Parameter fürs Protokoll: Teilenummer, Auftrags-Nr., Werkstoff, Charge, Prüfmethode,
+    # Prüfkörper, Verfahren, Prüfer (übersprungen), Probenherstellungsdatum; Bemerkung bleibt leer
+    "Flachzug": ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "{pruefmethode}", "Flachzug gestanzt",
+                 "{verfahren}", "", "{datum}"],
 }
 PLATZHALTER = ("pid", "teilenummer", "auftrag", "material", "charge", "verfahren", "pruefmethode", "datum", "anlage")
 
