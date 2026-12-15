@@ -89,6 +89,9 @@ quelle = ""
 # timeout_s = 90                 # so lange auf eine Antwort warten
 # fehler_pause_s = 600           # Signal nach Serverfehler (HTTP 500) so lange auslassen
 # zeitstempel = "utc"            # "lokal", falls --messen meldet, dass die Werte in der Zukunft liegen
+# ruhe_min = 5                   # so lange kein neuer Wert -> Extruder gilt als aus
+# ruhe_pruefen_s = 120           # ausgeschaltete Extruder nur so oft und nur mit einem Signal prüfen
+#                                # (Abfragen auf stehende Extruder dauern bei PM-QUALITY bis ~30 s)
 # aktuell_min = 1                # je Runde höchstens so weit zurück; Älteres holt der Nachlader im Hintergrund
 #                                # (PM-QUALITY braucht ~60 ms je Wert und bricht Anfragen nach ~30 s ab)
 # fenster_min = 5                # Nachholen in Stücken dieser Länge

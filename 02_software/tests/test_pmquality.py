@@ -236,7 +236,7 @@ def test_messen_zeigt_zeiten_und_abstand(tmp_path):
     text = "\n".join(zeilen)
     assert "Anmelden (Token)" in text and "Datenpunkte von B42" in text
     assert "1 je   5.0 s" in text                        # die Fake-API liefert alle 5 s einen Wert
-    assert "t2      DB_TMP_T_IST2: mehrdeutig" in text and "2. Runde (1 Extruder" in text
+    assert "t2      DB_TMP_T_IST2: mehrdeutig" in text and "Runde 2 (1 Extruder" in text
     sofort = []
     s.messen("17469", ausgabe=sofort.append)
     assert sofort[0].startswith("PM-QUALITY") and any("Werte in 2 min" in z for z in sofort)
@@ -286,8 +286,8 @@ def test_zyklischer_datenpunkt_und_serverfehler_bremsen_nicht(tmp_path):
     n = sum("cyclic-497" in str(u) for u in fake.anfragen)
     s.einmal(JETZT + dt.timedelta(seconds=10))                    # Hub pausiert: kein neuer Versuch
     assert sum("cyclic-497" in str(u) for u in fake.anfragen) == n
-    s.nachholen()                                                 # Hub-Lücke mit HTTP 500 wird verworfen
-    assert s.speicher.offen_s() == 0
+    s.nachholen()                    # nachgeholt wird nur bei Kanälen mit Werten; Hub (nur Fehler) bleibt liegen
+    assert s.speicher.offen_s() == 50 * 60
 
 
 def test_luecken_werden_zusammengefasst(tmp_path):
@@ -350,3 +350,28 @@ def test_standard_haelt_abfragen_klein_und_nachholen_begrenzt(tmp_path):
     sp.luecke_merken("1", "t2", "B", 5, 0, 100)
     sp.luecken_begrenzen(500)
     assert sp.offen_s() == 500
+
+
+def test_ausgeschalteter_extruder_wird_nur_selten_mit_einem_signal_geprueft(tmp_path):
+    """Abfragen auf stehende Extruder dauern bei PM-QUALITY bis ~30 s – sie dürfen die Runde nicht aufhalten."""
+    fake = FakePm()
+    e, s = _sammler(tmp_path, fake, ruhe_pruefen_s=120)
+
+    def aus(req):                                    # Extruder steht: keine Werte
+        if req.url.path.endswith("/data"):
+            fake.anfragen.append(req.url)
+            return httpx.Response(200, json=[])
+        return fake(req)
+    s.klient.s = httpx.Client(transport=httpx.MockTransport(aus))
+    s.einmal(JETZT)
+    daten = [u for u in fake.anfragen if u.path.endswith("/data")]
+    assert daten and all("/11/" in u.path for u in daten)  # nur der Druck
+    assert "17469" in s.aus
+    s.einmal(JETZT + dt.timedelta(seconds=10))
+    assert len([u for u in fake.anfragen if u.path.endswith("/data")]) == len(daten)   # innerhalb 120 s gar nicht
+    # läuft wieder: nach Ablauf prüfen, Druck liefert -> übrige Signale in derselben Runde
+    s.klient.s = httpx.Client(transport=httpx.MockTransport(fake))
+    s._ruhig_geprueft["17469"] = 0
+    n = s.einmal(JETZT + dt.timedelta(seconds=20))["17469"]
+    assert n > 0 and "17469" not in s.aus
+    assert {x["kanal"] for x in s.speicher.staende() if x["letzte_zeit"]} >= {"druck", "t1", "zyklus", "status"}

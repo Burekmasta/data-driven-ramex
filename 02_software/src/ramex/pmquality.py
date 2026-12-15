@@ -76,6 +76,8 @@ class PmEinstellungen:
     timeout_s: float = 90.0                  # so lange auf eine Antwort warten (PM-QUALITY ist teils sehr langsam)
     fehler_pause_s: int = 600                # Signal mit Serverfehler so lange auslassen (bremst sonst jede Runde)
     zeitstempel: str = "utc"                 # Zeitstempel ohne Zeitzone von PM-QUALITY: "utc" oder "lokal"
+    ruhe_min: float = 5.0                    # so lange kein neuer Wert -> Extruder gilt als aus
+    ruhe_pruefen_s: int = 120                # ausgeschaltete Extruder nur so oft prüfen, und nur mit einem Signal
     aktuell_min: float = 1.0                 # je Runde höchstens so weit zurück; Älteres holt der Nachlader
                                              # (PM-QUALITY braucht ~60 ms je Wert: 1 min bei 1 Hz ≈ 4 s)
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
@@ -117,6 +119,7 @@ class PmEinstellungen:
             parallel=max(1, min(32, int(d.get("parallel", 4)))), timeout_s=max(5.0, float(d.get("timeout_s", 90))),
             fehler_pause_s=max(0, int(d.get("fehler_pause_s", 600))),
             zeitstempel="lokal" if str(d.get("zeitstempel", "utc")).lower() == "lokal" else "utc",
+            ruhe_min=max(0.5, float(d.get("ruhe_min", 5))), ruhe_pruefen_s=max(10, int(d.get("ruhe_pruefen_s", 120))),
             aktuell_min=max(0.25, float(d.get("aktuell_min", 1))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
             live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
@@ -375,12 +378,23 @@ class Speicher:
                 c.execute("DELETE FROM luecke")
                 c.executemany("INSERT INTO luecke VALUES (?, ?, ?, ?, ?, ?)", neu)
 
-    def naechste_luecke(self) -> dict[str, Any] | None:
-        """Die jüngste offene Lücke (was zuletzt fehlte, ist am interessantesten)."""
+    def naechste_luecke(self, aktiv_seit: float | None = None) -> dict[str, Any] | None:
+        """Die jüngste offene Lücke (was zuletzt fehlte, ist am interessantesten). Mit aktiv_seit nur Lücken von
+        Kanälen, die seitdem Werte geliefert haben – Abfragen auf ausgeschaltete Extruder sind bei PM-QUALITY
+        langsam und meist leer."""
         with self._c() as c:
             c.row_factory = sqlite3.Row
-            r = c.execute("SELECT * FROM luecke ORDER BY bis DESC LIMIT 1").fetchone()
+            if aktiv_seit is None:
+                r = c.execute("SELECT * FROM luecke ORDER BY bis DESC LIMIT 1").fetchone()
+            else:
+                r = c.execute("SELECT l.* FROM luecke l JOIN stand s ON s.maschine = l.maschine AND s.kanal = l.kanal "
+                              "WHERE s.letzte_zeit >= ? ORDER BY l.bis DESC LIMIT 1", (aktiv_seit,)).fetchone()
             return dict(r) if r else None
+
+    def letzter_wert(self, maschine: str) -> float | None:
+        """Zeit des jüngsten Werts über alle Kanäle der Maschine."""
+        with self._c() as c:
+            return c.execute("SELECT MAX(letzte_zeit) FROM stand WHERE maschine = ?", (maschine,)).fetchone()[0]
 
     def luecke_kuerzen(self, maschine: str, kanal: str, von: float, neues_bis: float) -> None:
         with self._c() as c:
@@ -478,6 +492,8 @@ class Sammler:
         self._lock = threading.Lock()                      # schützt _sperren und die Einheiten-Liste
         self._sperren: dict[str, threading.Lock] = {}      # je Maschine: Charge/Datenpunkte nur einmal suchen
         self._pause: dict[tuple[str, str], float] = {}     # (Maschine, Kanal) -> nach Serverfehler auslassen bis
+        self._ruhig_geprueft: dict[str, float] = {}        # ausgeschalteter Extruder -> zuletzt geprüft
+        self.aus: set[str] = set()                         # Extruder ohne aktuelle Werte (gilt als aus)
         self._stopp = threading.Event()
         self.letzter_lauf: dict[str, Any] = {}
 
@@ -551,6 +567,7 @@ class Sammler:
         neuer Rasterwerte oder den Fehler zurück. nachholen=True holt danach auch alle Lücken (Befehlszeile/Test)."""
         from concurrent.futures import ThreadPoolExecutor
         ende = jetzt or dt.datetime.now(dt.timezone.utc)
+        self._bezug = ende.timestamp()           # "jetzt" für nachholen (Tests rechnen mit fester Zeit)
         t0 = time.time()
         ergebnis: dict[str, Any] = {}
         maschinen = list(self._maschinen())
@@ -564,7 +581,12 @@ class Sammler:
                     log.warning("PM-QUALITY %s: %s", m, ex)
                     ergebnis[m] = f"Fehler: {ex}"
                     continue
-                jobs[m] = [pool.submit(self._kanal, m, batch, k, p, ende) for k, p in auftraege]
+                if self._auswahl(m, ende, self.e.ruhe_pruefen_s) == "alle":
+                    jobs[m] = [pool.submit(self._kanal, m, batch, k, p, ende) for k, p in auftraege]
+                elif self._auswahl(m, ende, self.e.ruhe_pruefen_s, merken=True) == "pruefen":
+                    jobs[m] = [pool.submit(self._pruefen, m, batch, auftraege, ende)]
+                else:
+                    jobs[m] = []
             for m, fs in jobs.items():
                 n, fehler = 0, None
                 for f in fs:
@@ -618,11 +640,10 @@ class Sammler:
             return 0                                       # Serverfehler vor kurzem: nicht jede Runde wieder warten
         st = self.speicher.stand(maschine, kanal) or {}
         r = self.e.raster_s
-        if st.get("letzte_zeit"):
-            # ab Beginn des letzten Rasterfelds (auch nach Chargenwechsel – so entsteht keine Lücke)
-            start = st["letzte_zeit"] // r * r
-        elif st.get("geholt_bis"):         # schon abgefragt, aber (noch) keine Werte – nicht nochmal als Lücke
-            start = st["geholt_bis"] // r * r
+        if st.get("letzte_zeit") or st.get("geholt_bis"):
+            # ab Beginn des Rasterfelds mit dem letzten Wert bzw. bis wohin schon gefragt wurde (auch ohne Werte,
+            # auch nach Chargenwechsel) – so entstehen keine doppelten Lücken
+            start = max(st.get("letzte_zeit") or 0, st.get("geholt_bis") or 0) // r * r
         else:
             start = (ende - dt.timedelta(hours=self.e.nachladen_h)).timestamp()
         start = max(start, (ende - dt.timedelta(hours=self.e.max_luecke_h)).timestamp())
@@ -644,8 +665,48 @@ class Sammler:
                                   geholt_bis=ende.timestamp())
         return n
 
+    def ist_aus(self, maschine: str, jetzt: float | None = None) -> bool:
+        letzte = self.speicher.letzter_wert(maschine)
+        return not letzte or letzte < (jetzt or time.time()) - self.e.ruhe_min * 60
+
+    def _auswahl(self, maschine: str, ende: dt.datetime, abstand_s: float, merken: bool = False) -> str:
+        """"alle" (Extruder läuft), "pruefen" (aus, aber wieder dran: ein Signal fragen) oder "nichts"."""
+        if not self.ist_aus(maschine, ende.timestamp()):
+            self.aus.discard(maschine)
+            return "alle"
+        self.aus.add(maschine)
+        if time.time() - self._ruhig_geprueft.get(maschine, 0) < abstand_s:
+            return "nichts"
+        if merken:
+            self._ruhig_geprueft[maschine] = time.time()
+        return "pruefen"
+
+    def _pruefen(self, maschine: str, batch: str, auftraege: list[tuple[str, Any]], ende: dt.datetime) -> int:
+        """Ausgeschalteter Extruder: erst ein Signal (Druck). Kommen Werte, die übrigen sofort hinterher."""
+        if not auftraege:
+            return 0
+        erster = next((a for a in auftraege if a[0] == "druck"), auftraege[0])
+        n = self._kanal(maschine, batch, erster[0], erster[1], ende)
+        rest = [a for a in auftraege if a is not erster]
+        if not n or not rest:
+            return n
+        self.aus.discard(maschine)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(rest), thread_name_prefix="pm-wieder") as ex:
+            fs = [ex.submit(self._kanal, maschine, batch, k, p, ende) for k, p in rest]
+            for f in fs:
+                try:
+                    n += f.result()
+                except Exception as fehler:          # Fehler steht im Stand des Kanals; die anderen zählen
+                    log.warning("PM-QUALITY %s: %s", maschine, fehler)
+        return n
+
     def _maschine(self, maschine: str, ende: dt.datetime, parallel: bool = False) -> int:
         batch, auftraege = self._vorbereiten(maschine)
+        if parallel:                       # Live: ausgeschalteter Extruder höchstens alle 10 s ein Signal
+            art = self._auswahl(maschine, ende, 10, merken=True)
+            if art != "alle":
+                return self._pruefen(maschine, batch, auftraege, ende) if art == "pruefen" else 0
         if parallel and len(auftraege) > 1:  # Live: alle Signale gleichzeitig, damit ein Takt unter einer Sekunde bleibt
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=len(auftraege), thread_name_prefix="pm-live") as ex:
@@ -715,6 +776,16 @@ class Sammler:
                 text += "  keine Werte in den letzten 2 min"
                 zeitprobe = zeitprobe or (kanal, ids[0])
             zeilen.append(text + hinweis)
+        druck = waehle_punkt(punkte.get("DB_PROZ_DR_IST_MAX", []))
+        if len(druck) == 1:
+            # Hängt die Dauer an der Zahl der Werte? Das entscheidet, ob der Sekundentakt klappt.
+            for sek in (5, 30):
+                t0 = time.perf_counter()
+                try:
+                    n = len(self.klient.daten(batch, druck[0], jetzt - dt.timedelta(seconds=sek), jetzt))
+                    zeilen.append(f"{'druck letzte ' + str(sek) + ' s':<34} {time.perf_counter() - t0:5.2f} s  {n:4d} Werte")
+                except Exception as ex:
+                    zeilen.append(f"{'druck letzte ' + str(sek) + ' s':<34} FEHLER nach {time.perf_counter() - t0:5.2f} s: {ex}")
         if zeitprobe:
             # Kommen Werte, nur nicht "jetzt"? Weiter Fenster: 6 h zurück bis 3 h voraus (Zeitzonen-Fehler)
             kanal, punkt = zeitprobe
@@ -740,15 +811,18 @@ class Sammler:
                     zeilen.append(f"  -> neuester Wert ist {ab / 3600:.1f} h alt: PM-QUALITY hat keine aktuellen Werte "
                                   "(oder Zeitzone um diese Spanne verschoben)")
         for nr in (1, 2):
-            ausgabe(f"{nr}. Runde über alle Extruder läuft …" + (" (laufender Betrieb: nur das Neue)" if nr == 2 else ""))
+            ausgabe(f"Runde {nr} über alle Extruder läuft …" + (" (laufender Betrieb: nur das Neue)" if nr == 2 else ""))
             t0 = time.perf_counter()
             erg = self.einmal()
             for m, v in erg.items():
                 if isinstance(v, str):
                     zeilen.append(f"  {self.hinweise.get(m, m)} ({m}): {v}")
             ok = sum(1 for v in erg.values() if not isinstance(v, str))
-            zeilen.append(f"{nr}. Runde ({len(erg)} Extruder, {self.e.parallel} parallel) "
+            zeilen.append(f"Runde {nr} ({len(erg)} Extruder, {self.e.parallel} parallel): "
                           f"{time.perf_counter() - t0:5.2f} s – {ok} ohne Fehler")
+            if self.aus:
+                zeilen.append(f"  gelten als aus (nur alle {self.e.ruhe_pruefen_s} s ein Signal geprüft): "
+                              + ", ".join(sorted(self.hinweise.get(m, m) for m in self.aus)))
         zeilen.append(f"Noch nachzuholen: {self.speicher.offen_s() / 3600:.1f} h (alle Kanäle zusammen)")
         return zeilen
 
@@ -783,7 +857,7 @@ class Sammler:
         anfragen = 0
         fenster = self.e.fenster_min * 60
         while not self._stopp.is_set() and (max_anfragen is None or anfragen < max_anfragen):
-            g = self.speicher.naechste_luecke()
+            g = self.speicher.naechste_luecke(aktiv_seit=getattr(self, "_bezug", time.time()) - self.e.ruhe_min * 60)
             if g is None:
                 break
             von = max(g["von"], g["bis"] - fenster)
