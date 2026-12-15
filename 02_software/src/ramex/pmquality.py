@@ -74,6 +74,8 @@ class PmEinstellungen:
     intervall_s: int = 10
     parallel: int = 4                        # gleichzeitige Anfragen an PM-QUALITY (Sammler)
     timeout_s: float = 90.0                  # so lange auf eine Antwort warten (PM-QUALITY ist teils sehr langsam)
+    fehler_pause_s: int = 600                # Signal mit Serverfehler so lange auslassen (bremst sonst jede Runde)
+    zeitstempel: str = "utc"                 # Zeitstempel ohne Zeitzone von PM-QUALITY: "utc" oder "lokal"
     aktuell_min: float = 10.0                # je Runde höchstens so weit zurück; Älteres holt der Nachlader
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
     live_nachlauf_s: float = 20.0            # so lange nach dem letzten Seitenabruf weiter live abfragen
@@ -112,6 +114,8 @@ class PmEinstellungen:
             speicher=pfad(d.get("speicher"), "prozessdaten.sqlite3") or Path("prozessdaten.sqlite3"),
             intervall_s=max(2, int(d.get("intervall_s", 10))), nachladen_h=float(d.get("nachladen_h", 24)),
             parallel=max(1, min(32, int(d.get("parallel", 4)))), timeout_s=max(5.0, float(d.get("timeout_s", 90))),
+            fehler_pause_s=max(0, int(d.get("fehler_pause_s", 600))),
+            zeitstempel="lokal" if str(d.get("zeitstempel", "utc")).lower() == "lokal" else "utc",
             aktuell_min=max(1.0, float(d.get("aktuell_min", 10))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
             live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
@@ -198,20 +202,36 @@ class PmKlient:
     def datenpunkte(self, batch: str) -> list[dict[str, Any]]:
         return self.get(f"/pmquality/batches/{batch}/datapoints")
 
-    def daten(self, batch: str, punkt: Any, von: dt.datetime, bis: dt.datetime) -> list[tuple[float, float]]:
-        """(Unix-Zeit UTC, Wert) im Zeitraum, alle Seiten; bei sehr vielen Werten Fenster halbieren."""
-        out: list[tuple[float, float]] = []
+    def daten_roh(self, batch: str, punkt: Any, von: dt.datetime, bis: dt.datetime) -> list[dict[str, Any]]:
+        """Alle Zeilen der API im Zeitraum (alle Seiten), unverändert."""
+        out: list[dict[str, Any]] = []
         for seite in range(1, 51):
             rows = self.get(f"/pmquality/batches/{batch}/datapoints/{punkt}/data",
                             {"From": _stempel(von), "To": _stempel(bis), "PageSize": SEITE, "PageNumber": seite})
-            for r in rows:
-                t, w = _zeit(r.get("timestamp")), _zahl(r.get("value"))
-                if t is not None and w is not None:
-                    out.append((t, w))
+            out += rows
             if len(rows) < SEITE:
                 return out
             time.sleep(self.e.pause_s)
         raise PmFehler("mehr als 50 Seiten – fenster_min verkleinern")
+
+    def daten(self, batch: str, punkt: Any, von: dt.datetime, bis: dt.datetime) -> list[tuple[float, float]]:
+        """(Unix-Zeit UTC, Wert) im Zeitraum, alle Seiten."""
+        out: list[tuple[float, float]] = []
+        for r in self.daten_roh(batch, punkt, von, bis):
+            t, w = _zeit(feld(r, "timestamp"), self.e.zeitstempel == "lokal"), _zahl(feld(r, "value"))
+            if t is not None and w is not None:
+                out.append((t, w))
+        return out
+
+
+def waehle_punkt(ids: list[Any]) -> list[Any]:
+    """Gibt es ein Signal doppelt (z. B. "cyclic-496" je Zyklus und zeitbasiert), den zeitbasierten nehmen –
+    zyklische Datenpunkte beantwortet PM-QUALITY über diese Schnittstelle nicht (HTTP 500 nach 30 s)."""
+    if len(ids) > 1:
+        zeit = [i for i in ids if not str(i).lower().startswith("cyclic")]
+        if len(zeit) == 1:
+            return zeit
+    return list(ids)
 
 
 def _stempel(t: dt.datetime) -> str:
@@ -275,7 +295,8 @@ def _liste(x: Any) -> list[dict[str, Any]]:
     return []
 
 
-def _zeit(s: Any) -> float | None:
+def _zeit(s: Any, lokal: bool = False) -> float | None:
+    """Zeitstempel der API -> Unix-Zeit. Ohne Zeitzone: UTC, oder Ortszeit des Rechners (zeitstempel = "lokal")."""
     if not s:
         return None
     try:
@@ -283,7 +304,7 @@ def _zeit(s: Any) -> float | None:
     except ValueError:
         return None
     if t.tzinfo is None:
-        t = t.replace(tzinfo=dt.timezone.utc)
+        t = t.astimezone() if lokal else t.replace(tzinfo=dt.timezone.utc)
     return t.timestamp()
 
 
@@ -322,13 +343,37 @@ class Speicher:
             spalten = {r[1] for r in c.execute("PRAGMA table_info(stand)")}
             if "geholt_bis" not in spalten:          # bis wann schon abgefragt (auch wenn keine Werte kamen)
                 c.execute("ALTER TABLE stand ADD COLUMN geholt_bis REAL")
+            self.luecken_aufraeumen(c)
 
     # -- Lücken: Zeiträume, die der Nachlader noch holen muss
     def luecke_merken(self, maschine: str, kanal: str, batch: str, punkt: Any, von: float, bis: float) -> None:
-        if bis > von:
-            with self._c() as c:
-                c.execute("INSERT OR REPLACE INTO luecke VALUES (?, ?, ?, ?, ?, ?)",
-                          (maschine, kanal, batch, str(punkt), von, bis))
+        """Lücke merken; überlappende Lücken desselben Kanals werden zu einer zusammengefasst."""
+        if bis <= von:
+            return
+        with self._c() as c:
+            alt = c.execute("SELECT von, bis FROM luecke WHERE maschine = ? AND kanal = ? AND von <= ? AND bis >= ?",
+                            (maschine, kanal, bis, von)).fetchall()
+            for v, b in alt:
+                von, bis = min(von, v), max(bis, b)
+            c.execute("DELETE FROM luecke WHERE maschine = ? AND kanal = ? AND von <= ? AND bis >= ?",
+                      (maschine, kanal, bis, von))
+            c.execute("INSERT OR REPLACE INTO luecke VALUES (?, ?, ?, ?, ?, ?)",
+                      (maschine, kanal, batch, str(punkt), von, bis))
+
+    def luecken_aufraeumen(self, verbindung: sqlite3.Connection | None = None) -> None:
+        """Überlappende Lücken je Kanal zusammenfassen (ältere Versionen haben sie mehrfach angelegt)."""
+        with (verbindung or self._c()) as c:
+            zeilen = c.execute("SELECT maschine, kanal, batch, punkt, von, bis FROM luecke "
+                               "ORDER BY maschine, kanal, von").fetchall()
+            neu: list[list[Any]] = []
+            for z in zeilen:
+                if neu and neu[-1][0] == z[0] and neu[-1][1] == z[1] and z[4] <= neu[-1][5]:
+                    neu[-1][5] = max(neu[-1][5], z[5])
+                else:
+                    neu.append(list(z))
+            if len(neu) < len(zeilen):
+                c.execute("DELETE FROM luecke")
+                c.executemany("INSERT INTO luecke VALUES (?, ?, ?, ?, ?, ?)", neu)
 
     def naechste_luecke(self) -> dict[str, Any] | None:
         """Die jüngste offene Lücke (was zuletzt fehlte, ist am interessantesten)."""
@@ -426,6 +471,7 @@ class Sammler:
         self._batch: dict[str, tuple[float, str]] = {}     # Einheit -> (geprüft um, Batch-ID)
         self._lock = threading.Lock()                      # schützt _sperren und die Einheiten-Liste
         self._sperren: dict[str, threading.Lock] = {}      # je Maschine: Charge/Datenpunkte nur einmal suchen
+        self._pause: dict[tuple[str, str], float] = {}     # (Maschine, Kanal) -> nach Serverfehler auslassen bis
         self._stopp = threading.Event()
         self.letzter_lauf: dict[str, Any] = {}
 
@@ -551,7 +597,7 @@ class Sammler:
                 punkte = self._punkte_fuer(batch)
         auftraege = []
         for adresse, kanal in self.e.signale.items():
-            ids = punkte.get(adresse.upper(), [])
+            ids = waehle_punkt(punkte.get(adresse.upper(), []))
             if len(ids) != 1:
                 self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=None,
                                           fehler="Signal fehlt" if not ids else "Signal mehrdeutig")
@@ -561,6 +607,8 @@ class Sammler:
 
     def _kanal(self, maschine: str, batch: str, kanal: str, punkt: Any, ende: dt.datetime) -> int:
         """Neue Werte eines Kanals – höchstens die letzten aktuell_min Minuten, Älteres wird als Lücke gemerkt."""
+        if self._pause.get((maschine, kanal), 0) > time.time():
+            return 0                                       # Serverfehler vor kurzem: nicht jede Runde wieder warten
         st = self.speicher.stand(maschine, kanal) or {}
         r = self.e.raster_s
         if st.get("letzte_zeit"):
@@ -574,12 +622,16 @@ class Sammler:
         grenze = (ende.timestamp() - self.e.aktuell_min * 60) // r * r
         if start < grenze:
             self.speicher.luecke_merken(maschine, kanal, batch, punkt, start, grenze)
+            self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=None, geholt_bis=grenze,
+                                      fehler=st.get("fehler") or "")
             start = grenze
         try:
             werte = self._holen(batch, punkt, dt.datetime.fromtimestamp(start, dt.timezone.utc), ende)
         except Exception as ex:
+            self._pause[(maschine, kanal)] = time.time() + self.e.fehler_pause_s
             self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=None, fehler=str(ex)[:120])
             raise
+        self._pause.pop((maschine, kanal), None)
         n = self.speicher.schreiben(maschine, kanal, r, werte)
         self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=max((t for t, _ in werte), default=None),
                                   geholt_bis=ende.timestamp())
@@ -632,24 +684,53 @@ class Sammler:
         except Exception:
             return zeilen
         jetzt = dt.datetime.now(dt.timezone.utc)
+        zeitprobe: tuple[str, Any] | None = None
         for adresse, kanal in self.e.signale.items():
-            ids = punkte.get(adresse.upper(), [])
+            alle = punkte.get(adresse.upper(), [])
+            ids = waehle_punkt(alle)
             if len(ids) != 1:
-                zeilen.append(f"{kanal:<7} {adresse}: {'fehlt' if not ids else 'mehrdeutig'}")
+                zeilen.append(f"{kanal:<7} {adresse}: {'fehlt' if not ids else 'mehrdeutig: ' + ', '.join(map(str, ids))}")
                 continue
+            hinweis = f" (von {', '.join(map(str, alle))})" if len(alle) > 1 else ""
             t0 = time.perf_counter()
             try:
                 werte = self.klient.daten(batch, ids[0], jetzt - dt.timedelta(minutes=2), jetzt)
             except Exception as ex:
-                zeilen.append(f"{kanal + ' letzte 2 min':<34} FEHLER nach {time.perf_counter() - t0:5.2f} s: {ex}")
+                zeilen.append(f"{kanal + ' [' + str(ids[0]) + ']':<34} FEHLER nach {time.perf_counter() - t0:5.2f} s: "
+                              f"{ex}{hinweis}")
                 continue
-            text = f"{kanal + ' letzte 2 min':<34} {time.perf_counter() - t0:5.2f} s"
+            text = f"{kanal + ' [' + str(ids[0]) + ']':<34} {time.perf_counter() - t0:5.2f} s"
             if werte:
                 alter = jetzt.timestamp() - max(t for t, _ in werte)
-                text += f"  {len(werte):4d} Werte = 1 je {120 / len(werte):5.1f} s, neuester vor {alter:6.0f} s"
+                text += f"  {len(werte):4d} Werte in 2 min = 1 je {120 / len(werte):5.1f} s, neuester vor {alter:6.0f} s"
             else:
                 text += "  keine Werte in den letzten 2 min"
-            zeilen.append(text)
+                zeitprobe = zeitprobe or (kanal, ids[0])
+            zeilen.append(text + hinweis)
+        if zeitprobe:
+            # Kommen Werte, nur nicht "jetzt"? Weiter Fenster: 6 h zurück bis 3 h voraus (Zeitzonen-Fehler)
+            kanal, punkt = zeitprobe
+            try:
+                roh = self.klient.daten_roh(batch, punkt, jetzt - dt.timedelta(hours=6), jetzt + dt.timedelta(hours=3))
+            except Exception as ex:
+                zeilen.append(f"Zeitprobe {kanal}: FEHLER {ex}")
+                roh = None
+            if roh is not None and not roh:
+                zeilen.append(f"Zeitprobe {kanal}: auch in den letzten 6 h keine Werte – Maschine steht, oder "
+                              "PM-QUALITY speichert nur bei Änderung")
+            elif roh:
+                zeiten = [(feld(r, "timestamp"), _zeit(feld(r, "timestamp"), self.e.zeitstempel == "lokal"))
+                          for r in roh]
+                zeiten = [z for z in zeiten if z[1] is not None]
+                neu_txt, neu_t = max(zeiten, key=lambda z: z[1])
+                ab = jetzt.timestamp() - neu_t
+                zeilen.append(f"Zeitprobe {kanal}: {len(roh)} Werte in −6 h … +3 h, neuester Zeitstempel "
+                              f"\"{neu_txt}\" = vor {ab:.0f} s")
+                if ab < -120:
+                    zeilen.append("  -> neuester Wert liegt in der ZUKUNFT: Zeitzone falsch (lokale Zeit als UTC?)")
+                elif ab > 1800:
+                    zeilen.append(f"  -> neuester Wert ist {ab / 3600:.1f} h alt: PM-QUALITY hat keine aktuellen Werte "
+                                  "(oder Zeitzone um diese Spanne verschoben)")
         ausgabe("Ganze Runde über alle Extruder läuft …")
         t0 = time.perf_counter()
         erg = self.einmal()
@@ -687,7 +768,7 @@ class Sammler:
                                           dt.datetime.fromtimestamp(g["bis"], dt.timezone.utc))
             except PmFehler as ex:
                 log.warning("PM-QUALITY nachholen %s/%s: %s", g["maschine"], g["kanal"], ex)
-                if "HTTP 404" in str(ex) or "HTTP 400" in str(ex):     # Charge/Signal gibt es nicht mehr
+                if any(f"HTTP {c}" in str(ex) for c in (400, 404, 500)):   # Signal so nicht abrufbar
                     self.speicher.luecke_kuerzen(g["maschine"], g["kanal"], g["von"], g["von"])
                     continue
                 break                                                  # Server gestört: später weiter

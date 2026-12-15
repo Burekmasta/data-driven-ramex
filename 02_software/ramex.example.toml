@@ -87,6 +87,8 @@ quelle = ""
 # intervall_s = 10               # alle Extruder je Runde: nur die letzten Minuten, mehrere Anfragen gleichzeitig
 # parallel = 4                   # gleichzeitige Anfragen an PM-QUALITY (weniger = Server schonen)
 # timeout_s = 90                 # so lange auf eine Antwort warten
+# fehler_pause_s = 600           # Signal nach Serverfehler (HTTP 500) so lange auslassen
+# zeitstempel = "utc"            # "lokal", falls --messen meldet, dass die Werte in der Zukunft liegen
 # aktuell_min = 10               # je Runde höchstens so weit zurück; Älteres holt der Nachlader im Hintergrund
 # live_takt_s = 1                # der gerade angezeigte Extruder zusätzlich jede Sekunde (nur solange die Seite offen ist)
 # batch_pruefen_s = 300          # so oft nach einer neuen Charge (Batch) suchen

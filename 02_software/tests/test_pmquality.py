@@ -238,7 +238,7 @@ def test_messen_zeigt_zeiten_und_abstand(tmp_path):
     assert "t2      DB_TMP_T_IST2: mehrdeutig" in text and "Ganze Runde (1 Extruder" in text
     sofort = []
     s.messen("17469", ausgabe=sofort.append)
-    assert sofort[0].startswith("PM-QUALITY") and any("letzte 2 min" in z and "Werte" in z for z in sofort)
+    assert sofort[0].startswith("PM-QUALITY") and any("Werte in 2 min" in z for z in sofort)
     # Zeitformat wie in den bewährten Skripten
     assert any(u.params.get("From", "").endswith("Z") and "." in u.params["From"] for u in fake.anfragen)
 
@@ -258,3 +258,75 @@ def test_signal_ohne_werte_erzeugt_keine_neuen_luecken(tmp_path):
     for i in range(1, 4):
         s.einmal(JETZT + dt.timedelta(seconds=10 * i))
     assert s.speicher.offen_s() == offen          # weitere Runden legen keine Lücken an
+
+
+def test_zyklischer_datenpunkt_und_serverfehler_bremsen_nicht(tmp_path):
+    """Wie am echten Server: Signal doppelt (zeitbasiert + cyclic-…), cyclic antwortet nach 30 s mit HTTP 500."""
+    from ramex.pmquality import waehle_punkt
+    assert waehle_punkt([11, "cyclic-496"]) == [11] and waehle_punkt(["cyclic-1", "cyclic-2"]) == ["cyclic-1", "cyclic-2"]
+    fake = FakePm()
+    e, s = _sammler(tmp_path, fake)
+    punkte = PUNKTE + [{"id": "cyclic-496", "address": "PLC/DB_PROZ_DR_IST_MAX"},
+                       {"id": "cyclic-497", "address": "PLC/DB_ROHR_DELTA_Hub"}]
+
+    def antwort(req):
+        if req.url.path.endswith("/datapoints"):
+            fake.anfragen.append(req.url)
+            return httpx.Response(200, json=punkte)
+        if "cyclic-" in req.url.path:
+            fake.anfragen.append(req.url)
+            return httpx.Response(500, text="")
+        return fake(req)
+    s.klient.s = httpx.Client(transport=httpx.MockTransport(antwort))
+    erg = s.einmal(JETZT)
+    assert erg["17469"] == 4 * 60                                 # Druck über den zeitbasierten Punkt 11
+    staende = {x["kanal"]: x for x in s.speicher.staende()}
+    assert "HTTP 500" in staende["hub"]["fehler"]
+    n = sum("cyclic-497" in str(u) for u in fake.anfragen)
+    s.einmal(JETZT + dt.timedelta(seconds=10))                    # Hub pausiert: kein neuer Versuch
+    assert sum("cyclic-497" in str(u) for u in fake.anfragen) == n
+    s.nachholen()                                                 # Hub-Lücke mit HTTP 500 wird verworfen
+    assert s.speicher.offen_s() == 0
+
+
+def test_luecken_werden_zusammengefasst(tmp_path):
+    sp = Speicher(tmp_path / "pm.sqlite3")
+    sp.luecke_merken("1", "t1", "B", 5, 0, 100)
+    sp.luecke_merken("1", "t1", "B", 5, 50, 200)
+    sp.luecke_merken("1", "t1", "B", 5, 10, 150)
+    sp.luecke_merken("1", "t2", "B", 6, 0, 100)
+    assert sp.offen_s() == 300
+    with sp._c() as c:                                             # Altbestand mit Überlappungen
+        c.execute("INSERT INTO luecke VALUES ('2', 't1', 'B', '5', 0, 100)")
+        c.execute("INSERT INTO luecke VALUES ('2', 't1', 'B', '5', 30, 100)")
+    sp.luecken_aufraeumen()
+    assert sp.offen_s() == 400
+
+
+def test_messen_erkennt_zeitzone(tmp_path):
+    """Liefert PM-QUALITY lokale Zeit ohne Zeitzone, liegen die Werte scheinbar in der Zukunft."""
+    fake = FakePm()
+    e, s = _sammler(tmp_path, fake)
+
+    def lokal(req):
+        if req.url.path.endswith("/data") and "From" in req.url.params:
+            von = _iso(req.url.params["From"])
+            bis = _iso(req.url.params["To"])
+            jetzt = dt.datetime.now(UTC)
+            if bis - von < dt.timedelta(hours=1):
+                return httpx.Response(200, json=[])                # "jetzt" (UTC) gibt es nichts
+            t = (jetzt + dt.timedelta(hours=1)).replace(tzinfo=None, microsecond=0)
+            return httpx.Response(200, json=[{"timestamp": t.isoformat(), "value": "350"}])
+        return fake(req)
+    s.klient.s = httpx.Client(transport=httpx.MockTransport(lokal))
+    text = "\n".join(s.messen("17469"))
+    assert "keine Werte in den letzten 2 min" in text and "ZUKUNFT" in text
+
+
+def test_zeitstempel_lokal():
+    from ramex.pmquality import _zeit
+    naiv = "2026-12-15T10:00:00"
+    erwartet = dt.datetime(2026, 12, 15, 10, 0).astimezone().timestamp()
+    assert _zeit(naiv, lokal=True) == erwartet
+    assert _zeit(naiv) == dt.datetime(2026, 12, 15, 10, 0, tzinfo=UTC).timestamp()
+    assert _zeit("2026-12-15T10:00:00Z", lokal=True) == dt.datetime(2026, 12, 15, 10, 0, tzinfo=UTC).timestamp()
