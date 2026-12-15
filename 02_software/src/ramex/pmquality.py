@@ -672,9 +672,10 @@ class Sammler:
             zeilen.append(f"{text:<34} {time.perf_counter() - t0:5.2f} s")
             return erg
 
-        maschine = maschine or next(iter(self._maschinen()), "")
+        maschine = self.maschine_zu(maschine) if maschine else next(iter(self._maschinen()), "")
         if not maschine:
             return ["keine Maschine mit Maschinennummer gefunden"]
+        zeilen.append(f"Extruder {self.hinweise.get(maschine, '')} – Maschinennummer {maschine}")
         try:
             self.klient._token = None
             stoppuhr("Anmelden (Token)", self.klient.token)
@@ -742,6 +743,21 @@ class Sammler:
                       f"{time.perf_counter() - t0:5.2f} s – {ok} ohne Fehler")
         zeilen.append(f"Noch nachzuholen: {self.speicher.offen_s() / 3600:.1f} h (alle Kanäle zusammen)")
         return zeilen
+
+    def maschine_zu(self, text: str) -> str:
+        """Maschinennummer zu einer Eingabe: Maschinennummer, Anlagen-Kürzel (EX13) oder Extrudernummer (13)."""
+        text = str(text).strip()
+        maschinen = list(self._maschinen())
+        if text in maschinen:
+            return text
+        for m in maschinen:
+            if self.hinweise.get(m, "").lower() == text.lower():
+                return m
+        nr = int(text) if text.isdigit() else extrudernummer(text)
+        for m in maschinen:
+            if nr is not None and extrudernummer(self.hinweise.get(m, "")) == nr:
+                return m
+        return text
 
     def _holen(self, batch: str, punkt: Any, von: dt.datetime, bis: dt.datetime) -> list[tuple[float, float]]:
         out: list[tuple[float, float]] = []

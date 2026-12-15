@@ -114,8 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     pd_.add_argument("--einmal", action="store_true", help="nur ein Durchlauf, dann Ergebnis ausgeben")
     pd_.add_argument("--stand", action="store_true", help="Stand je Maschine/Kanal aus dem lokalen Speicher")
     pd_.add_argument("--datenpunkte", metavar="BATCH", help="alle Datenpunkte (Signale) eines Batches auflisten")
-    pd_.add_argument("--messen", nargs="?", const="", metavar="MASCHINENNR",
-                     help="Antwortzeiten von PM-QUALITY und Abstand der Werte messen (Fehlersuche)")
+    pd_.add_argument("--messen", nargs="?", const="", metavar="EXTRUDER",
+                     help="Antwortzeiten von PM-QUALITY und Abstand der Werte messen (Fehlersuche); "
+                          "Extruder als Nummer (13), Kürzel (EX13) oder Maschinennummer")
     pd_.add_argument("--zuordnung", action="store_true",
                      help="je Maschine: PM-Einheit und aktuelle Charge (wie scan_all_extruders.py)")
 

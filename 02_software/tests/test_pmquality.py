@@ -330,3 +330,11 @@ def test_zeitstempel_lokal():
     assert _zeit(naiv, lokal=True) == erwartet
     assert _zeit(naiv) == dt.datetime(2026, 12, 15, 10, 0, tzinfo=UTC).timestamp()
     assert _zeit("2026-12-15T10:00:00Z", lokal=True) == dt.datetime(2026, 12, 15, 10, 0, tzinfo=UTC).timestamp()
+
+
+def test_messen_findet_extruder_ueber_nummer(tmp_path):
+    fake = FakePm()
+    e, s = _sammler(tmp_path, fake)
+    s.hinweise["17469"] = "EX13"
+    assert s.maschine_zu("13") == s.maschine_zu("EX13") == s.maschine_zu("17469") == "17469"
+    assert "Extruder EX13 – Maschinennummer 17469" in s.messen("13")[0]
