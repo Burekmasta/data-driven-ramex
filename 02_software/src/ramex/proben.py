@@ -6,13 +6,14 @@ Anlage, Bereich und Drucker kommen aus den Stammdaten (stammdaten.py).
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from dataclasses import dataclass, field
 
 from . import pruefplan as pp
 from .config import Konfig
 from .db import Repository
-from .labels import DateiDrucker, LabelDaten, drucker_aus_konfig, zpl
+from .labels import DateiDrucker, LabelDaten, drucker_aus_konfig, scan_inhalt, zpl
 from .stammdaten import StammdatenRepo
 
 log = logging.getLogger(__name__)
@@ -77,8 +78,7 @@ def labels_drucken(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, pid: st
     je = anzahl or a.labels_pro_pruefung
     gesamt = 0
     for m in methoden:
-        daten = LabelDaten(pid=pid, pruefmethode=m, teilenummer=probe.get("TEILENUMMER") or "",
-                           charge=probe.get("CHARGE") or "", material=probe.get("MATERIAL") or "", anlage=a.key)
+        daten = label_daten(cfg, probe, m, a.key)
         drucker.drucke(zpl(daten, a.drucker.konfig, je))
         with repo.rx_transaktion() as c:
             repo.label_log(c, pid, m, je, a.drucker.name, benutzer)
@@ -86,7 +86,21 @@ def labels_drucken(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, pid: st
     return gesamt
 
 
-def label_vorschau(repo: Repository, stamm: StammdatenRepo, pid: str) -> list[dict[str, object]]:
+def label_daten(cfg: Konfig | None, probe: dict, pruefmethode: str, anlage: str) -> LabelDaten:
+    """Labeltext + QR-Inhalt (Tastenfolge für die testXpert-Maske dieser Prüfmethode)."""
+    erstellt = probe.get("ERSTELLT_AM")
+    d = LabelDaten(pid=probe["PROBEID"], pruefmethode=pruefmethode, teilenummer=probe.get("TEILENUMMER") or "",
+                   charge=probe.get("CHARGE") or "", material=probe.get("MATERIAL") or "", anlage=anlage,
+                   auftrag=probe.get("AUFTRAG") or "",
+                   verfahren=probe.get("VERFAHREN") or (cfg.verfahren if cfg else "RAM-Ex"),
+                   datum=erstellt.date() if isinstance(erstellt, dt.datetime) else None)
+    if cfg is not None:
+        d.inhalt = scan_inhalt(d, cfg.scan_vorlagen.get(pruefmethode), cfg.scan_tabs, cfg.scan_ende)
+    return d
+
+
+def label_vorschau(repo: Repository, stamm: StammdatenRepo, pid: str,
+                   cfg: Konfig | None = None) -> list[dict[str, object]]:
     """Alle Labels der Probe so, wie sie gedruckt werden (je Prüfauftrag × Labels je Prüfung) – als SVG."""
     from .labels import svg
     probe = repo.probe(pid)
@@ -100,12 +114,11 @@ def label_vorschau(repo: Repository, stamm: StammdatenRepo, pid: str) -> list[di
     je = a.labels_pro_pruefung if a else 1
     out = []
     for p in repo.pruefauftraege(pid):
-        daten = LabelDaten(pid=pid, pruefmethode=p["PRUEFMETHODE"], teilenummer=probe.get("TEILENUMMER") or "",
-                           charge=probe.get("CHARGE") or "", material=probe.get("MATERIAL") or "",
-                           anlage=a.key if a else (probe.get("ANLAGE") or ""),
-                           datum=probe["ERSTELLT_AM"].date() if probe.get("ERSTELLT_AM") else None)
+        daten = label_daten(cfg, probe, p["PRUEFMETHODE"], a.key if a else (probe.get("ANLAGE") or ""))
         bild = svg(daten, dk)
-        out += [{"methode": p["PRUEFMETHODE"], "svg": bild, "nr": i + 1, "von": je} for i in range(min(je, 10))]
+        felder = daten.inhalt.split("\t") if daten.inhalt and daten.inhalt != pid else []
+        out += [{"methode": p["PRUEFMETHODE"], "svg": bild, "nr": i + 1, "von": je, "felder": felder}
+                for i in range(min(je, 10))]
     return out
 
 

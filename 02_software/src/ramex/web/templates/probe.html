@@ -15,12 +15,13 @@
 </dl>
 
 <h2 id="labels">Labels</h2>
-<p class="sek">{{ vorschau | length }} Label{{ 's' if vorschau | length != 1 }} – je Prüfung eins{% if anlage and anlage.labels_pro_pruefung > 1 %} ({{ anlage.labels_pro_pruefung }} Stück){% endif %}, so wie sie aus {{ anlage.drucker.name if anlage and anlage.drucker else "dem Drucker" }} kommen ({{ anlage.drucker.konfig.breite_mm | int if anlage and anlage.drucker else 50 }} × {{ anlage.drucker.konfig.hoehe_mm | int if anlage and anlage.drucker else 30 }} mm). Der QR-Code enthält die Proben-ID und wird im Labor in TestXpert gescannt.</p>
+<p class="sek">{{ vorschau | length }} Label{{ 's' if vorschau | length != 1 }} – je Prüfung eins{% if anlage and anlage.labels_pro_pruefung > 1 %} ({{ anlage.labels_pro_pruefung }} Stück){% endif %}, so wie sie aus {{ anlage.drucker.name if anlage and anlage.drucker else "dem Drucker" }} kommen ({{ anlage.drucker.konfig.breite_mm | int if anlage and anlage.drucker else 50 }} × {{ anlage.drucker.konfig.hoehe_mm | int if anlage and anlage.drucker else 30 }} mm). Der QR-Code wird im Labor in testXpert gescannt: Bei Prüfungen mit hinterlegter Feldfolge füllt ein Scan die ganze Parametermaske (vorher ins erste Feld klicken), sonst trägt er die Proben-ID ein.</p>
 <div class="labels">
   {% for l in vorschau %}
   <figure class="label-karte">
     {{ l.svg }}
-    <figcaption class="sek">{{ l.methode }}{% if l.von > 1 %} · {{ l.nr }}/{{ l.von }}{% endif %}</figcaption>
+    <figcaption class="sek">{{ l.methode }}{% if l.von > 1 %} · {{ l.nr }}/{{ l.von }}{% endif %}
+      {% if l.felder and l.nr == 1 %}<br>Scan füllt: {% for f in l.felder %}<span class="scan-feld">{{ f or "–" }}</span>{% if not loop.last %} ⇥ {% endif %}{% endfor %}{% endif %}</figcaption>
   </figure>
   {% endfor %}
 </div>

@@ -163,6 +163,20 @@ durch das Labor. Dieselbe Übersicht im Browser: Stammdaten → Inbetriebnahme-C
   muss Port 8080 freigeben, sonst fragt Windows beim ersten Start).
 * `watch-starten.bat` → überwacht die Zwick-Exportordner (erst einschalten, wenn der Parallelbetrieb geklärt ist).
 
+## 5b. Label-Code im Labor (testXpert)
+
+Der QR-Code auf dem Flachzug-Label füllt die Maske „Parameter fürs Protokoll“ mit einem Scan: Teilenummer,
+Auftrags-Nr., Werkstoff, Charge, Prüfmethode, Prüfkörper, Verfahren, Probenherstellungsdatum. Prüfer und
+Bemerkung bleiben, wie sie sind. Der Code enthält die Werte mit Tab dazwischen; der Scanner tippt sie wie eine
+Tastatur. Reihenfolge und Felder je Prüfmethode: `[scan]` in der `ramex.toml`.
+
+Einmal am Laborscanner prüfen:
+1. Editor (Notepad) öffnen, Label scannen. Jeder Wert muss in einer eigenen Spalte landen (Tab), „Flachzug“
+   muss mit z, nicht mit y erscheinen. Sonst im Handbuch des Scanners: Tastaturlayout **Deutsch** und
+   **Steuerzeichen/Funktionstasten senden** (Tab) einschalten – meist per Einstellungs-Barcode.
+2. In testXpert die Maske öffnen, in **Teilenummer** klicken, scannen.
+3. Springt Tab auch auf die Häkchen vor den Feldern, `tabs = 2` setzen.
+
 ## 6a. Prozessdaten aus PM-QUALITY
 
 RAMEX liest PM-QUALITY **nur** (REST-API, OAuth2 Client Credentials). Ein Sammler holt im Hintergrund von

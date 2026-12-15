@@ -46,6 +46,11 @@ class Mail:
         return self.empfaenger.get(gruppe, [])
 
 
+def _standard_vorlagen() -> dict[str, list[str]]:
+    from .labels import SCAN_VORLAGEN
+    return {k: list(v) for k, v in SCAN_VORLAGEN.items()}
+
+
 @dataclass
 class Konfig:
     db_url: str
@@ -98,6 +103,10 @@ class Konfig:
     planung_tage_pro_woche: int = 5           # 5 = Mo–Fr, 7 = durchgehend
     planung_tagesbeginn_h: float = 6.0        # Beginn der Frühschicht: 3 Schichten Mo–Fr = Mo 6:00 bis Sa 6:00
     planung_ruestzeit_h: float = 2.0
+    # QR-Code auf dem Label: Tastenfolge je Prüfmethode für die testXpert-Maske ([scan] in der ramex.toml)
+    scan_vorlagen: dict[str, list[str]] = field(default_factory=lambda: _standard_vorlagen())
+    scan_tabs: int = 1                        # Tabs zwischen zwei Feldern
+    scan_ende: str = ""                       # "" | "tab" | "enter" – Taste nach dem letzten Feld
     lager_ablieferung_einheit: str = "meter"  # Menge der Ablieferung aus dem Lager: "meter" oder "stueck"
     # MCP-Schnittstelle (LibreChat): /mcp/ in der Weboberfläche
     mcp_schreiben: bool = False               # Ändern per Chat erlauben (immer mit Vorschau + Bestätigung)
@@ -183,6 +192,15 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
     k.planung_ruestzeit_h = float(pl.get("ruestzeit_h", k.planung_ruestzeit_h))
     k.planung_tagesbeginn_h = float(pl.get("tagesbeginn", k.planung_tagesbeginn_h))
     k.lager_ablieferung_einheit = str(roh.get("lager", {}).get("ablieferung_einheit", "meter"))
+    from .labels import SCAN_VORLAGEN, pruefe_vorlagen
+    sc = roh.get("scan", {})
+    k.scan_vorlagen = {**SCAN_VORLAGEN, **pruefe_vorlagen(sc.get("vorlagen", {}))}
+    if sc.get("aktiv", True) is False:
+        k.scan_vorlagen = {}
+    k.scan_tabs = int(sc.get("tabs", 1))
+    k.scan_ende = str(sc.get("ende", "")).lower()
+    if k.scan_ende not in ("", "tab", "enter"):
+        raise ValueError('[scan] ende muss "", "tab" oder "enter" sein')
     mc = roh.get("mcp", {})
     k.mcp_schreiben = bool(mc.get("schreiben", False))
     k.mcp_schluessel = os.environ.get("RAMEX_MCP_KEY", mc.get("schluessel", ""))

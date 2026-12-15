@@ -1073,3 +1073,4 @@ td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) { .live-punkt { animation: live-puls 2s ease-in-out infinite; } }
 @keyframes live-puls { 50% { opacity: .35; } }
 #live-alter.err { color: var(--err); }
+.scan-feld { font-variant-numeric: tabular-nums; color: var(--text); }

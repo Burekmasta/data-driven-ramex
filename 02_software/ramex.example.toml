@@ -137,6 +137,20 @@ tage_pro_woche = 5        # 5 = Mo–Fr, 7 = durchgehend
 tagesbeginn = 6           # Beginn der Frühschicht
 ruestzeit_h = 2
 
+[scan]
+# QR-Code auf dem Label = Tastenfolge für die Parametermaske in testXpert: Feldwerte, dazwischen Tab.
+# Im Labor ins erste Feld (Teilenummer) klicken, scannen – alle Felder sind gefüllt.
+# Prüfmethoden ohne Vorlage: Code enthält nur die Proben-ID (wie bisher).
+# aktiv = false                  # alle Labels wieder nur mit Proben-ID
+# tabs = 1                       # 2, falls Tab auch die Häkchen vor den Feldern anspringt
+# ende = ""                      # "enter" drückt nach dem letzten Feld Enter (= OK), "tab" springt weiter
+#
+# [scan.vorlagen]                # Reihenfolge wie in der Maske; "" = Feld überspringen (z. B. Prüfer)
+# Platzhalter: {pid} {teilenummer} {auftrag} {material} {charge} {verfahren} {pruefmethode} {datum} {anlage}
+# Flachzug = ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "Flachzug", "Flachzug gestanzt",
+#             "{verfahren}", "", "{datum}", ""]
+# Mit Feld "ProbenID" am Anfang der Maske: Flachzug = ["{pid}", "{teilenummer}", …]
+
 [mcp]
 # MCP-Schnittstelle für LibreChat & Co. unter http://<server>:8080/mcp/  (Anleitung: MCP.md)
 schreiben = false         # true = Ändern per Chat erlauben (immer mit Vorschau und Bestätigung)

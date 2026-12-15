@@ -1,7 +1,9 @@
 """Probenlabels: ein gemeinsames Layout für den Druck (ZPL, Zebra) und die Vorschau im Browser (SVG).
 
-Der QR-Code enthält die Proben-ID. Im Labor wird er in TestXpert in den Parameter "ProbenID" gescannt; damit
-landet die PID in der Exportdatei und der Transfer ordnet die Messung ohne Handeingabe zu.
+Der QR-Code enthält eine Tastenfolge für die Parametermaske in testXpert ("Parameter fürs Protokoll"):
+die Feldwerte, getrennt durch Tab. Der Scanner tippt sie wie eine Tastatur – ein Scan füllt alle Felder.
+Welche Felder in welcher Reihenfolge, steht je Prüfmethode in SCAN_VORLAGEN bzw. [scan] in der ramex.toml;
+ohne Vorlage enthält der Code nur die Proben-ID (Parameter "ProbenID").
 Druck und Vorschau verwenden dieselben Koordinaten – was im Browser zu sehen ist, kommt so aus dem Drucker.
 """
 from __future__ import annotations
@@ -11,7 +13,7 @@ import html
 import socket
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from .config import Drucker as DruckerKonfig
 
@@ -25,6 +27,46 @@ class LabelDaten:
     material: str = ""
     anlage: str = ""
     datum: dt.date | None = None
+    auftrag: str = ""
+    verfahren: str = ""
+    inhalt: str = ""                 # Inhalt des QR-Codes; leer = Proben-ID
+
+
+# Reihenfolge der Felder in der testXpert-Maske; zwischen zwei Einträgen sendet der Scanner Tab.
+# "" = Feld überspringen (bleibt, wie es ist). Platzhalter: siehe scan_inhalt().
+SCAN_VORLAGEN: dict[str, list[str]] = {
+    "Flachzug": ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "Flachzug", "Flachzug gestanzt",
+                 "{verfahren}", "", "{datum}", ""],
+}
+PLATZHALTER = ("pid", "teilenummer", "auftrag", "material", "charge", "verfahren", "pruefmethode", "datum", "anlage")
+
+
+def scan_inhalt(label: LabelDaten, vorlage: list[str] | None, tabs: int = 1, ende: str = "") -> str:
+    """Tastenfolge für den Scanner: Feldwerte mit Tab dazwischen. Ohne Vorlage nur die Proben-ID."""
+    if not vorlage:
+        return label.pid
+    werte = {"pid": label.pid, "teilenummer": label.teilenummer, "auftrag": label.auftrag,
+             "material": label.material, "charge": label.charge, "verfahren": label.verfahren,
+             "pruefmethode": label.pruefmethode, "anlage": label.anlage,
+             "datum": (label.datum or dt.date.today()).strftime("%d.%m.%Y")}
+    felder = [f.format_map(werte).replace("\t", "").replace("\r", "").replace("\n", "") for f in vorlage]
+    return ("\t" * max(1, tabs)).join(felder) + {"": "", "tab": "\t", "enter": "\r"}[ende]
+
+
+def pruefe_vorlagen(vorlagen: dict[str, Any]) -> dict[str, list[str]]:
+    """[scan.vorlagen] aus der ramex.toml prüfen: Liste von Texten, nur bekannte Platzhalter."""
+    import string
+    out = {}
+    for methode, felder in vorlagen.items():
+        if not isinstance(felder, list) or not all(isinstance(f, str) for f in felder):
+            raise ValueError(f"[scan.vorlagen] {methode}: Liste von Texten erwartet")
+        for f in felder:
+            for _, name, _, _ in string.Formatter().parse(f):
+                if name is not None and name not in PLATZHALTER:
+                    raise ValueError(f"[scan.vorlagen] {methode}: unbekannter Platzhalter {{{name}}} "
+                                     f"(möglich: {', '.join(PLATZHALTER)})")
+        out[str(methode)] = list(felder)
+    return out
 
 
 @dataclass
@@ -34,6 +76,7 @@ class Layout:
     qr_x: int
     qr_y: int
     modul: int                       # Kantenlänge eines QR-Moduls in Dots
+    groesse: int = 21                # Module je Seite (QR Version 1 = 21, je Version +4)
     texte: list[tuple[int, int, int, str, bool]] = field(default_factory=list)   # x, y, Höhe, Text, fett
 
 
@@ -41,11 +84,13 @@ def layout(label: LabelDaten, d: DruckerKonfig) -> Layout:
     dpmm = d.dpi / 25.4
     breite, hoehe = round(d.breite_mm * dpmm), round(d.hoehe_mm * dpmm)
     rand = round(2 * dpmm)
-    modul = max(2, min(6, int(hoehe * 0.5 / 21)))      # QR Version 1 = 21 Module
-    text_x = rand + 21 * modul + rand
+    n = qr_groesse(label.inhalt or label.pid)
+    # kurzer Code (nur PID) halb so hoch wie das Label, langer Code (Tastenfolge) so hoch wie möglich
+    modul = max(2, min(6, int(hoehe * 0.5 / n) if n <= 25 else (hoehe - 2 * rand) // n))
+    text_x = rand + n * modul + rand
     gross, klein = round(hoehe * 0.15), round(hoehe * 0.09)
     datum = (label.datum or dt.date.today()).strftime("%d.%m.%Y")
-    lay = Layout(breite, hoehe, rand, rand, modul)
+    lay = Layout(breite, hoehe, rand, rand, modul, n)
     lay.texte.append((text_x, rand, gross, label.pid, True))
     y = rand + gross + round(klein * 0.6)
     for zeile, fett in ((label.pruefmethode, True),
@@ -59,15 +104,16 @@ def layout(label: LabelDaten, d: DruckerKonfig) -> Layout:
 
 
 def _feld(text: str) -> str:
-    """ZPL-Feldinhalt escapen (mit ^FH\\): Steuerzeichen ^ ~ \\ als Hex."""
-    return text.replace("\\", "\\5C").replace("^", "\\5E").replace("~", "\\7E")
+    """ZPL-Feldinhalt escapen (mit ^FH\\): ^ ~ \\ und Steuerzeichen (Tab, Enter) als Hex."""
+    text = text.replace("\\", "\\5C").replace("^", "\\5E").replace("~", "\\7E")
+    return "".join(f"\\{ord(c):02X}" if ord(c) < 32 else c for c in text)
 
 
 def zpl(label: LabelDaten, d: DruckerKonfig, anzahl: int = 1) -> str:
     lay = layout(label, d)
     teile = ["^XA", "^CI28", f"^PW{lay.breite}", f"^LL{lay.hoehe}", "^LH0,0",
              # QR-Code, Fehlerkorrektur M, automatische Kodierung
-             f"^FO{lay.qr_x},{lay.qr_y}^BQN,2,{lay.modul}^FH\\^FDMA,{_feld(label.pid)}^FS"]
+             f"^FO{lay.qr_x},{lay.qr_y}^BQN,2,{lay.modul}^FH\\^FDMA,{_feld(label.inhalt or label.pid)}^FS"]
     for x, y, h, text, fett in lay.texte:
         breite = lay.breite - x - lay.qr_x
         teile.append(f"^FO{x},{y}^A0N,{h},{h}^FB{breite},1,0,L^FH\\^FD{_feld(text)}^FS")
@@ -75,13 +121,23 @@ def zpl(label: LabelDaten, d: DruckerKonfig, anzahl: int = 1) -> str:
     return "\n".join(teile) + "\n"
 
 
-def _qr_module(text: str) -> list[list[bool]] | None:
+def _qr(text: str):
     try:
         import segno
     except ImportError:
         return None
-    q = segno.make(text, error="m", micro=False)
-    return [[bool(v) for v in zeile] for zeile in q.matrix]
+    # wie der Zebra-Drucker: Fehlerkorrektur M, kleinste passende Version
+    return segno.make(text, error="m", micro=False, boost_error=False)
+
+
+def qr_groesse(text: str) -> int:
+    q = _qr(text)
+    return q.symbol_size(border=0)[0] if q else 21 + 4 * max(0, (len(text) - 14) // 16)
+
+
+def _qr_module(text: str) -> list[list[bool]] | None:
+    q = _qr(text)
+    return [[bool(v) for v in zeile] for zeile in q.matrix] if q else None
 
 
 def svg(label: LabelDaten, d: DruckerKonfig) -> str:
@@ -90,14 +146,14 @@ def svg(label: LabelDaten, d: DruckerKonfig) -> str:
     teile = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {lay.breite} {lay.hoehe}" class="label-svg" '
              f'role="img" aria-label="Label {html.escape(label.pid)} {html.escape(label.pruefmethode)}">',
              f'<rect width="{lay.breite}" height="{lay.hoehe}" rx="10" fill="#fff"/>']
-    matrix = _qr_module(label.pid)
+    matrix = _qr_module(label.inhalt or label.pid)
     if matrix:
         m = lay.modul
         pfad = "".join(f"M{lay.qr_x + c * m},{lay.qr_y + r * m}h{m}v{m}h-{m}z"
                        for r, zeile in enumerate(matrix) for c, v in enumerate(zeile) if v)
         teile.append(f'<path d="{pfad}" fill="#000"/>')
     else:
-        g = 21 * lay.modul
+        g = lay.groesse * lay.modul
         teile.append(f'<rect x="{lay.qr_x}" y="{lay.qr_y}" width="{g}" height="{g}" fill="none" stroke="#000" '
                      f'stroke-dasharray="6 4"/><text x="{lay.qr_x + g / 2}" y="{lay.qr_y + g / 2}" font-size="16" '
                      f'text-anchor="middle" fill="#000">QR</text>')

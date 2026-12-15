@@ -404,7 +404,7 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
             raise HTTPException(404, f"Proben-ID {pid} ist nicht registriert")
         from ..proben import label_vorschau
         from markupsafe import Markup
-        vorschau = [{**v, "svg": Markup(v["svg"])} for v in label_vorschau(repo, stamm, pid)]
+        vorschau = [{**v, "svg": Markup(v["svg"])} for v in label_vorschau(repo, stamm, pid, cfg)]
         from ..messwerte import messwerte_probe
         try:
             bloecke = messwerte_probe(repo.engine, pid,
