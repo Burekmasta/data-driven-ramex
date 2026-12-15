@@ -91,6 +91,11 @@ class Spalte:
     einheit: str
     grenze_min: float | None = None
     grenze_max: float | None = None
+    grenze_einzel: float | None = None         # SINGLEMIN: kein Einzelwert darunter
+
+    @property
+    def einzel(self) -> str:
+        return "" if self.grenze_einzel is None else f"Einzel ≥ {runden(self.grenze_einzel)}"
 
     @property
     def grenzen(self) -> str:
@@ -106,6 +111,9 @@ class Spalte:
         return x is not None and ((self.grenze_min is not None and x < self.grenze_min)
                                   or (self.grenze_max is not None and x > self.grenze_max))
 
+    def unter_einzel(self, x: float | None) -> bool:
+        return x is not None and self.grenze_einzel is not None and x < self.grenze_einzel
+
 
 @dataclass
 class Block:
@@ -114,6 +122,7 @@ class Block:
     spalten: list[Spalte]
     zeilen: list[dict[str, Any]]               # Kopf + {key: float|None}
     mittel: dict[str, float | None] = field(default_factory=dict)
+    bilder: dict[str, str] = field(default_factory=dict)    # je Spalte ein kleines SVG-Diagramm
 
 
 def _vorhandene(engine: Engine, tabelle: str) -> set[str]:
@@ -128,14 +137,15 @@ def _mittel(werte: list[float | None]) -> float | None:
     return sum(w) / len(w) if w else None
 
 
-def _grenzen(spec: dict[str, Any] | None, praefix: str | None) -> tuple[float | None, float | None]:
+def _grenzen(spec: dict[str, Any] | None, praefix: str | None) -> tuple[float | None, float | None, float | None]:
+    """MIN, MAX und SINGLEMIN aus Stamm_Material / Stamm_Teilenummer (nur wenn die Prüfung vorgesehen ist)."""
     if not spec or not praefix:
-        return None, None
+        return None, None, None
     s = {k.upper(): v for k, v in spec.items()}
     methode = s.get(praefix)
     if methode is None or str(methode).strip() in ("", "None"):
-        return None, None
-    return zahl(s.get(praefix + "MIN")), zahl(s.get(praefix + "MAX"))
+        return None, None, None
+    return zahl(s.get(praefix + "MIN")), zahl(s.get(praefix + "MAX")), zahl(s.get(praefix + "SINGLEMIN"))
 
 
 def messwerte_probe(engine: Engine, pid: str, *, material_spec: dict[str, Any] | None = None,
@@ -163,7 +173,8 @@ def messwerte_probe(engine: Engine, pid: str, *, material_spec: dict[str, Any] |
                 spalten.append(Spalte(key, name, einheit, *_grenzen(spec, praefix)))
         zeilen = [{**{k: r.get(k) for k in kopf}, **{s.key: zahl(r.get(s.key)) for s in spalten}} for r in rows]
         mittel = {s.key: _mittel([z[s.key] for z in zeilen]) for s in spalten}
-        out.append(Block(tabelle, TITEL[tabelle], spalten, zeilen, mittel))
+        out.append(Block(tabelle, TITEL[tabelle], spalten, zeilen, mittel,
+                         {s.key: bild(s, zeilen, mittel[s.key]) for s in spalten}))
     return out
 
 
@@ -207,3 +218,77 @@ def verlauf(engine: Engine, *, teil: str = "", material: str = "", maschine: str
         zeilen.append(z)
     spalten = [Spalte(k, n, e) for k, n, e, _ in defs if any(z[k] is not None for z in zeilen)]
     return spalten, zeilen
+
+
+def bild(sp: Spalte, zeilen: list[dict[str, Any]], mittel: float | None) -> str:
+    """Kleines Diagramm einer Spalte: je Prüfkörper ein Punkt, Mittelwert gestrichelt, Toleranz als Band,
+    Einzel-Minimum als Linie. Punkte außerhalb rot. Serverseitig als SVG (läuft auch ohne JavaScript)."""
+    from html import escape
+    werte = [z.get(sp.key) for z in zeilen]
+    da = [w for w in werte if w is not None]
+    if not da:
+        return ""
+    B, H, L, R, O, U = 280, 150, 44, 12, 12, 24
+    pb, ph = B - L - R, H - O - U
+    alle = da + [g for g in (sp.grenze_min, sp.grenze_max, sp.grenze_einzel) if g is not None]
+    lo, hi = min(alle), max(alle)
+    if hi - lo < 1e-9:
+        lo, hi = lo - abs(lo or 1) * 0.05, hi + abs(hi or 1) * 0.05
+    rand = (hi - lo) * 0.12
+    lo, hi = lo - rand, hi + rand
+    n = len(werte)
+
+    def x(i: int) -> float:
+        return L + (i + 0.5) / n * pb
+
+    def y(w: float) -> float:
+        return O + ph - (w - lo) / (hi - lo) * ph
+
+    titel = f"{sp.name} ({sp.einheit})" + (f", Soll {sp.grenzen}" if sp.grenzen else "")
+    o = [f'<svg class="mw-bild" viewBox="0 0 {B} {H}" role="img" aria-label="{escape(titel)}"><title>{escape(titel)}</title>']
+    if sp.grenze_min is not None or sp.grenze_max is not None:
+        a = y(min(sp.grenze_max if sp.grenze_max is not None else hi, hi))
+        b = y(max(sp.grenze_min if sp.grenze_min is not None else lo, lo))
+        o.append(f'<rect class="mw-soll" x="{L}" y="{a:.1f}" width="{pb}" height="{max(b - a, 0):.1f}"/>')
+        for g in (sp.grenze_min, sp.grenze_max):
+            if g is not None:
+                o.append(f'<line class="mw-grenze" x1="{L}" x2="{L + pb}" y1="{y(g):.1f}" y2="{y(g):.1f}"/>'
+                         f'<text class="achse" x="{L - 6}" y="{y(g) + 4:.1f}" text-anchor="end">{runden(g)}</text>')
+    if sp.grenze_einzel is not None:
+        ye = y(sp.grenze_einzel)
+        # Beschriftung nicht auf die der Toleranzgrenze legen
+        yt = ye + 4
+        for g in (sp.grenze_min, sp.grenze_max):
+            if g is not None and abs(y(g) - ye) < 12:
+                yt = y(g) + 4 + (12 if ye >= y(g) else -12)
+        o.append(f'<line class="mw-einzel" x1="{L}" x2="{L + pb}" y1="{ye:.1f}" y2="{ye:.1f}"/>'
+                 f'<text class="achse mw-einzel-text" x="{L - 6}" y="{yt:.1f}" text-anchor="end">'
+                 f'{runden(sp.grenze_einzel)}</text>')
+    if sp.grenze_min is None and sp.grenze_max is None and sp.grenze_einzel is None:
+        for w in (min(da), max(da)):
+            o.append(f'<text class="achse" x="{L - 6}" y="{y(w) + 4:.1f}" text-anchor="end">{runden(w)}</text>')
+    o.append(f'<line class="raster basis" x1="{L}" x2="{L + pb}" y1="{O + ph}" y2="{O + ph}"/>')
+    if mittel is not None:
+        o.append(f'<line class="mw-mittel" x1="{L}" x2="{L + pb}" y1="{y(mittel):.1f}" y2="{y(mittel):.1f}">'
+                 f'<title>Mittelwert {runden(mittel)}</title></line>')
+    # Verbindung der Prüfkörper (Reihenfolge der Prüfung), dann die Punkte
+    pfad, neu = "", True
+    for i, w in enumerate(werte):
+        if w is None:
+            neu = True
+            continue
+        pfad += f'{"M" if neu else "L"}{x(i):.1f},{y(w):.1f}'
+        neu = False
+    o.append(f'<path class="mw-linie" d="{pfad}"/>')
+    for i, w in enumerate(werte):
+        if w is None:
+            continue
+        aus = sp.ausserhalb(w) or sp.unter_einzel(w)
+        z = zeilen[i]
+        name = f"Nest {z['NEST']}" if z.get("NEST") else f"Prüfkörper {i + 1}"
+        o.append(f'<circle class="mw-punkt{" aus" if aus else ""}" cx="{x(i):.1f}" cy="{y(w):.1f}" r="4">'
+                 f'<title>{escape(name)}: {runden(w)} {escape(sp.einheit)}</title></circle>')
+        if n <= 12:
+            o.append(f'<text class="achse" x="{x(i):.1f}" y="{H - 6}" text-anchor="middle">{i + 1}</text>')
+    o.append("</svg>")
+    return "".join(o)

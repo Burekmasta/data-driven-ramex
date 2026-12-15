@@ -13,7 +13,7 @@
 </form>
 {% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
 {% if zeilen %}
-<div class="tabelle-rahmen">
+<div class="tabelle-rahmen mw-fest">
 <table class="messwerte">
   <thead><tr><th>Proben-ID</th><th>Geprüft</th><th>Teilenummer</th><th>Material</th><th>Charge</th><th>Auftrag</th><th>Maschine</th>
     <th class="zahl">Prüfkörper</th>{% for s in spalten %}<th class="zahl">{{ s.name }}<br><span class="sek">{{ s.einheit }}</span></th>{% endfor %}</tr></thead>

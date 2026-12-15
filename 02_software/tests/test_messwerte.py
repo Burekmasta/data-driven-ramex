@@ -74,5 +74,17 @@ def test_messwerte_je_probe_und_verlauf(cfg, repo, stamm):
         repo.lege_probe_an(c, "P0000010", "transfer", TEILENUMMER="T-FRR", MATERIAL="EPDM70", VERFAHREN="RAM-Ex")
     html = client.get("/probe/P0000010").text
     assert 'id="messwerte"' in html and "1,22" in html and "Nest 2" in html
+    # Toleranz steht im (festen) Kopf, je Spalte ein Diagramm mit Toleranzband, Spalten abwählbar
+    assert "Soll 1,1 – 1,3" in html and 'class="mw-bild"' in html and 'class="mw-soll"' in html
+    assert 'data-wahl="DICHTE"' in html and "mw-fest" in html
     html = client.get("/messwerte", params={"teil": "T-FRR"}).text
     assert "P0000010" in html and "P0000011" not in html and "1 gesperrt" in html
+
+
+def test_einzelminimum_und_diagramm():
+    from ramex.messwerte import Spalte, bild
+    sp = Spalte("ZF", "Zugfest.", "MPa", 10, 14, 9)
+    assert sp.einzel == "Einzel ≥ 9" and sp.unter_einzel(8.5) and not sp.unter_einzel(9.5)
+    svg = bild(sp, [{"ZF": 12.0}, {"ZF": 8.0}, {"ZF": None}], 10.0)
+    assert svg.count("mw-punkt") == 2 and svg.count("mw-punkt aus") == 1 and "mw-einzel" in svg
+    assert bild(sp, [{"ZF": None}], None) == ""
