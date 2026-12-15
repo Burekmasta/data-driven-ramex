@@ -1,25 +1,52 @@
 {% extends "basis.html" %}
-{% block titel %}Suche{% endblock %}
+{% block titel %}Prüfergebnisse{% endblock %}
 {% block inhalt %}
-<h1>Proben suchen</h1>
-<p class="sek"><a href="/messwerte">Messwerte der letzten Proben</a></p>
-<form method="get" action="/proben" class="leiste" style="max-width:560px">
-  <input type="search" name="q" value="{{ q }}" placeholder="Proben-ID, Charge, Teilenummer oder Auftrag" aria-label="Suche" autofocus>
+<h1>Materialprüfergebnisse</h1>
+<p class="sek">Proben und ihre Prüfungen aus dem Labor. Proben-ID anklicken für Messwerte, Toleranzen und Diagramme. · <a href="/messwerte">Mittelwerte der letzten Proben im Vergleich</a></p>
+<form method="get" action="/proben" class="pe-filter">
+  <input type="search" name="q" value="{{ q }}" placeholder="Proben-ID, Charge, Teilenummer, Auftrag, Material oder Anlage" aria-label="Suche" {% if not gefiltert and not q %}autofocus{% endif %}>
+  <div class="pe-zeile">
+    <nav class="segment" aria-label="Zeitraum">
+      {% for text, href, aktiv in zeitraeume %}<a href="{{ href }}"{% if aktiv %} aria-current="true"{% endif %}>{{ text }}</a>{% endfor %}
+    </nav>
+    <label>von <input type="date" name="von" value="{{ f.von }}"></label>
+    <label>bis <input type="date" name="bis" value="{{ f.bis }}"></label>
+    <input type="hidden" name="zeitraum" value="{{ f.zeitraum }}">
+  </div>
+  <div class="pe-zeile">
+    <label>Anlage
+      <select name="anlage">
+        <option value="">alle</option>
+        {% for a in anlagen %}<option value="{{ a }}"{{ ' selected' if f.anlage == a }}>{{ a }}</option>{% endfor %}
+      </select></label>
+    <label>Material <input type="search" name="material" value="{{ f.material }}" placeholder="z. B. FKM80" size="12"></label>
+    <label>Status
+      <select name="status">
+        <option value="">alle</option>
+        <option value="offen"{{ ' selected' if f.status == 'offen' }}>offen / in Prüfung</option>
+        <option value="frei"{{ ' selected' if f.status == 'frei' }}>frei</option>
+        <option value="gesperrt"{{ ' selected' if f.status == 'gesperrt' }}>gesperrt</option>
+      </select></label>
+    <button class="sekundaer" type="submit">Anzeigen</button>
+    {% if gefiltert or q %}<a href="/proben">Filter zurücksetzen</a>{% endif %}
+  </div>
 </form>
 
 {% if proben %}
-<div class="tabelle-rahmen">
-<table>
-  <thead><tr><th>Proben-ID</th><th>Status</th><th>Charge</th><th>Teilenummer</th><th>Material</th><th>Anlage</th><th>Angelegt</th></tr></thead>
+<p class="sek">{{ proben | length }} Proben{% if proben | length >= (200 if gefiltert else 50) %} (die neuesten – Filter enger stellen für ältere){% endif %}</p>
+<div class="tabelle-rahmen mw-fest">
+<table class="messwerte">
+  <thead><tr><th>Proben-ID</th><th>Status</th><th>Charge</th><th>Teilenummer</th><th>Material</th><th>Anlage</th><th>Auftrag</th><th>Angelegt</th></tr></thead>
   <tbody>
   {% for p in proben %}
     <tr>
-      <td class="mono"><a href="/probe/{{ p.PROBEID }}">{{ p.PROBEID }}</a></td>
+      <td class="mono"><a href="/probe/{{ p.PROBEID }}#messwerte">{{ p.PROBEID }}</a></td>
       <td><span class="status {{ status_klasse(p.STATUS) }}">{{ status_text(p.STATUS) }}</span></td>
       <td>{{ p.CHARGE or "–" }}</td>
       <td>{{ p.TEILENUMMER or "–" }}</td>
       <td>{{ p.MATERIAL or "–" }}</td>
       <td>{{ p.ANLAGE or "–" }}</td>
+      <td>{{ p.AUFTRAG or "–" }}</td>
       <td>{{ p.ERSTELLT_AM | zeit }}</td>
     </tr>
   {% endfor %}
@@ -27,6 +54,6 @@
 </table>
 </div>
 {% else %}
-<p class="leer">{% if q %}Keine Probe zu „{{ q }}“ gefunden.{% else %}Noch keine Proben angelegt.{% endif %}</p>
+<p class="leer">{% if q or gefiltert %}Keine Probe zu dieser Suche und diesen Filtern.{% else %}Noch keine Proben angelegt.{% endif %}</p>
 {% endif %}
 {% endblock %}

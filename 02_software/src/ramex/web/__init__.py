@@ -11,6 +11,8 @@ JSON-API (für automatische Auslösung, z. B. aus MES/Anlagensteuerung)
 """
 from __future__ import annotations
 
+import datetime as dt
+
 import logging
 import secrets
 import threading
@@ -68,6 +70,9 @@ STATUS_TEXT = {
     "angelegt": "Angelegt", "in_pruefung": "In Prüfung", "frei": "Frei", "gesperrt": "Gesperrt",
     "Angelegt": "Angelegt", "In Prüfung": "In Prüfung", "Frei": "Frei", "Gesperrt": "Gesperrt",
 }
+# Zeitraum-Filter der Prüfergebnisse: Kürzel -> (Text, Tage; 0 = alle)
+ZEITRAUM_PROBEN = {"heute": ("Heute", 1), "7t": ("7 Tage", 7), "30t": ("30 Tage", 30), "90t": ("90 Tage", 90),
+                   "jahr": ("1 Jahr", 365)}
 STATUS_KLASSE = {
     "offen": "neutral", "angelegt": "neutral", "in_pruefung": "neutral", "wartet_auf_werte": "warn",
     "io": "ok", "frei": "ok", "nio": "err", "gesperrt": "err",
@@ -471,11 +476,41 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         return seite(request, "messwerte.html", f=f, spalten=spalten, zeilen=zeilen, limit=limit, fehler=fehler)
 
     @app.get("/proben", response_class=HTMLResponse)
-    def proben(request: Request, q: str = ""):
+    def proben(request: Request, q: str = "", anlage: str = "", material: str = "", zeitraum: str = "",
+               von: str = "", bis: str = "", status: str = ""):
+        """Materialprüfergebnisse: Proben suchen (Freitext) und filtern (Anlage, Material, Zeitraum, Status)."""
         q = q.strip()
         if q and (treffer := repo.probe(q.upper())) is not None:
             return RedirectResponse(f"/probe/{quote(treffer['PROBEID'])}", status_code=303)
-        return seite(request, "proben.html", q=q, proben=repo.suche_proben(q))
+
+        def tag(t: str) -> dt.datetime | None:
+            try:
+                return dt.datetime.strptime(t.strip(), "%Y-%m-%d")
+            except ValueError:
+                return None
+        heute = dt.datetime.combine(dt.date.today(), dt.time())
+        d_von, d_bis = tag(von), tag(bis)
+        if d_bis is not None:
+            d_bis += dt.timedelta(days=1)                       # "bis" einschließlich dieses Tages
+        if zeitraum in ZEITRAUM_PROBEN and not (d_von or d_bis):
+            tage = ZEITRAUM_PROBEN[zeitraum][1]
+            d_von = heute - dt.timedelta(days=tage - 1) if tage else None
+        stati = {"offen": ["angelegt", "Angelegt", "in_pruefung", "In Prüfung"], "frei": ["frei", "Frei"],
+                 "gesperrt": ["gesperrt", "Gesperrt"]}.get(status)
+        f = {"q": q, "anlage": anlage, "material": material.strip(), "zeitraum": zeitraum, "von": von, "bis": bis,
+             "status": status}
+        gefiltert = any(f[k] for k in ("anlage", "material", "zeitraum", "von", "bis", "status"))
+        proben = repo.suche_proben(q, anlage=anlage or None, material=material, von=d_von, bis=d_bis, status=stati,
+                                   limit=200 if gefiltert else 50)
+        from urllib.parse import urlencode
+
+        def link(k: str) -> str:
+            return "?" + urlencode({n: v for n, v in {**f, "zeitraum": k, "von": "", "bis": ""}.items() if v})
+        eigen = bool(f["von"] or f["bis"])
+        zeitraeume = [(text, link(k), not eigen and zeitraum == k) for k, (text, _) in ZEITRAUM_PROBEN.items()]
+        zeitraeume.append(("Alle", link(""), not eigen and zeitraum not in ZEITRAUM_PROBEN))
+        return seite(request, "proben.html", q=q, f=f, proben=proben, gefiltert=gefiltert,
+                     zeitraeume=zeitraeume, anlagen=[a.key for a in stamm.anlagen()])
 
     # ------------------------------------------------------------------ API
     @app.post("/api/proben", dependencies=[Depends(api_schluessel)])

@@ -372,14 +372,28 @@ class Repository:
                 out[k] = out.get(k, 0) + n
             return out
 
-    def suche_proben(self, text: str = "", anlage: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    def suche_proben(self, text: str = "", anlage: str | None = None, limit: int = 50, *,
+                     von: Any = None, bis: Any = None, status: list[str] | None = None,
+                     material: str = "") -> list[dict[str, Any]]:
+        """Freitext über Proben-ID, Charge, Teilenummer, Auftrag, Material und Anlage (Kürzel oder
+        Maschinennummer); dazu Filter Anlage, Material, Zeitraum (angelegt von/bis) und Status."""
         q = sa.select(*PROBE_SPALTEN).select_from(RX_PROBE).order_by(RX_PROBE.c.ERSTELLT_AM.desc(), RX_PROBE.c.PROBEID.desc()).limit(limit)
         if text:
             muster = f"%{text.strip()}%"
             q = q.where(sa.or_(RX_PROBE.c.PROBEID.ilike(muster), RX_PROBE.c.CHARGE.ilike(muster),
-                               RX_PROBE.c.TEILENUMMER.ilike(muster), RX_PROBE.c.AUFTRAG.ilike(muster)))
+                               RX_PROBE.c.TEILENUMMER.ilike(muster), RX_PROBE.c.AUFTRAG.ilike(muster),
+                               RX_PROBE.c.MATERIAL.ilike(muster), RX_PROBE.c.ANLAGE.ilike(muster),
+                               anlage_ist(RX_PROBE.c.ANLAGE, text.strip().upper())))
         if anlage:
             q = q.where(anlage_ist(RX_PROBE.c.ANLAGE, anlage))
+        if material:
+            q = q.where(RX_PROBE.c.MATERIAL.ilike(f"%{material.strip()}%"))
+        if von is not None:
+            q = q.where(RX_PROBE.c.ERSTELLT_AM >= von)
+        if bis is not None:
+            q = q.where(RX_PROBE.c.ERSTELLT_AM < bis)
+        if status:
+            q = q.where(RX_PROBE.c.STATUS.in_(status))
         with self.rx_engine.connect() as c:
             return [dict(r) for r in c.execute(q).mappings()]
 

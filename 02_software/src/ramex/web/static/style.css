@@ -1140,3 +1140,9 @@ td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 #scan-befund .ok { color: var(--ok); }
 #scan-befund .err { color: var(--err); }
 #scan-befund .warn { color: var(--warn); }
+
+/* Prüfergebnisse: Suche und Filter */
+.pe-filter { display: flex; flex-direction: column; gap: 12px; margin: 24px 0; max-width: 980px; }
+.pe-filter > input[type=search] { max-width: 640px; }
+.pe-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.pe-zeile label { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text-2); }

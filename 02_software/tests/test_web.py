@@ -62,6 +62,15 @@ def test_offen_suche_nachdruck(client, repo):
     assert pid in client.get("/halle").text          # offene Prüfungen auf der Startseite
     assert client.get("/proben?q=C42").text.count(pid) >= 1
     assert client.get(f"/proben?q={pid.lower()}", follow_redirects=False).status_code == 303
+    # Prüfergebnisse: Suche auch über Material und Anlage, Filter Zeitraum / Anlage / Status
+    p = repo.probe(pid)
+    html = client.get("/proben", params={"q": p["MATERIAL"]}).text
+    assert "Materialprüfergebnisse" in html and html.count(pid) >= 1
+    assert client.get("/proben", params={"q": p["ANLAGE"]}).text.count(pid) >= 1
+    assert client.get("/proben", params={"zeitraum": "heute"}).text.count(pid) >= 1
+    assert pid not in client.get("/proben", params={"von": "2000-01-01", "bis": "2000-01-02"}).text
+    assert pid not in client.get("/proben", params={"status": "gesperrt"}).text
+    assert client.get("/proben", params={"anlage": p["ANLAGE"], "zeitraum": "7t"}).text.count(pid) >= 1
     r = client.post(f"/probe/{pid}/nachdruck", data={"pruefung": "Ringzug", "anzahl": "1"})
     assert "Labels gedruckt." in r.text and len(repo.labeldrucke(pid)) == 5
 
