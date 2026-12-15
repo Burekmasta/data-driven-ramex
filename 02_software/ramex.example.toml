@@ -155,7 +155,7 @@ ruestzeit_h = 2
 # Im Labor ins erste Feld (Teilenummer) klicken, scannen – alle Felder sind gefüllt.
 # Prüfmethoden ohne Vorlage: Code enthält nur die Proben-ID (wie bisher).
 # aktiv = false                  # alle Labels wieder nur mit Proben-ID
-# tabs = 1                       # 2, falls Tab auch die Häkchen vor den Feldern anspringt
+# tabs = 2                       # testXpert III: Tab springt erst aufs Häkchen, dann ins Feld
 # ende = ""                      # "enter" drückt nach dem letzten Feld Enter (= OK), "tab" springt weiter
 #
 # [scan.vorlagen]                # Reihenfolge wie in der Maske; "" = Feld überspringen (z. B. Prüfer)

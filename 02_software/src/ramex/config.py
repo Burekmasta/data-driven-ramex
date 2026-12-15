@@ -105,7 +105,7 @@ class Konfig:
     planung_ruestzeit_h: float = 2.0
     # QR-Code auf dem Label: Tastenfolge je Prüfmethode für die testXpert-Maske ([scan] in der ramex.toml)
     scan_vorlagen: dict[str, list[str]] = field(default_factory=lambda: _standard_vorlagen())
-    scan_tabs: int = 1                        # Tabs zwischen zwei Feldern
+    scan_tabs: int = 2                        # Tabs zwischen zwei Feldern (testXpert: Häkchen + Feld)
     scan_ende: str = ""                       # "" | "tab" | "enter" – Taste nach dem letzten Feld
     lager_ablieferung_einheit: str = "meter"  # Menge der Ablieferung aus dem Lager: "meter" oder "stueck"
     # MCP-Schnittstelle (LibreChat): /mcp/ in der Weboberfläche
@@ -197,7 +197,7 @@ def lade_konfig(pfad: str | Path | None = None) -> Konfig:
     k.scan_vorlagen = {**SCAN_VORLAGEN, **pruefe_vorlagen(sc.get("vorlagen", {}))}
     if sc.get("aktiv", True) is False:
         k.scan_vorlagen = {}
-    k.scan_tabs = int(sc.get("tabs", 1))
+    k.scan_tabs = int(sc.get("tabs", 2))
     k.scan_ende = str(sc.get("ende", "")).lower()
     if k.scan_ende not in ("", "tab", "enter"):
         raise ValueError('[scan] ende muss "", "tab" oder "enter" sein')
