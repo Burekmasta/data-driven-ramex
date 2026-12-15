@@ -123,6 +123,7 @@ class Block:
     zeilen: list[dict[str, Any]]               # Kopf + {key: float|None}
     mittel: dict[str, float | None] = field(default_factory=dict)
     bilder: dict[str, str] = field(default_factory=dict)    # je Spalte ein kleines SVG-Diagramm
+    gross: dict[str, str] = field(default_factory=dict)     # dasselbe groß, für die Ansicht nach Klick
 
 
 def _vorhandene(engine: Engine, tabelle: str) -> set[str]:
@@ -174,7 +175,8 @@ def messwerte_probe(engine: Engine, pid: str, *, material_spec: dict[str, Any] |
         zeilen = [{**{k: r.get(k) for k in kopf}, **{s.key: zahl(r.get(s.key)) for s in spalten}} for r in rows]
         mittel = {s.key: _mittel([z[s.key] for z in zeilen]) for s in spalten}
         out.append(Block(tabelle, TITEL[tabelle], spalten, zeilen, mittel,
-                         {s.key: bild(s, zeilen, mittel[s.key]) for s in spalten}))
+                         {s.key: bild(s, zeilen, mittel[s.key]) for s in spalten},
+                         {s.key: bild_gross(s, zeilen, mittel[s.key]) for s in spalten}))
     return out
 
 
@@ -290,5 +292,102 @@ def bild(sp: Spalte, zeilen: list[dict[str, Any]], mittel: float | None) -> str:
                  f'<title>{escape(name)}: {runden(w)} {escape(sp.einheit)}</title></circle>')
         if n <= 12:
             o.append(f'<text class="achse" x="{x(i):.1f}" y="{H - 6}" text-anchor="middle">{i + 1}</text>')
+    o.append("</svg>")
+    return "".join(o)
+
+
+def _ticks(lo: float, hi: float, n: int = 5) -> list[float]:
+    """Gut lesbare Achsenwerte zwischen lo und hi."""
+    import math
+    roh = (hi - lo) / n
+    p = 10 ** math.floor(math.log10(roh)) if roh > 0 else 1
+    schritt = next(f * p for f in (1, 2, 2.5, 5, 10) if f * p >= roh)
+    w = math.ceil(lo / schritt) * schritt
+    out = []
+    while w <= hi + schritt * 1e-9:
+        out.append(round(w, 10))
+        w += schritt
+    return out
+
+
+def bild_gross(sp: Spalte, zeilen: list[dict[str, Any]], mittel: float | None) -> str:
+    """Große Ansicht (nach Klick): Werteachse mit Raster, Wert an jedem Punkt, Prüfkörper beschriftet,
+    Toleranz, Einzel-Minimum und Mittelwert rechts benannt."""
+    from html import escape
+    werte = [z.get(sp.key) for z in zeilen]
+    da = [w for w in werte if w is not None]
+    if not da:
+        return ""
+    B, H, L, R, O, U = 960, 480, 72, 150, 28, 64
+    pb, ph = B - L - R, H - O - U
+    alle = da + [g for g in (sp.grenze_min, sp.grenze_max, sp.grenze_einzel) if g is not None]
+    lo, hi = min(alle), max(alle)
+    if hi - lo < 1e-9:
+        lo, hi = lo - abs(lo or 1) * 0.05, hi + abs(hi or 1) * 0.05
+    rand = (hi - lo) * 0.1
+    lo, hi = lo - rand, hi + rand
+    n = len(werte)
+
+    def x(i: int) -> float:
+        return L + (i + 0.5) / n * pb
+
+    def y(w: float) -> float:
+        return O + ph - (w - lo) / (hi - lo) * ph
+
+    titel = f"{sp.name} ({sp.einheit})"
+    o = [f'<svg class="mw-bild gross" viewBox="0 0 {B} {H}" role="img" aria-label="{escape(titel)}">'
+         f'<title>{escape(titel)}</title>']
+    for t in _ticks(lo, hi):
+        o.append(f'<line class="raster" x1="{L}" x2="{L + pb}" y1="{y(t):.1f}" y2="{y(t):.1f}"/>'
+                 f'<text class="achse" x="{L - 10}" y="{y(t) + 5:.1f}" text-anchor="end">{runden(t)}</text>')
+    o.append(f'<text class="achse einheit" x="{L - 10}" y="{O - 10}" text-anchor="end">{escape(sp.einheit)}</text>')
+    rechts: list[tuple[float, str, str]] = []          # (y, Text, Klasse) – rechts neben dem Feld
+    if sp.grenze_min is not None or sp.grenze_max is not None:
+        a = y(min(sp.grenze_max if sp.grenze_max is not None else hi, hi))
+        b = y(max(sp.grenze_min if sp.grenze_min is not None else lo, lo))
+        o.append(f'<rect class="mw-soll" x="{L}" y="{a:.1f}" width="{pb}" height="{max(b - a, 0):.1f}"/>')
+        for g, name in ((sp.grenze_max, "Max"), (sp.grenze_min, "Min")):
+            if g is not None:
+                o.append(f'<line class="mw-grenze" x1="{L}" x2="{L + pb}" y1="{y(g):.1f}" y2="{y(g):.1f}"/>')
+                rechts.append((y(g), f"{name} {runden(g)}", "mw-grenze-text"))
+    if sp.grenze_einzel is not None:
+        ye = y(sp.grenze_einzel)
+        o.append(f'<line class="mw-einzel" x1="{L}" x2="{L + pb}" y1="{ye:.1f}" y2="{ye:.1f}"/>')
+        rechts.append((ye, f"Einzel ≥ {runden(sp.grenze_einzel)}", "mw-einzel-text"))
+    if mittel is not None:
+        o.append(f'<line class="mw-mittel" x1="{L}" x2="{L + pb}" y1="{y(mittel):.1f}" y2="{y(mittel):.1f}"/>')
+        rechts.append((y(mittel), f"Ø {runden(mittel)}", "mw-mittel-beschr"))
+    o.append(f'<line class="raster basis" x1="{L}" x2="{L + pb}" y1="{O + ph}" y2="{O + ph}"/>')
+    # Beschriftungen rechts gegen Überlappen auseinanderschieben
+    rechts.sort()
+    lagen: list[float] = []
+    for yy, _, _ in rechts:
+        lagen.append(max(yy, lagen[-1] + 18) if lagen else yy)
+    for (yy, text, kl), ly in zip(rechts, lagen):
+        o.append(f'<text class="achse {kl}" x="{L + pb + 12}" y="{ly + 5:.1f}">{escape(text)}</text>')
+    pfad, neu = "", True
+    for i, w in enumerate(werte):
+        if w is None:
+            neu = True
+            continue
+        pfad += f'{"M" if neu else "L"}{x(i):.1f},{y(w):.1f}'
+        neu = False
+    o.append(f'<path class="mw-linie" d="{pfad}"/>')
+    for i, w in enumerate(werte):
+        z = zeilen[i]
+        unten = f"Nest {z['NEST']}" if z.get("NEST") else ""
+        o.append(f'<text class="achse" x="{x(i):.1f}" y="{O + ph + 22}" text-anchor="middle">{i + 1}</text>')
+        if unten and n <= 16:
+            o.append(f'<text class="achse klein" x="{x(i):.1f}" y="{O + ph + 40}" text-anchor="middle">'
+                     f'{escape(unten)}</text>')
+        if w is None:
+            continue
+        aus = sp.ausserhalb(w) or sp.unter_einzel(w)
+        o.append(f'<circle class="mw-punkt{" aus" if aus else ""}" cx="{x(i):.1f}" cy="{y(w):.1f}" r="6">'
+                 f'<title>Prüfkörper {i + 1}: {runden(w)} {escape(sp.einheit)}</title></circle>')
+        if n <= 24:
+            o.append(f'<text class="wert{" aus" if aus else ""}" x="{x(i):.1f}" y="{y(w) - 12:.1f}" '
+                     f'text-anchor="middle">{runden(w)}</text>')
+    o.append(f'<text class="achse" x="{L + pb / 2:.1f}" y="{H - 4}" text-anchor="middle">Prüfkörper</text>')
     o.append("</svg>")
     return "".join(o)

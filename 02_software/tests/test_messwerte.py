@@ -77,6 +77,7 @@ def test_messwerte_je_probe_und_verlauf(cfg, repo, stamm):
     # Toleranz steht im (festen) Kopf, je Spalte ein Diagramm mit Toleranzband, Spalten abwählbar
     assert "Soll 1,1 – 1,3" in html and 'class="mw-bild"' in html and 'class="mw-soll"' in html
     assert 'data-wahl="DICHTE"' in html and "mw-fest" in html
+    assert 'id="mw-dialog"' in html and 'class="mw-bild gross"' in html      # Klick: groß im Dialog
     html = client.get("/messwerte", params={"teil": "T-FRR"}).text
     assert "P0000010" in html and "P0000011" not in html and "1 gesperrt" in html
 
@@ -88,3 +89,7 @@ def test_einzelminimum_und_diagramm():
     svg = bild(sp, [{"ZF": 12.0}, {"ZF": 8.0}, {"ZF": None}], 10.0)
     assert svg.count("mw-punkt") == 2 and svg.count("mw-punkt aus") == 1 and "mw-einzel" in svg
     assert bild(sp, [{"ZF": None}], None) == ""
+    from ramex.messwerte import bild_gross
+    g = bild_gross(sp, [{"ZF": 12.0, "NEST": 1}, {"ZF": 8.0, "NEST": 2}], 10.0)
+    assert "Max 14" in g and "Min 10" in g and "Einzel ≥ 9" in g and "Ø 10" in g and "Nest 2" in g
+    assert '<text class="wert aus"' in g and ">12,0<" in g

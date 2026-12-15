@@ -1096,6 +1096,30 @@ table.messwerte tfoot th, table.messwerte tfoot td { border-top: 1px solid var(-
 .mw-bild .mw-punkt { fill: var(--text); stroke: var(--bg-alt); stroke-width: 2; }
 .mw-bild .mw-punkt.aus { fill: var(--err); }
 .mw-bild .mw-einzel-text { fill: var(--warn); }
+.mw-figur { cursor: zoom-in; transition: box-shadow .2s var(--ease); }
+.mw-figur:hover, .mw-figur:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.mw-dialog { width: min(1100px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 0; border-radius: var(--r-l); padding: 24px 32px; background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 16px 48px rgba(0,0,0,.24); }
+.mw-dialog::backdrop { background: rgba(0,0,0,.45); }
+.mw-dialog h2 { margin: 0 0 4px; padding-right: 96px; }
+.mw-dialog .mw-zu { position: absolute; top: 20px; right: 24px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--bg-alt); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
+@media (prefers-color-scheme: dark) { .mw-dialog { background: #1c1c1e; } .mw-dialog .mw-zu { background: #2c2c2e; } }
+.mw-bild.gross { margin-top: 16px; }
+.mw-bild.gross .achse { font-size: 14px; }
+.mw-bild.gross .achse.klein { font-size: 12px; fill: var(--text-3); }
+.mw-bild.gross .einheit { font-weight: 600; }
+.mw-bild.gross .raster { stroke: var(--hairline); }
+.mw-bild.gross .wert { fill: var(--text); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+@media (prefers-color-scheme: dark) { .mw-bild.gross .wert { stroke: #1c1c1e; } }
+.mw-bild.gross .wert.aus { fill: var(--err); }
+.mw-bild.gross .mw-punkt { stroke: var(--bg); }
+.mw-bild .mw-grenze-text { fill: var(--ok); font-weight: 600; }
+.mw-bild .mw-mittel-beschr { fill: var(--text); font-weight: 600; }
+.mw-legende { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; }
+.mw-legende i { display: inline-block; width: 16px; height: 0; margin-right: 8px; vertical-align: middle; }
+.mw-l-soll { height: 10px !important; background: var(--ok); opacity: .35; border-radius: 2px; }
+.mw-l-einzel { border-top: 2px dashed var(--warn); }
+.mw-l-mittel { border-top: 2px dashed var(--text-2); }
+.mw-l-aus { width: 10px !important; height: 10px !important; border-radius: 50%; background: var(--err); }
 td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 .mw-filter { flex-wrap: wrap; gap: 8px; max-width: 980px; }
 .mw-filter input { flex: 1 1 160px; }

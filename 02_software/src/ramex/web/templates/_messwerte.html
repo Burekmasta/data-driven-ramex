@@ -8,11 +8,17 @@
 </div>
 <div class="mw-bilder">
   {% for s in b.spalten %}{% if b.bilder.get(s.key) %}
-  <figure class="mw-figur" data-sp="{{ s.key }}">
+  <figure class="mw-figur" data-sp="{{ s.key }}" tabindex="0" role="button" aria-label="{{ s.name }} groß anzeigen">
     <figcaption><b>{{ s.name }}</b> <span class="sek">{{ s.einheit }}</span>
       <span class="mw-mittel-text">Ø {{ b.mittel[s.key] | wert }}</span>
       <span class="mw-soll-text">{% if s.grenzen %}Soll {{ s.grenzen }}{% else %}keine Toleranz{% endif %}{% if s.einzel %} · {{ s.einzel }}{% endif %}</span></figcaption>
     {{ b.bilder[s.key] | safe }}
+    <template class="mw-gross">
+      <h2>{{ s.name }} <span class="sek">{{ s.einheit }} · {{ b.titel }}</span></h2>
+      <p class="sek">{% if s.grenzen %}Soll {{ s.grenzen }}{% else %}Keine Toleranz in Stamm_Material{% endif %}{% if s.einzel %} · {{ s.einzel }}{% endif %} · Mittelwert {{ b.mittel[s.key] | wert }}</p>
+      {{ b.gross[s.key] | safe }}
+      <p class="sek mw-legende"><span><i class="mw-l-soll"></i>Toleranz</span>{% if s.einzel %}<span><i class="mw-l-einzel"></i>Einzel-Minimum</span>{% endif %}<span><i class="mw-l-mittel"></i>Mittelwert</span><span><i class="mw-l-aus"></i>außerhalb</span></p>
+    </template>
   </figure>
   {% endif %}{% endfor %}
 </div>
@@ -38,7 +44,30 @@
 </div>
 </section>
 {% endfor %}
+<dialog class="mw-dialog" id="mw-dialog" aria-label="Diagramm groß">
+  <button type="button" class="mw-zu" aria-label="Schließen">Schließen</button>
+  <div class="mw-dialog-inhalt"></div>
+</dialog>
 <script>
+(function () {
+  // Klick (oder Enter) auf ein Diagramm: groß im Dialog anzeigen
+  var dlg = document.getElementById("mw-dialog");
+  function oeffnen(fig) {
+    var tpl = fig.querySelector("template.mw-gross");
+    if (!tpl || !dlg) return;
+    var ziel = dlg.querySelector(".mw-dialog-inhalt");
+    ziel.innerHTML = ""; ziel.appendChild(tpl.content.cloneNode(true));
+    dlg.showModal();
+  }
+  document.querySelectorAll(".mw-figur").forEach(function (fig) {
+    fig.addEventListener("click", function () { oeffnen(fig); });
+    fig.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); oeffnen(fig); } });
+  });
+  if (dlg) {
+    dlg.querySelector(".mw-zu").addEventListener("click", function () { dlg.close(); });
+    dlg.addEventListener("click", function (ev) { if (ev.target === dlg) dlg.close(); });   // Klick daneben
+  }
+})();
 (function () {
   // Spaltenwahl je Messtabelle: blendet Diagramm und Tabellenspalte aus; bleibt im Browser gespeichert
   function schluessel(blk) { return "ramex.messwerte.aus." + blk.dataset.tabelle; }
