@@ -1074,3 +1074,9 @@ td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 @keyframes live-puls { 50% { opacity: .35; } }
 #live-alter.err { color: var(--err); }
 .scan-feld { font-variant-numeric: tabular-nums; color: var(--text); }
+.scan-codes { display: flex; flex-wrap: wrap; gap: 32px; margin: 16px 0 32px; }
+.scan-codes section { max-width: 320px; }
+.scan-qr svg { display: block; border-radius: var(--r-s); }
+#scan-befund .ok { color: var(--ok); }
+#scan-befund .err { color: var(--err); }
+#scan-befund .warn { color: var(--warn); }

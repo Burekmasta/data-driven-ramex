@@ -39,8 +39,8 @@ def test_qr_fuellt_testxpert_maske_mit_tabs():
     d = LabelDaten("P1013030", "Flachzug", "70054108", "0000983942", "RU71201", anlage="EX1",
                    datum=dt.date(2026, 12, 10), auftrag="9013464", verfahren="RAM-Ex")
     d.inhalt = scan_inhalt(d, SCAN_VORLAGEN["Flachzug"])
-    assert d.inhalt.split("\t") == ["70054108", "9013464", "RU71201", "0000983942", "Flachzug", "Flachzug gestanzt",
-                                    "RAM-Ex", "", "10.12.2026", ""]
+    assert d.inhalt.split("\t") == ["70054108", "9013464", "RU71201", "0000983942", "", "", "", "", "10.12.2026"]
+    assert scan_inhalt(d, ["{pid}", "", ""]) == "P1013030"                # kein Tab ins Leere am Ende
     z = zpl(d, Drucker())
     assert "^FDMA,70054108\\099013464\\09RU71201" in z          # Tab als Hex im ZPL
     lay = layout(d, Drucker())
@@ -62,3 +62,11 @@ def test_scan_vorlagen_aus_toml(tmp_path):
     t.write_text('[datenbank]\nurl = "sqlite://"\n[scan.vorlagen]\nRingzug = ["{probe}"]\n', encoding="utf-8")
     with pytest.raises(ValueError, match="unbekannter Platzhalter"):
         lade(t)
+
+
+def test_scanner_testseite(cfg, repo, stamm):
+    from fastapi.testclient import TestClient
+    from ramex.web import create_app
+    r = TestClient(create_app(cfg, repo, stamm)).get("/scanner-test")
+    assert r.status_code == 200 and "Tab-Reihenfolge" in r.text and r.text.count("<svg") >= 2
+    assert "{datum}" in r.text

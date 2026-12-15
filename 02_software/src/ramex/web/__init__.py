@@ -441,6 +441,21 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         """Offene Prüfungen stehen jetzt auf der Startseite (Hallenplan)."""
         return RedirectResponse("/halle#offen", status_code=303)
 
+    @app.get("/scanner-test", response_class=HTMLResponse)
+    def scanner_test(request: Request):
+        """Testcodes am Bildschirm: kommt jedes Zeichen richtig an, wohin springt Tab in der testXpert-Maske?"""
+        from markupsafe import Markup
+
+        from ..labels import qr_svg
+        zeichen = "Flachzug RAM-Ex FA1741234 15.12.2026 Zz Yy"
+        tabs = "\t".join(str(i) for i in range(1, 13))
+        codes = [{"titel": "1 · Zeichen", "text": "In das Feld unten scannen. RAMEX vergleicht, was ankommt.",
+                  "svg": Markup(qr_svg(zeichen)), "erwartet": zeichen},
+                 {"titel": "2 · Tab-Reihenfolge", "text": "In testXpert die Parametermaske öffnen, in Teilenummer "
+                  "klicken, scannen. Die Zahlen zeigen, welches Feld beim wievielten Tab erreicht wird.",
+                  "svg": Markup(qr_svg(tabs)), "erwartet": tabs}]
+        return seite(request, "scanner_test.html", codes=codes, vorlagen=cfg.scan_vorlagen, tabs=cfg.scan_tabs)
+
     @app.get("/messwerte", response_class=HTMLResponse)
     def messwerte_seite(request: Request, teil: str = "", material: str = "", maschine: str = "", auftrag: str = "",
                         limit: int = 50):

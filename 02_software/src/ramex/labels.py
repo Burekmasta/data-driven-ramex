@@ -34,9 +34,10 @@ class LabelDaten:
 
 # Reihenfolge der Felder in der testXpert-Maske; zwischen zwei Einträgen sendet der Scanner Tab.
 # "" = Feld überspringen (bleibt, wie es ist). Platzhalter: siehe scan_inhalt().
+# Die Auswahllisten (Prüfmethode, Prüfkörper, Verfahren, Prüfer, Bemerkung) behält testXpert von Probe zu Probe;
+# sie werden übersprungen – Buchstaben in Auswahllisten bzw. auf Häkchen wirken dort als Tastenkürzel.
 SCAN_VORLAGEN: dict[str, list[str]] = {
-    "Flachzug": ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "Flachzug", "Flachzug gestanzt",
-                 "{verfahren}", "", "{datum}", ""],
+    "Flachzug": ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "", "", "", "", "{datum}"],
 }
 PLATZHALTER = ("pid", "teilenummer", "auftrag", "material", "charge", "verfahren", "pruefmethode", "datum", "anlage")
 
@@ -50,6 +51,8 @@ def scan_inhalt(label: LabelDaten, vorlage: list[str] | None, tabs: int = 1, end
              "pruefmethode": label.pruefmethode, "anlage": label.anlage,
              "datum": (label.datum or dt.date.today()).strftime("%d.%m.%Y")}
     felder = [f.format_map(werte).replace("\t", "").replace("\r", "").replace("\n", "") for f in vorlage]
+    while len(felder) > 1 and not felder[-1]:      # übersprungene Felder am Ende: kein Tab ins Leere
+        felder.pop()
     return ("\t" * max(1, tabs)).join(felder) + {"": "", "tab": "\t", "enter": "\r"}[ende]
 
 
@@ -138,6 +141,16 @@ def qr_groesse(text: str) -> int:
 def _qr_module(text: str) -> list[list[bool]] | None:
     q = _qr(text)
     return [[bool(v) for v in zeile] for zeile in q.matrix] if q else None
+
+
+def qr_svg(text: str, groesse_px: int = 200) -> str:
+    """QR-Code allein als SVG (Scanner-Test am Bildschirm)."""
+    matrix = _qr_module(text) or []
+    n = len(matrix) + 8
+    pfad = "".join(f"M{c + 4},{r + 4}h1v1h-1z" for r, zeile in enumerate(matrix) for c, v in enumerate(zeile) if v)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" width="{groesse_px}" height="{groesse_px}" '
+            f'shape-rendering="crispEdges" role="img" aria-label="QR-Code"><rect width="{n}" height="{n}" fill="#fff"/>'
+            f'<path d="{pfad}" fill="#000"/></svg>')
 
 
 def svg(label: LabelDaten, d: DruckerKonfig) -> str:

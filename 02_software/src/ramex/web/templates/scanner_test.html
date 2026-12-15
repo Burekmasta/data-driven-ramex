@@ -1,0 +1,65 @@
+{% extends "basis.html" %}
+{% block titel %}Scanner-Test{% endblock %}
+{% block inhalt %}
+<h1>Scanner-Test</h1>
+<p class="sek">Prüft, ob der Laborscanner die Label-Codes richtig tippt. Die Codes lassen sich direkt vom Bildschirm scannen.</p>
+<div class="scan-codes">
+  {% for c in codes %}
+  <section>
+    <h2>{{ c.titel }}</h2>
+    <div class="scan-qr">{{ c.svg }}</div>
+    <p class="sek">{{ c.text }}</p>
+  </section>
+  {% endfor %}
+</div>
+<h2>Was kommt an?</h2>
+<p class="sek">Ins Feld klicken und Code 1 oder 2 scannen. Tab wird als ⇥ angezeigt.</p>
+<textarea id="scan-eingang" rows="2" aria-label="Scan hier hinein" style="width:100%;font-family:var(--font-mono)"></textarea>
+<div id="scan-befund" aria-live="polite"></div>
+<p class="leiste"><button class="sekundaer" type="button" id="scan-leeren">Leeren</button></p>
+<h2>Feldfolgen auf den Labels</h2>
+<p class="sek">Zwischen zwei Feldern {{ tabs }} × Tab. „–“ = Feld wird übersprungen. Ändern unter [scan] in der ramex.toml.</p>
+<table>
+  {% for m, felder in vorlagen.items() %}
+  <tr><th>{{ m }}</th><td>{% for f in felder %}<span class="scan-feld">{{ f or "–" }}</span>{% if not loop.last %} ⇥ {% endif %}{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+<script>
+(function () {
+  var erwartet = {{ codes | map(attribute="erwartet") | list | tojson }};
+  var feld = document.getElementById("scan-eingang"), befund = document.getElementById("scan-befund"), puffer = "", t = null;
+  function zeig(s) { return s.replace(/\t/g, " ⇥ ").replace(/\r|\n/g, " ⏎ "); }
+  function pruefen() {
+    var r = puffer, e = erwartet.reduce(function (a, b) {          // ähnlichster Testcode
+      return Math.abs(b.length - r.length) < Math.abs(a.length - r.length) ? b : a; });
+    var p = [];
+    if (r === e) p.push(["ok", "Alles richtig angekommen – der Scanner ist passend eingestellt."]);
+    else {
+      if (/lachyug|yy\s*zz/i.test(r))
+        p.push(["err", "z und y sind vertauscht: Der Scanner tippt mit amerikanischem Tastaturlayout. Im Scanner-Handbuch „Tastaturlayout / Keyboard Country: Deutsch“ einstellen."]);
+      if (/ß/.test(r) && e.indexOf("-") >= 0)
+        p.push(["err", "„-“ kommt als „ß“ an: ebenfalls das amerikanische Tastaturlayout (siehe oben)."]);
+      if (/[A-Z]/.test(e) && r === r.toLowerCase())
+        p.push(["err", "Großbuchstaben kommen klein an. Feststelltaste prüfen; im Scanner-Handbuch „Groß-/Kleinschreibung“ bzw. „Case conversion“ auf „keine“ stellen."]);
+      if (r.replace(/[⏎\r\n]/g, "").length < e.length)
+        p.push(["err", (e.length - r.length) + " Zeichen fehlen: Der Scanner tippt zu schnell. Im Handbuch eine Zeichenverzögerung („Intercharacter delay“, z. B. 10–20 ms) einstellen."]);
+      if ((e.match(/\t/g) || []).length > (r.match(/\t/g) || []).length)
+        p.push(["err", "Tabs fehlen: im Scanner-Handbuch „Steuerzeichen senden“ bzw. „Function key mapping“ einschalten."]);
+      if (/[\r\n]/.test(r))
+        p.push(["warn", "Der Scanner hängt Enter an. In testXpert drückt Enter „OK“ – im Handbuch das Suffix (CR/Enter) abschalten."]);
+      if (!p.length) p.push(["warn", "Abweichung, aber keine bekannte Ursache. Erwartet: " + zeig(e)]);
+    }
+    befund.innerHTML = '<p class="sek">Angekommen: <code>' + zeig(r).replace(/</g, "&lt;") + "</code></p>" +
+      p.map(function (x) { return '<p class="' + x[0] + '">' + x[1] + "</p>"; }).join("");
+  }
+  feld.addEventListener("keydown", function (ev) {
+    if (ev.key === "Tab" || ev.key === "Enter") { ev.preventDefault(); puffer += ev.key === "Tab" ? "\t" : "\r"; feld.value = zeig(puffer); }
+    clearTimeout(t); t = setTimeout(pruefen, 400);
+  });
+  feld.addEventListener("input", function () {
+    puffer = feld.value.replace(/ ⇥ /g, "\t").replace(/ ⏎ /g, "\r"); clearTimeout(t); t = setTimeout(pruefen, 400);
+  });
+  document.getElementById("scan-leeren").addEventListener("click", function () { puffer = ""; feld.value = ""; befund.innerHTML = ""; feld.focus(); });
+})();
+</script>
+{% endblock %}

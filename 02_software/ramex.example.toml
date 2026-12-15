@@ -147,8 +147,9 @@ ruestzeit_h = 2
 #
 # [scan.vorlagen]                # Reihenfolge wie in der Maske; "" = Feld überspringen (z. B. Prüfer)
 # Platzhalter: {pid} {teilenummer} {auftrag} {material} {charge} {verfahren} {pruefmethode} {datum} {anlage}
-# Flachzug = ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "Flachzug", "Flachzug gestanzt",
-#             "{verfahren}", "", "{datum}", ""]
+# Flachzug = ["{teilenummer}", "{auftrag}", "{material}", "{charge}", "", "", "", "", "{datum}"]
+# (Auswahllisten Prüfmethode/Prüfkörper/Verfahren/Prüfer behält testXpert; Buchstaben dort wirken als Kürzel)
+# Scanner und Tab-Reihenfolge prüfen: Seite /scanner-test
 # Mit Feld "ProbenID" am Anfang der Maske: Flachzug = ["{pid}", "{teilenummer}", …]
 
 [mcp]

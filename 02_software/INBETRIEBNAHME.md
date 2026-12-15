@@ -166,11 +166,12 @@ durch das Labor. Dieselbe Übersicht im Browser: Stammdaten → Inbetriebnahme-C
 ## 5b. Label-Code im Labor (testXpert)
 
 Der QR-Code auf dem Flachzug-Label füllt die Maske „Parameter fürs Protokoll“ mit einem Scan: Teilenummer,
-Auftrags-Nr., Werkstoff, Charge, Prüfmethode, Prüfkörper, Verfahren, Probenherstellungsdatum. Prüfer und
-Bemerkung bleiben, wie sie sind. Der Code enthält die Werte mit Tab dazwischen; der Scanner tippt sie wie eine
+Auftrags-Nr., Werkstoff, Charge, Probenherstellungsdatum. Die Auswahllisten (Prüfmethode, Prüfkörper,
+Verfahren, Prüfer, Bemerkung) behält testXpert und werden übersprungen. Der Code enthält die Werte mit Tab dazwischen; der Scanner tippt sie wie eine
 Tastatur. Reihenfolge und Felder je Prüfmethode: `[scan]` in der `ramex.toml`.
 
-Einmal am Laborscanner prüfen:
+Einmal am Laborscanner prüfen – am einfachsten mit der Seite **/scanner-test** (Testcodes zum Scannen vom
+Bildschirm, RAMEX nennt die Ursache, wenn Zeichen falsch ankommen):
 1. Editor (Notepad) öffnen, Label scannen. Jeder Wert muss in einer eigenen Spalte landen (Tab), „Flachzug“
    muss mit z, nicht mit y erscheinen. Sonst im Handbuch des Scanners: Tastaturlayout **Deutsch** und
    **Steuerzeichen/Funktionstasten senden** (Tab) einschalten – meist per Einstellungs-Barcode.
