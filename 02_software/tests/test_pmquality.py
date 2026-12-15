@@ -62,11 +62,16 @@ def _sammler(tmp_path, fake, **kw):
 def test_sammler_holt_alle_seiten_und_dann_nur_neues(tmp_path):
     fake = FakePm()
     e, s = _sammler(tmp_path, fake)
-    assert s.einmal(JETZT) == {"17469": 4 * 360}          # 4 Signale, 1 h im 10-s-Raster
+    # erste Runde: nur die letzten 10 min (4 Signale × 60 Rasterfelder), die übrigen 50 min sind eine Lücke
+    assert s.einmal(JETZT) == {"17469": 4 * 60}
+    assert s.speicher.offen_s() == 4 * 50 * 60
+    luecke = s.speicher.naechste_luecke()
+    assert luecke["bis"] == (JETZT - dt.timedelta(minutes=10)).timestamp()
+    assert sum(s.nachholen().values()) == 4 * 300 and s.speicher.offen_s() == 0
+    assert len(s.speicher.lesen("17469", 0, 1e12)["t1"]) == 360               # 1 h im 10-s-Raster, lückenlos
     staende = {x["kanal"]: x for x in s.speicher.staende()}
     assert staende["t2"]["fehler"] == "Signal mehrdeutig" and staende["t3"]["fehler"] == "Signal fehlt"
     assert staende["druck"]["batch"] == "B42"
-    # 1 h je Kanal = 720 Werte -> 2 Fenster zu 30 min mit je 1 Seite (360 < 400)
     n = len(fake.anfragen)
     s.einmal(JETZT + dt.timedelta(minutes=2))
     neu = fake.anfragen[n:]
@@ -82,7 +87,7 @@ def test_sammler_holt_alle_seiten_und_dann_nur_neues(tmp_path):
 def test_volle_seiten_werden_weitergeblaettert(tmp_path):
     fake = FakePm()
     e, s = _sammler(tmp_path, fake, fenster_min=60)       # 720 Werte je Fenster -> 2 Seiten
-    s.einmal(JETZT)
+    s.einmal(JETZT, nachholen=True)
     seiten = [u.params["PageNumber"] for u in fake.anfragen if "PageNumber" in u.params]
     assert "2" in seiten
     assert len(s.speicher.lesen("17469", 0, 1e12)["t1"]) == 360
@@ -184,3 +189,63 @@ def test_live_abruf_rohwerte_und_api(cfg, repo, stamm, tmp_path):
     assert "17469" not in q.live.aktiv()               # … der ohne weitere Aufrufe wieder endet
     html = client.get(f"/halle/{stamm.anlage('EX1').bereich_id}", params={"anlage": "EX1"}).text
     assert 'id="live-kurve"' in html and "/api/prozess/EX1/live" in html
+
+
+def test_runde_wartet_nicht_aufs_nachholen_und_laeuft_parallel(tmp_path):
+    """Nach langem Ausfall: die Runde holt nur die letzten Minuten aller Extruder, gleichzeitig."""
+    import threading
+    import time
+    fake = FakePm()
+    gleichzeitig, aktiv, sperre = [0], [0], threading.Lock()
+
+    def langsam(req):
+        with sperre:
+            aktiv[0] += 1
+            gleichzeitig[0] = max(gleichzeitig[0], aktiv[0])
+        time.sleep(0.05)
+        try:
+            return fake(req)
+        finally:
+            with sperre:
+                aktiv[0] -= 1
+    e = PmEinstellungen(speicher=tmp_path / "pm.sqlite3", batches={"A": "B42", "B": "B42", "C": "B42"},
+                        nachladen_h=24, pause_s=0, parallel=8)
+    s = Sammler(e, klient=PmKlient(e, "id", "geheim", session=httpx.Client(transport=httpx.MockTransport(langsam))))
+    s.klient.token()
+    s.einmal(JETZT)
+    froms = [dt.datetime.fromisoformat(u.params["From"]) for u in fake.anfragen if "From" in u.params]
+    assert min(froms) >= JETZT - dt.timedelta(minutes=10)          # nichts von den 24 h davor
+    assert gleichzeitig[0] > 4                                     # mehrere Anfragen gleichzeitig
+    assert s.speicher.offen_s() > 3 * 4 * 23 * 3600
+    # der Nachlader holt von hinten nach vorn: zuerst direkt vor den aktuellen 10 min
+    n = len(fake.anfragen)
+    s.nachholen(max_anfragen=1)
+    u = fake.anfragen[n]
+    assert dt.datetime.fromisoformat(u.params["To"]) == JETZT - dt.timedelta(minutes=10)
+
+
+def test_messen_zeigt_zeiten_und_abstand(tmp_path):
+    fake = FakePm()
+    e, s = _sammler(tmp_path, fake)
+    zeilen = s.messen("17469")
+    text = "\n".join(zeilen)
+    assert "Anmelden (Token)" in text and "Datenpunkte von B42" in text
+    assert "1 je   5.0 s" in text                        # die Fake-API liefert alle 5 s einen Wert
+    assert "t2      DB_TMP_T_IST2: mehrdeutig" in text and "Ganze Runde (1 Extruder" in text
+
+
+def test_signal_ohne_werte_erzeugt_keine_neuen_luecken(tmp_path):
+    fake = FakePm()
+    e, s = _sammler(tmp_path, fake)
+    leer = fake.__call__
+
+    def ohne_status(req):                      # Produktionsstatus liefert nie Werte
+        if req.url.path.endswith("/14/data"):
+            return httpx.Response(200, json=[])
+        return leer(req)
+    s.klient.s = httpx.Client(transport=httpx.MockTransport(ohne_status))
+    s.einmal(JETZT)
+    offen = s.speicher.offen_s()
+    for i in range(1, 4):
+        s.einmal(JETZT + dt.timedelta(seconds=10 * i))
+    assert s.speicher.offen_s() == offen          # weitere Runden legen keine Lücken an

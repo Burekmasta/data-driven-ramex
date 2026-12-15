@@ -114,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     pd_.add_argument("--einmal", action="store_true", help="nur ein Durchlauf, dann Ergebnis ausgeben")
     pd_.add_argument("--stand", action="store_true", help="Stand je Maschine/Kanal aus dem lokalen Speicher")
     pd_.add_argument("--datenpunkte", metavar="BATCH", help="alle Datenpunkte (Signale) eines Batches auflisten")
+    pd_.add_argument("--messen", nargs="?", const="", metavar="MASCHINENNR",
+                     help="Antwortzeiten von PM-QUALITY und Abstand der Werte messen (Fehlersuche)")
     pd_.add_argument("--zuordnung", action="store_true",
                      help="je Maschine: PM-Einheit und aktuelle Charge (wie scan_all_extruders.py)")
 
@@ -198,6 +200,9 @@ def main(argv: list[str] | None = None) -> int:
         if s is None:
             print('[prozessdaten] quelle = "pm_quality" ist nicht gesetzt', file=sys.stderr)
             return 1
+        if args.messen is not None:
+            print("\n".join(s.messen(args.messen)))
+            return 0
         if args.zuordnung:
             from .pmquality import feld
             print("RAM-Einheiten in PM-QUALITY: " + ", ".join(str(feld(u, "name")) for u in s.einheiten()))
@@ -216,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             for st in s.speicher.staende():
                 t = dt.datetime.fromtimestamp(st["letzte_zeit"]).strftime("%d.%m.%Y %H:%M:%S") if st["letzte_zeit"] else "–"
                 print(f"{st['maschine']:>8}  {st['kanal']:<7} Batch {st['batch'] or '–':<10} letzter Wert {t}  {st['fehler'] or ''}")
+            print(f"Noch nachzuholen: {s.speicher.offen_s() / 3600:.1f} h (alle Kanäle zusammen)")
             return 0
         if args.einmal:
             for m, erg in s.einmal().items():

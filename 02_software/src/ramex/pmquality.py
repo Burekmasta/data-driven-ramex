@@ -16,8 +16,11 @@ Gespeichert wird zweifach:
   roh   – unverdichtete Werte der letzten Stunden (live_stunden) für die Sekunden-Ansicht
 PM-QUALITY bleibt die Quelle der Rohdaten.
 
-Takt: Der Sammler fragt alle Extruder reihum ab (intervall_s, Standard 30 s). Schaut jemand einen Extruder an,
-fragt der Live-Dienst genau diesen zusätzlich jede Sekunde ab (live_takt_s) – nur solange die Seite offen ist.
+Takt: Der Sammler fragt alle Extruder ab (intervall_s, Standard 10 s), mehrere Anfragen gleichzeitig (parallel),
+und holt dabei nur die letzten Minuten (aktuell_min). Was davor fehlt – erster Start, Neustart, Ausfall –,
+merkt er sich als Lücke; ein eigener Nachlader holt Lücken im Hintergrund nach, neueste zuerst, eine Anfrage
+nach der anderen. So hängt die aktuelle Anzeige nie am Nachholen. Schaut jemand einen Extruder an, fragt der
+Live-Dienst genau diesen zusätzlich jede Sekunde ab (live_takt_s) – nur solange die Seite offen ist.
 
 Welche Charge (Batch) gerade läuft, sucht RAMEX selbst wie scan_all_extruders.py: Produktionseinheit des
 Extruders (Name beginnt mit der zweistelligen Extrudernummer und "RAM", z. B. "13RAM…") -> jüngster Batch.
@@ -68,7 +71,9 @@ class PmEinstellungen:
     token_port: int = 3079
     tls_pruefen: bool | str = False          # True, False oder Pfad zu einer CA-Datei (.pem)
     speicher: Path = Path("prozessdaten.sqlite3")
-    intervall_s: int = 30
+    intervall_s: int = 10
+    parallel: int = 8                        # gleichzeitige Anfragen an PM-QUALITY (Sammler)
+    aktuell_min: float = 10.0                # je Runde höchstens so weit zurück; Älteres holt der Nachlader
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
     live_nachlauf_s: float = 20.0            # so lange nach dem letzten Seitenabruf weiter live abfragen
     live_stunden: float = 3.0                # Rohwerte lokal so lange aufheben
@@ -104,7 +109,9 @@ class PmEinstellungen:
             host=str(d.get("host", cls.host)), api_port=int(d.get("api_port", 3081)),
             token_port=int(d.get("token_port", 3079)), tls_pruefen=tls,
             speicher=pfad(d.get("speicher"), "prozessdaten.sqlite3") or Path("prozessdaten.sqlite3"),
-            intervall_s=max(5, int(d.get("intervall_s", 30))), nachladen_h=float(d.get("nachladen_h", 24)),
+            intervall_s=max(2, int(d.get("intervall_s", 10))), nachladen_h=float(d.get("nachladen_h", 24)),
+            parallel=max(1, min(32, int(d.get("parallel", 8)))),
+            aktuell_min=max(1.0, float(d.get("aktuell_min", 10))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
             live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
             batch_pruefen_s=max(30, int(d.get("batch_pruefen_s", 300))),
@@ -138,7 +145,8 @@ class PmKlient:
             import httpx
             tls = e.tls_pruefen
             verify: Any = ssl.create_default_context(cafile=tls) if isinstance(tls, str) else bool(tls)
-            session = httpx.Client(verify=verify, timeout=httpx.Timeout(90.0, connect=10.0))
+            session = httpx.Client(verify=verify, timeout=httpx.Timeout(30.0, connect=5.0),
+                                   limits=httpx.Limits(max_connections=64, max_keepalive_connections=32))
         self.s = session
         self._token: str | None = None
         self._token_bis = 0.0
@@ -301,7 +309,40 @@ class Speicher:
                 CREATE TABLE IF NOT EXISTS stand (
                     maschine TEXT NOT NULL, kanal TEXT NOT NULL, batch TEXT, letzte_zeit REAL,
                     abgerufen REAL, fehler TEXT, PRIMARY KEY (maschine, kanal));
+                CREATE TABLE IF NOT EXISTS luecke (
+                    maschine TEXT NOT NULL, kanal TEXT NOT NULL, batch TEXT NOT NULL, punkt TEXT NOT NULL,
+                    von REAL NOT NULL, bis REAL NOT NULL, PRIMARY KEY (maschine, kanal, von));
             """)
+            spalten = {r[1] for r in c.execute("PRAGMA table_info(stand)")}
+            if "geholt_bis" not in spalten:          # bis wann schon abgefragt (auch wenn keine Werte kamen)
+                c.execute("ALTER TABLE stand ADD COLUMN geholt_bis REAL")
+
+    # -- Lücken: Zeiträume, die der Nachlader noch holen muss
+    def luecke_merken(self, maschine: str, kanal: str, batch: str, punkt: Any, von: float, bis: float) -> None:
+        if bis > von:
+            with self._c() as c:
+                c.execute("INSERT OR REPLACE INTO luecke VALUES (?, ?, ?, ?, ?, ?)",
+                          (maschine, kanal, batch, str(punkt), von, bis))
+
+    def naechste_luecke(self) -> dict[str, Any] | None:
+        """Die jüngste offene Lücke (was zuletzt fehlte, ist am interessantesten)."""
+        with self._c() as c:
+            c.row_factory = sqlite3.Row
+            r = c.execute("SELECT * FROM luecke ORDER BY bis DESC LIMIT 1").fetchone()
+            return dict(r) if r else None
+
+    def luecke_kuerzen(self, maschine: str, kanal: str, von: float, neues_bis: float) -> None:
+        with self._c() as c:
+            if neues_bis <= von:
+                c.execute("DELETE FROM luecke WHERE maschine = ? AND kanal = ? AND von = ?", (maschine, kanal, von))
+            else:
+                c.execute("UPDATE luecke SET bis = ? WHERE maschine = ? AND kanal = ? AND von = ?",
+                          (neues_bis, maschine, kanal, von))
+
+    def offen_s(self) -> float:
+        """Summe der noch nachzuholenden Zeit über alle Kanäle (Sekunden)."""
+        with self._c() as c:
+            return float(c.execute("SELECT COALESCE(SUM(bis - von), 0) FROM luecke").fetchone()[0])
 
     def _c(self) -> sqlite3.Connection:
         return sqlite3.connect(self.pfad, timeout=15)
@@ -331,12 +372,15 @@ class Speicher:
             r = c.execute("SELECT * FROM stand WHERE maschine = ? AND kanal = ?", (maschine, kanal)).fetchone()
             return dict(r) if r else None
 
-    def setze_stand(self, maschine: str, kanal: str, *, batch: str, letzte_zeit: float | None, fehler: str = "") -> None:
+    def setze_stand(self, maschine: str, kanal: str, *, batch: str, letzte_zeit: float | None, fehler: str = "",
+                    geholt_bis: float | None = None) -> None:
         with self._c() as c:
-            c.execute("INSERT INTO stand VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(maschine, kanal) DO UPDATE SET "
-                      "batch = excluded.batch, letzte_zeit = COALESCE(excluded.letzte_zeit, stand.letzte_zeit), "
+            c.execute("INSERT INTO stand (maschine, kanal, batch, letzte_zeit, abgerufen, fehler, geholt_bis) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(maschine, kanal) DO UPDATE SET batch = excluded.batch, "
+                      "letzte_zeit = NULLIF(MAX(COALESCE(excluded.letzte_zeit, 0), COALESCE(stand.letzte_zeit, 0)), 0), "
+                      "geholt_bis = NULLIF(MAX(COALESCE(excluded.geholt_bis, 0), COALESCE(stand.geholt_bis, 0)), 0), "
                       "abgerufen = excluded.abgerufen, fehler = excluded.fehler",
-                      (maschine, kanal, batch, letzte_zeit, time.time(), fehler))
+                      (maschine, kanal, batch, letzte_zeit, time.time(), fehler, geholt_bis))
 
     def staende(self) -> list[dict[str, Any]]:
         with self._c() as c:
@@ -347,6 +391,7 @@ class Speicher:
         grenze = int(time.time() - tage * 86400)
         with self._c() as c:
             c.execute("DELETE FROM roh WHERE zeit < ?", (time.time() - roh_stunden * 3600,))
+            c.execute("DELETE FROM luecke WHERE bis < ?", (grenze,))
             return c.execute("DELETE FROM wert WHERE zeit < ?", (grenze,)).rowcount
 
     def lesen(self, maschine: str, von: float, bis: float, roh: bool = False) -> dict[str, list[tuple[float, float]]]:
@@ -373,19 +418,21 @@ class Sammler:
         self._punkte: dict[str, dict[str, Any]] = {}       # batch -> {adresse: id}
         self._einheiten: tuple[float, list[dict[str, Any]]] = (0.0, [])
         self._batch: dict[str, tuple[float, str]] = {}     # Einheit -> (geprüft um, Batch-ID)
-        self._lock = threading.Lock()                      # Sammler und Live-Dienst teilen die Zwischenspeicher
+        self._lock = threading.Lock()                      # schützt _sperren und die Einheiten-Liste
+        self._sperren: dict[str, threading.Lock] = {}      # je Maschine: Charge/Datenpunkte nur einmal suchen
         self._stopp = threading.Event()
         self.letzter_lauf: dict[str, Any] = {}
 
     def einheiten(self) -> list[dict[str, Any]]:
         """RAM-Produktionseinheiten aus PM-QUALITY (1 h zwischengespeichert)."""
         import re
-        if time.time() - self._einheiten[0] > 3600 or not self._einheiten[1]:
-            alle = self.klient.einheiten()
-            ram = sorted([u for u in alle if re.match(self.e.einheit_muster, str(feld(u, "name") or ""), re.I)],
-                         key=lambda u: str(feld(u, "name")))
-            self._einheiten = (time.time(), ram)
-        return self._einheiten[1]
+        with self._lock:
+            if time.time() - self._einheiten[0] > 3600 or not self._einheiten[1]:
+                alle = self.klient.einheiten()
+                ram = sorted([u for u in alle if re.match(self.e.einheit_muster, str(feld(u, "name") or ""), re.I)],
+                             key=lambda u: str(feld(u, "name")))
+                self._einheiten = (time.time(), ram)
+            return self._einheiten[1]
 
     def einheit_fuer(self, maschine: str) -> str:
         """PM-Name des Extruders: aus [prozessdaten.maschinen], sonst über die Extrudernummer im Anlagen-Kürzel."""
@@ -441,24 +488,53 @@ class Sammler:
             self._punkte[batch] = m
         return self._punkte[batch]
 
-    def einmal(self, jetzt: dt.datetime | None = None) -> dict[str, Any]:
-        """Ein Durchlauf über alle Maschinen. Gibt je Maschine die Zahl neuer Rasterwerte oder den Fehler zurück."""
+    def einmal(self, jetzt: dt.datetime | None = None, nachholen: bool = False) -> dict[str, Any]:
+        """Eine Runde über alle Maschinen: die letzten aktuell_min Minuten, parallel. Gibt je Maschine die Zahl
+        neuer Rasterwerte oder den Fehler zurück. nachholen=True holt danach auch alle Lücken (Befehlszeile/Test)."""
+        from concurrent.futures import ThreadPoolExecutor
         ende = jetzt or dt.datetime.now(dt.timezone.utc)
+        t0 = time.time()
         ergebnis: dict[str, Any] = {}
-        for maschine in self._maschinen():
-            if self._stopp.is_set():
-                break
-            try:
-                ergebnis[maschine] = self._maschine(maschine, ende)
-            except Exception as ex:                       # eine Maschine darf die anderen nicht aufhalten
-                log.warning("PM-QUALITY %s: %s", maschine, ex)
-                ergebnis[maschine] = f"Fehler: {ex}"
+        maschinen = list(self._maschinen())
+        with ThreadPoolExecutor(max_workers=self.e.parallel, thread_name_prefix="pm-runde") as pool:
+            vorbereitet = {m: pool.submit(self._vorbereiten, m) for m in maschinen}
+            jobs: dict[str, list[Any]] = {}
+            for m, f in vorbereitet.items():
+                try:
+                    batch, auftraege = f.result()
+                except Exception as ex:                   # eine Maschine darf die anderen nicht aufhalten
+                    log.warning("PM-QUALITY %s: %s", m, ex)
+                    ergebnis[m] = f"Fehler: {ex}"
+                    continue
+                jobs[m] = [pool.submit(self._kanal, m, batch, k, p, ende) for k, p in auftraege]
+            for m, fs in jobs.items():
+                n, fehler = 0, None
+                for f in fs:
+                    try:
+                        n += f.result()
+                    except Exception as ex:
+                        fehler = ex
+                if fehler is not None:
+                    log.warning("PM-QUALITY %s: %s", m, fehler)
+                ergebnis[m] = f"Fehler: {fehler}" if fehler is not None and not n else n
+        if nachholen:
+            for m, n in self.nachholen().items():
+                if isinstance(ergebnis.get(m), int):
+                    ergebnis[m] += n
         self.speicher.aufraeumen(self.e.aufbewahren_tage, self.e.live_stunden)
-        self.letzter_lauf = {"zeit": ende, "ergebnis": ergebnis}
+        dauer = time.time() - t0
+        self.letzter_lauf = {"zeit": ende, "ergebnis": ergebnis, "dauer_s": round(dauer, 1)}
+        log.info("PM-QUALITY: Runde %d Extruder in %.1f s, nachzuholen %.1f h", len(maschinen), dauer,
+                 self.speicher.offen_s() / 3600)
         return ergebnis
 
-    def _maschine(self, maschine: str, ende: dt.datetime, parallel: bool = False) -> int:
+    def _sperre(self, maschine: str) -> threading.Lock:
         with self._lock:
+            return self._sperren.setdefault(maschine, threading.Lock())
+
+    def _vorbereiten(self, maschine: str) -> tuple[str, list[tuple[str, Any]]]:
+        """Charge und Datenpunkt-IDs der Maschine (zwischengespeichert)."""
+        with self._sperre(maschine):
             batch = self.batch_fuer(maschine)
             if not batch:
                 raise PmFehler("keine Charge (Batch) gefunden")
@@ -475,39 +551,95 @@ class Sammler:
                                           fehler="Signal fehlt" if not ids else "Signal mehrdeutig")
                 continue
             auftraege.append((kanal, ids[0]))
+        return batch, auftraege
 
-        def ein_kanal(kanal: str, punkt: Any) -> int:
-            st = self.speicher.stand(maschine, kanal) or {}
-            if st.get("letzte_zeit"):
-                # ab Beginn des letzten Rasterfelds: das wird dann vollständig neu berechnet
-                start = dt.datetime.fromtimestamp(st["letzte_zeit"] // self.e.raster_s * self.e.raster_s,
-                                                  dt.timezone.utc)
-            else:
-                start = ende - dt.timedelta(hours=self.e.nachladen_h)
-            start = max(start, ende - dt.timedelta(hours=self.e.max_luecke_h))
-            try:
-                werte = self._holen(batch, punkt, start, ende)
-            except Exception as ex:
-                self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=None, fehler=str(ex)[:120])
-                raise
-            n = self.speicher.schreiben(maschine, kanal, self.e.raster_s, werte)
-            letzte = max((t for t, _ in werte), default=None)
-            self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=letzte)
-            return n
+    def _kanal(self, maschine: str, batch: str, kanal: str, punkt: Any, ende: dt.datetime) -> int:
+        """Neue Werte eines Kanals – höchstens die letzten aktuell_min Minuten, Älteres wird als Lücke gemerkt."""
+        st = self.speicher.stand(maschine, kanal) or {}
+        r = self.e.raster_s
+        if st.get("letzte_zeit"):
+            # ab Beginn des letzten Rasterfelds (auch nach Chargenwechsel – so entsteht keine Lücke)
+            start = st["letzte_zeit"] // r * r
+        elif st.get("geholt_bis"):         # schon abgefragt, aber (noch) keine Werte – nicht nochmal als Lücke
+            start = st["geholt_bis"] // r * r
+        else:
+            start = (ende - dt.timedelta(hours=self.e.nachladen_h)).timestamp()
+        start = max(start, (ende - dt.timedelta(hours=self.e.max_luecke_h)).timestamp())
+        grenze = (ende.timestamp() - self.e.aktuell_min * 60) // r * r
+        if start < grenze:
+            self.speicher.luecke_merken(maschine, kanal, batch, punkt, start, grenze)
+            start = grenze
+        try:
+            werte = self._holen(batch, punkt, dt.datetime.fromtimestamp(start, dt.timezone.utc), ende)
+        except Exception as ex:
+            self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=None, fehler=str(ex)[:120])
+            raise
+        n = self.speicher.schreiben(maschine, kanal, r, werte)
+        self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=max((t for t, _ in werte), default=None),
+                                  geholt_bis=ende.timestamp())
+        return n
 
-        if parallel:          # Live: alle Signale gleichzeitig, damit ein Takt unter einer Sekunde bleibt
+    def _maschine(self, maschine: str, ende: dt.datetime, parallel: bool = False) -> int:
+        batch, auftraege = self._vorbereiten(maschine)
+        if parallel and len(auftraege) > 1:  # Live: alle Signale gleichzeitig, damit ein Takt unter einer Sekunde bleibt
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=max(1, len(auftraege))) as ex:
-                return sum(ex.map(lambda a: ein_kanal(*a), auftraege))
-        neu = 0
-        for kanal, punkt in auftraege:
-            neu += ein_kanal(kanal, punkt)
-            time.sleep(self.e.pause_s)
-        return neu
+            with ThreadPoolExecutor(max_workers=len(auftraege), thread_name_prefix="pm-live") as ex:
+                return sum(ex.map(lambda a: self._kanal(maschine, batch, a[0], a[1], ende), auftraege))
+        return sum(self._kanal(maschine, batch, k, p, ende) for k, p in auftraege)
 
     def live(self, maschine: str) -> int:
         """Ein Live-Abruf für einen Extruder (alle Signale parallel)."""
         return self._maschine(maschine, dt.datetime.now(dt.timezone.utc), parallel=True)
+
+    def messen(self, maschine: str = "") -> list[str]:
+        """Antwortzeiten und Datenlage bei PM-QUALITY für einen Extruder – zur Fehlersuche, wenn es langsam ist."""
+        zeilen: list[str] = []
+
+        def stoppuhr(text: str, f: Callable[[], Any]) -> Any:
+            t0 = time.perf_counter()
+            try:
+                erg = f()
+            except Exception as ex:
+                zeilen.append(f"{text:<34} FEHLER nach {time.perf_counter() - t0:5.2f} s: {ex}")
+                raise
+            zeilen.append(f"{text:<34} {time.perf_counter() - t0:5.2f} s")
+            return erg
+
+        maschine = maschine or next(iter(self._maschinen()), "")
+        if not maschine:
+            return ["keine Maschine mit Maschinennummer gefunden"]
+        try:
+            self.klient._token = None
+            stoppuhr("Anmelden (Token)", self.klient.token)
+            batch = stoppuhr(f"Charge suchen ({maschine})", lambda: self.batch_fuer(maschine, neu_suchen=True))
+            self._punkte.pop(batch, None)
+            punkte = stoppuhr(f"Datenpunkte von {batch}", lambda: self._punkte_fuer(batch))
+        except Exception:
+            return zeilen
+        jetzt = dt.datetime.now(dt.timezone.utc)
+        for adresse, kanal in self.e.signale.items():
+            ids = punkte.get(adresse.upper(), [])
+            if len(ids) != 1:
+                zeilen.append(f"{kanal:<7} {adresse}: {'fehlt' if not ids else 'mehrdeutig'}")
+                continue
+            try:
+                werte = stoppuhr(f"{kanal:<7} letzte 2 min",
+                                 lambda: self.klient.daten(batch, ids[0], jetzt - dt.timedelta(minutes=2), jetzt))
+            except Exception:
+                continue
+            if werte:
+                alter = jetzt.timestamp() - max(t for t, _ in werte)
+                zeilen[-1] += (f"  {len(werte):4d} Werte = 1 je {120 / len(werte):5.1f} s, "
+                               f"neuester vor {alter:6.0f} s")
+            else:
+                zeilen[-1] += "  keine Werte in den letzten 2 min"
+        t0 = time.perf_counter()
+        erg = self.einmal()
+        ok = sum(1 for v in erg.values() if not isinstance(v, str))
+        zeilen.append(f"Ganze Runde ({len(erg)} Extruder, {self.e.parallel} parallel) "
+                      f"{time.perf_counter() - t0:5.2f} s – {ok} ohne Fehler")
+        zeilen.append(f"Noch nachzuholen: {self.speicher.offen_s() / 3600:.1f} h (alle Kanäle zusammen)")
+        return zeilen
 
     def _holen(self, batch: str, punkt: Any, von: dt.datetime, bis: dt.datetime) -> list[tuple[float, float]]:
         out: list[tuple[float, float]] = []
@@ -519,11 +651,50 @@ class Sammler:
             t = t2
         return out
 
+    def nachholen(self, max_anfragen: int | None = None) -> dict[str, int]:
+        """Lücken nachholen, jüngste zuerst, je Anfrage ein Fenster (fenster_min) von hinten nach vorn."""
+        geholt: dict[str, int] = {}
+        anfragen = 0
+        fenster = self.e.fenster_min * 60
+        while not self._stopp.is_set() and (max_anfragen is None or anfragen < max_anfragen):
+            g = self.speicher.naechste_luecke()
+            if g is None:
+                break
+            von = max(g["von"], g["bis"] - fenster)
+            try:
+                werte = self.klient.daten(g["batch"], g["punkt"], dt.datetime.fromtimestamp(von, dt.timezone.utc),
+                                          dt.datetime.fromtimestamp(g["bis"], dt.timezone.utc))
+            except PmFehler as ex:
+                log.warning("PM-QUALITY nachholen %s/%s: %s", g["maschine"], g["kanal"], ex)
+                if "HTTP 404" in str(ex) or "HTTP 400" in str(ex):     # Charge/Signal gibt es nicht mehr
+                    self.speicher.luecke_kuerzen(g["maschine"], g["kanal"], g["von"], g["von"])
+                    continue
+                break                                                  # Server gestört: später weiter
+            geholt[g["maschine"]] = geholt.get(g["maschine"], 0) + self.speicher.schreiben(
+                g["maschine"], g["kanal"], self.e.raster_s, werte)
+            self.speicher.luecke_kuerzen(g["maschine"], g["kanal"], g["von"], von)
+            anfragen += 1
+            if self.e.pause_s:
+                time.sleep(self.e.pause_s)
+        return geholt
+
     # -- Hintergrundbetrieb
     def starten(self) -> threading.Thread:
+        threading.Thread(target=self.nachlader, name="pmquality-nachlader", daemon=True).start()
         th = threading.Thread(target=self.schleife, name="pmquality-sammler", daemon=True)
         th.start()
         return th
+
+    def nachlader(self) -> None:
+        """Holt Lücken im Hintergrund – eine Anfrage nach der anderen, damit PM-QUALITY nicht überlastet wird."""
+        while not self._stopp.is_set():
+            try:
+                n = self.nachholen(max_anfragen=20)
+            except Exception:
+                log.exception("PM-QUALITY-Nachlader")
+                n = {}
+            if not n:
+                self._stopp.wait(10)
 
     def schleife(self) -> None:
         log.info("PM-QUALITY-Sammler läuft: alle %s s, Speicher %s", self.e.intervall_s, self.e.speicher)

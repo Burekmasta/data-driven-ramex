@@ -41,6 +41,7 @@ ACCDB = ROOT.parent / "01_altsysteme" / "04_bestandsfuehrung_rohre" / "Bestandsf
 def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
     DEMO.mkdir(exist_ok=True)
     (DEMO / "demo.db").unlink(missing_ok=True)
+    (DEMO / "prozessdaten_demo.sqlite3").unlink(missing_ok=True)    # nachgebaute PM-QUALITY: jedes Mal frisch
     for alt in ("mails", "labels", "zwick_export", "archiv", "fehler", "wartet", "log"):   # jede Vorführung frisch
         shutil.rmtree(DEMO / alt, ignore_errors=True)
     repo = conftest.baue_test_repo(DEMO / "demo.db")
