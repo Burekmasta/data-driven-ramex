@@ -306,8 +306,8 @@ def pm_quality_demo(cfg: Konfig, stamm: StammdatenRepo, sim: Simulation):
         if pfad.endswith("/datapoints"):
             return httpx.Response(200, json=[{"id": i, "address": f"PLC/{a}"} for i, a in enumerate(adressen)])
         adresse = adressen[int(teile[-2])]
-        von = dt.datetime.fromisoformat(req.url.params["From"]).astimezone().replace(tzinfo=None)
-        bis = min(dt.datetime.fromisoformat(req.url.params["To"]).astimezone().replace(tzinfo=None), dt.datetime.now())
+        von = dt.datetime.fromisoformat(req.url.params["From"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+        bis = min(dt.datetime.fromisoformat(req.url.params["To"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None), dt.datetime.now())
         von = von.replace(microsecond=0) + dt.timedelta(seconds=von.second % 2 + (1 if von.microsecond else 0))
         if bis <= von:
             return httpx.Response(200, json=[])

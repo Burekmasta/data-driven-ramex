@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
             print('[prozessdaten] quelle = "pm_quality" ist nicht gesetzt', file=sys.stderr)
             return 1
         if args.messen is not None:
-            print("\n".join(s.messen(args.messen)))
+            s.messen(args.messen, ausgabe=lambda z: print(z, flush=True))
             return 0
         if args.zuordnung:
             from .pmquality import feld

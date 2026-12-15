@@ -8,6 +8,10 @@ from ramex.pmquality import PmEinstellungen, PmKlient, PmQualityQuelle, Sammler,
 from ramex.web import create_app
 
 UTC = dt.timezone.utc
+
+
+def _iso(s: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
 JETZT = dt.datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 PUNKTE = [{"id": 11, "address": "PLC/DB_PROZ_DR_IST_MAX"}, {"id": 12, "address": "PLC/DB_TMP_T_IST1"},
           {"id": 13, "address": "PLC/DB_PROZ_T_ZYK_IST"}, {"id": 14, "address": "PLC/PM_Quality_Produktionsstatus"},
@@ -41,8 +45,8 @@ class FakePm:
         if req.url.path.endswith("/datapoints"):
             return httpx.Response(200, json={"items": PUNKTE})
         punkt = int(req.url.path.split("/")[-2])
-        von = dt.datetime.fromisoformat(req.url.params["From"])
-        bis = dt.datetime.fromisoformat(req.url.params["To"])
+        von = _iso(req.url.params["From"])
+        bis = _iso(req.url.params["To"])
         seite, groesse = int(req.url.params["PageNumber"]), int(req.url.params["PageSize"])
         werte, t = [], von
         while t < bis:
@@ -75,7 +79,7 @@ def test_sammler_holt_alle_seiten_und_dann_nur_neues(tmp_path):
     n = len(fake.anfragen)
     s.einmal(JETZT + dt.timedelta(minutes=2))
     neu = fake.anfragen[n:]
-    assert all(dt.datetime.fromisoformat(u.params["From"]) >= JETZT - dt.timedelta(seconds=10)
+    assert all(_iso(u.params["From"]) >= JETZT - dt.timedelta(seconds=10)
                for u in neu if "From" in u.params)
     # Druck: Maximum je 10-s-Feld, Temperatur: Mittelwert
     v = PmQualityQuelle(e).verlauf("17469", (JETZT - dt.timedelta(minutes=5)).astimezone().replace(tzinfo=None),
@@ -169,7 +173,7 @@ def test_live_abruf_rohwerte_und_api(cfg, repo, stamm, tmp_path):
     n = len(fake.anfragen)
     assert s.live("17469") > 0
     neu = [u for u in fake.anfragen[n:] if "From" in u.params]
-    assert len(neu) == 4 and all(dt.datetime.fromisoformat(u.params["From"]) > jetzt - dt.timedelta(minutes=1)
+    assert len(neu) == 4 and all(_iso(u.params["From"]) > jetzt - dt.timedelta(minutes=1)
                                  for u in neu)
     # Rohwerte (5-s-Abstand) für die Sekundenansicht, Raster für längere Zeiträume
     q = PmQualityQuelle(e, live=LiveDienst(s))
@@ -213,7 +217,7 @@ def test_runde_wartet_nicht_aufs_nachholen_und_laeuft_parallel(tmp_path):
     s = Sammler(e, klient=PmKlient(e, "id", "geheim", session=httpx.Client(transport=httpx.MockTransport(langsam))))
     s.klient.token()
     s.einmal(JETZT)
-    froms = [dt.datetime.fromisoformat(u.params["From"]) for u in fake.anfragen if "From" in u.params]
+    froms = [_iso(u.params["From"]) for u in fake.anfragen if "From" in u.params]
     assert min(froms) >= JETZT - dt.timedelta(minutes=10)          # nichts von den 24 h davor
     assert gleichzeitig[0] > 4                                     # mehrere Anfragen gleichzeitig
     assert s.speicher.offen_s() > 3 * 4 * 23 * 3600
@@ -221,7 +225,7 @@ def test_runde_wartet_nicht_aufs_nachholen_und_laeuft_parallel(tmp_path):
     n = len(fake.anfragen)
     s.nachholen(max_anfragen=1)
     u = fake.anfragen[n]
-    assert dt.datetime.fromisoformat(u.params["To"]) == JETZT - dt.timedelta(minutes=10)
+    assert _iso(u.params["To"]) == JETZT - dt.timedelta(minutes=10)
 
 
 def test_messen_zeigt_zeiten_und_abstand(tmp_path):
@@ -232,6 +236,11 @@ def test_messen_zeigt_zeiten_und_abstand(tmp_path):
     assert "Anmelden (Token)" in text and "Datenpunkte von B42" in text
     assert "1 je   5.0 s" in text                        # die Fake-API liefert alle 5 s einen Wert
     assert "t2      DB_TMP_T_IST2: mehrdeutig" in text and "Ganze Runde (1 Extruder" in text
+    sofort = []
+    s.messen("17469", ausgabe=sofort.append)
+    assert sofort[0].startswith("PM-QUALITY") and any("letzte 2 min" in z and "Werte" in z for z in sofort)
+    # Zeitformat wie in den bewährten Skripten
+    assert any(u.params.get("From", "").endswith("Z") and "." in u.params["From"] for u in fake.anfragen)
 
 
 def test_signal_ohne_werte_erzeugt_keine_neuen_luecken(tmp_path):

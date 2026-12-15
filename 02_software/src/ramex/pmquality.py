@@ -72,7 +72,8 @@ class PmEinstellungen:
     tls_pruefen: bool | str = False          # True, False oder Pfad zu einer CA-Datei (.pem)
     speicher: Path = Path("prozessdaten.sqlite3")
     intervall_s: int = 10
-    parallel: int = 8                        # gleichzeitige Anfragen an PM-QUALITY (Sammler)
+    parallel: int = 4                        # gleichzeitige Anfragen an PM-QUALITY (Sammler)
+    timeout_s: float = 90.0                  # so lange auf eine Antwort warten (PM-QUALITY ist teils sehr langsam)
     aktuell_min: float = 10.0                # je Runde höchstens so weit zurück; Älteres holt der Nachlader
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
     live_nachlauf_s: float = 20.0            # so lange nach dem letzten Seitenabruf weiter live abfragen
@@ -110,7 +111,7 @@ class PmEinstellungen:
             token_port=int(d.get("token_port", 3079)), tls_pruefen=tls,
             speicher=pfad(d.get("speicher"), "prozessdaten.sqlite3") or Path("prozessdaten.sqlite3"),
             intervall_s=max(2, int(d.get("intervall_s", 10))), nachladen_h=float(d.get("nachladen_h", 24)),
-            parallel=max(1, min(32, int(d.get("parallel", 8)))),
+            parallel=max(1, min(32, int(d.get("parallel", 4)))), timeout_s=max(5.0, float(d.get("timeout_s", 90))),
             aktuell_min=max(1.0, float(d.get("aktuell_min", 10))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
             live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
@@ -145,7 +146,7 @@ class PmKlient:
             import httpx
             tls = e.tls_pruefen
             verify: Any = ssl.create_default_context(cafile=tls) if isinstance(tls, str) else bool(tls)
-            session = httpx.Client(verify=verify, timeout=httpx.Timeout(30.0, connect=5.0),
+            session = httpx.Client(verify=verify, timeout=httpx.Timeout(e.timeout_s, connect=10.0),
                                    limits=httpx.Limits(max_connections=64, max_keepalive_connections=32))
         self.s = session
         self._token: str | None = None
@@ -202,7 +203,7 @@ class PmKlient:
         out: list[tuple[float, float]] = []
         for seite in range(1, 51):
             rows = self.get(f"/pmquality/batches/{batch}/datapoints/{punkt}/data",
-                            {"From": von.isoformat(), "To": bis.isoformat(), "PageSize": SEITE, "PageNumber": seite})
+                            {"From": _stempel(von), "To": _stempel(bis), "PageSize": SEITE, "PageNumber": seite})
             for r in rows:
                 t, w = _zeit(r.get("timestamp")), _zahl(r.get("value"))
                 if t is not None and w is not None:
@@ -211,6 +212,11 @@ class PmKlient:
                 return out
             time.sleep(self.e.pause_s)
         raise PmFehler("mehr als 50 Seiten – fenster_min verkleinern")
+
+
+def _stempel(t: dt.datetime) -> str:
+    """Zeit für die API wie in den bewährten Skripten: UTC, Millisekunden, 'Z'."""
+    return t.astimezone(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def feld(obj: Any, *namen: str) -> Any:
@@ -591,9 +597,18 @@ class Sammler:
         """Ein Live-Abruf für einen Extruder (alle Signale parallel)."""
         return self._maschine(maschine, dt.datetime.now(dt.timezone.utc), parallel=True)
 
-    def messen(self, maschine: str = "") -> list[str]:
-        """Antwortzeiten und Datenlage bei PM-QUALITY für einen Extruder – zur Fehlersuche, wenn es langsam ist."""
+    def messen(self, maschine: str = "", ausgabe: Callable[[str], None] | None = None) -> list[str]:
+        """Antwortzeiten und Datenlage bei PM-QUALITY für einen Extruder – zur Fehlersuche, wenn es langsam ist.
+        ausgabe bekommt jede Zeile, sobald sie fertig ist (die Befehlszeile zeigt so den Fortschritt)."""
         zeilen: list[str] = []
+        ausgabe = ausgabe or (lambda z: None)
+
+        class _Zeilen(list):
+            def append(self, z: str) -> None:          # type: ignore[override]
+                super().append(z)
+                ausgabe(z)
+        zeilen = _Zeilen()
+        ausgabe(f"PM-QUALITY {self.e.host}: Wartezeit je Anfrage höchstens {self.e.timeout_s:.0f} s")
 
         def stoppuhr(text: str, f: Callable[[], Any]) -> Any:
             t0 = time.perf_counter()
@@ -622,19 +637,25 @@ class Sammler:
             if len(ids) != 1:
                 zeilen.append(f"{kanal:<7} {adresse}: {'fehlt' if not ids else 'mehrdeutig'}")
                 continue
+            t0 = time.perf_counter()
             try:
-                werte = stoppuhr(f"{kanal:<7} letzte 2 min",
-                                 lambda: self.klient.daten(batch, ids[0], jetzt - dt.timedelta(minutes=2), jetzt))
-            except Exception:
+                werte = self.klient.daten(batch, ids[0], jetzt - dt.timedelta(minutes=2), jetzt)
+            except Exception as ex:
+                zeilen.append(f"{kanal + ' letzte 2 min':<34} FEHLER nach {time.perf_counter() - t0:5.2f} s: {ex}")
                 continue
+            text = f"{kanal + ' letzte 2 min':<34} {time.perf_counter() - t0:5.2f} s"
             if werte:
                 alter = jetzt.timestamp() - max(t for t, _ in werte)
-                zeilen[-1] += (f"  {len(werte):4d} Werte = 1 je {120 / len(werte):5.1f} s, "
-                               f"neuester vor {alter:6.0f} s")
+                text += f"  {len(werte):4d} Werte = 1 je {120 / len(werte):5.1f} s, neuester vor {alter:6.0f} s"
             else:
-                zeilen[-1] += "  keine Werte in den letzten 2 min"
+                text += "  keine Werte in den letzten 2 min"
+            zeilen.append(text)
+        ausgabe("Ganze Runde über alle Extruder läuft …")
         t0 = time.perf_counter()
         erg = self.einmal()
+        for m, v in erg.items():
+            if isinstance(v, str):
+                zeilen.append(f"  {m}: {v}")
         ok = sum(1 for v in erg.values() if not isinstance(v, str))
         zeilen.append(f"Ganze Runde ({len(erg)} Extruder, {self.e.parallel} parallel) "
                       f"{time.perf_counter() - t0:5.2f} s – {ok} ohne Fehler")
