@@ -89,10 +89,13 @@ quelle = ""
 # timeout_s = 90                 # so lange auf eine Antwort warten
 # fehler_pause_s = 600           # Signal nach Serverfehler (HTTP 500) so lange auslassen
 # zeitstempel = "utc"            # "lokal", falls --messen meldet, dass die Werte in der Zukunft liegen
-# aktuell_min = 10               # je Runde höchstens so weit zurück; Älteres holt der Nachlader im Hintergrund
+# aktuell_min = 1                # je Runde höchstens so weit zurück; Älteres holt der Nachlader im Hintergrund
+#                                # (PM-QUALITY braucht ~60 ms je Wert und bricht Anfragen nach ~30 s ab)
+# fenster_min = 5                # Nachholen in Stücken dieser Länge
+# max_luecke_h = 6               # Lücken höchstens so weit zurück nachholen
 # live_takt_s = 1                # der gerade angezeigte Extruder zusätzlich jede Sekunde (nur solange die Seite offen ist)
 # batch_pruefen_s = 300          # so oft nach einer neuen Charge (Batch) suchen
-# nachladen_h = 24               # beim allerersten Start so weit zurück holen
+# nachladen_h = 1                # beim allerersten Start so weit zurück holen
 # raster_s = 10                  # lokal gespeichertes Raster (Druck = Maximum, sonst Mittelwert)
 # aufbewahren_tage = 90          # lokal; die Rohdaten bleiben in PM-QUALITY
 # sammler = true                 # false: Sammler nicht in ramex web, sondern separat: ramex prozessdaten

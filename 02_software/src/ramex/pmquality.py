@@ -76,15 +76,16 @@ class PmEinstellungen:
     timeout_s: float = 90.0                  # so lange auf eine Antwort warten (PM-QUALITY ist teils sehr langsam)
     fehler_pause_s: int = 600                # Signal mit Serverfehler so lange auslassen (bremst sonst jede Runde)
     zeitstempel: str = "utc"                 # Zeitstempel ohne Zeitzone von PM-QUALITY: "utc" oder "lokal"
-    aktuell_min: float = 10.0                # je Runde höchstens so weit zurück; Älteres holt der Nachlader
+    aktuell_min: float = 1.0                 # je Runde höchstens so weit zurück; Älteres holt der Nachlader
+                                             # (PM-QUALITY braucht ~60 ms je Wert: 1 min bei 1 Hz ≈ 4 s)
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
     live_nachlauf_s: float = 20.0            # so lange nach dem letzten Seitenabruf weiter live abfragen
     live_stunden: float = 3.0                # Rohwerte lokal so lange aufheben
     batch_pruefen_s: int = 300               # so oft prüfen, ob eine neue Charge (Batch) begonnen hat
     einheit_muster: str = r"^\d{2}RAM"       # Produktionseinheiten der RAM-Extruder in PM-QUALITY
-    nachladen_h: float = 24.0                # beim ersten Start so weit zurück holen
-    max_luecke_h: float = 72.0               # nach längerem Ausfall höchstens so weit nachholen
-    fenster_min: int = 30                    # Zeitfenster je Abfrage (wird bei vollen Seiten halbiert)
+    nachladen_h: float = 1.0                 # beim ersten Start so weit zurück holen
+    max_luecke_h: float = 6.0                # nach längerem Ausfall höchstens so weit nachholen
+    fenster_min: int = 5                     # Zeitfenster je Abfrage (größer läuft in PM-QUALITYs 30-s-Grenze)
     raster_s: int = 10
     aufbewahren_tage: int = 90
     pause_s: float = 0.2                     # zwischen zwei Anfragen (PM-QUALITY schonen)
@@ -112,16 +113,16 @@ class PmEinstellungen:
             host=str(d.get("host", cls.host)), api_port=int(d.get("api_port", 3081)),
             token_port=int(d.get("token_port", 3079)), tls_pruefen=tls,
             speicher=pfad(d.get("speicher"), "prozessdaten.sqlite3") or Path("prozessdaten.sqlite3"),
-            intervall_s=max(2, int(d.get("intervall_s", 10))), nachladen_h=float(d.get("nachladen_h", 24)),
+            intervall_s=max(2, int(d.get("intervall_s", 10))), nachladen_h=float(d.get("nachladen_h", 1)),
             parallel=max(1, min(32, int(d.get("parallel", 4)))), timeout_s=max(5.0, float(d.get("timeout_s", 90))),
             fehler_pause_s=max(0, int(d.get("fehler_pause_s", 600))),
             zeitstempel="lokal" if str(d.get("zeitstempel", "utc")).lower() == "lokal" else "utc",
-            aktuell_min=max(1.0, float(d.get("aktuell_min", 10))),
+            aktuell_min=max(0.25, float(d.get("aktuell_min", 1))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
             live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
             batch_pruefen_s=max(30, int(d.get("batch_pruefen_s", 300))),
             einheit_muster=str(d.get("einheit_muster", r"^\d{2}RAM")),
-            max_luecke_h=float(d.get("max_luecke_h", 72)), fenster_min=max(1, int(d.get("fenster_min", 30))),
+            max_luecke_h=float(d.get("max_luecke_h", 6)), fenster_min=max(1, int(d.get("fenster_min", 5))),
             raster_s=max(1, int(d.get("raster_s", 10))), aufbewahren_tage=max(1, int(d.get("aufbewahren_tage", 90))),
             pause_s=float(d.get("pause_s", 0.2)),
             maschinen={str(k): str(v) for k, v in (d.get("maschinen") or {}).items()},
@@ -225,8 +226,7 @@ class PmKlient:
 
 
 def waehle_punkt(ids: list[Any]) -> list[Any]:
-    """Gibt es ein Signal doppelt (z. B. "cyclic-496" je Zyklus und zeitbasiert), den zeitbasierten nehmen –
-    zyklische Datenpunkte beantwortet PM-QUALITY über diese Schnittstelle nicht (HTTP 500 nach 30 s)."""
+    """Gibt es ein Signal doppelt (z. B. "cyclic-…" und eine andere Art), den nicht zyklischen nehmen."""
     if len(ids) > 1:
         zeit = [i for i in ids if not str(i).lower().startswith("cyclic")]
         if len(zeit) == 1:
@@ -389,6 +389,12 @@ class Speicher:
             else:
                 c.execute("UPDATE luecke SET bis = ? WHERE maschine = ? AND kanal = ? AND von = ?",
                           (neues_bis, maschine, kanal, von))
+
+    def luecken_begrenzen(self, ab: float) -> None:
+        """Lücken vor 'ab' (Unix-Zeit) aufgeben – so weit zurück lohnt das Nachholen nicht."""
+        with self._c() as c:
+            c.execute("DELETE FROM luecke WHERE bis <= ?", (ab,))
+            c.execute("UPDATE luecke SET von = ? WHERE von < ?", (ab, ab))
 
     def offen_s(self) -> float:
         """Summe der noch nachzuholenden Zeit über alle Kanäle (Sekunden)."""
@@ -574,6 +580,7 @@ class Sammler:
                 if isinstance(ergebnis.get(m), int):
                     ergebnis[m] += n
         self.speicher.aufraeumen(self.e.aufbewahren_tage, self.e.live_stunden)
+        self.speicher.luecken_begrenzen((ende - dt.timedelta(hours=self.e.max_luecke_h)).timestamp())
         dauer = time.time() - t0
         self.letzter_lauf = {"zeit": ende, "ergebnis": ergebnis, "dauer_s": round(dauer, 1)}
         log.info("PM-QUALITY: Runde %d Extruder in %.1f s, nachzuholen %.1f h", len(maschinen), dauer,
@@ -732,15 +739,16 @@ class Sammler:
                 elif ab > 1800:
                     zeilen.append(f"  -> neuester Wert ist {ab / 3600:.1f} h alt: PM-QUALITY hat keine aktuellen Werte "
                                   "(oder Zeitzone um diese Spanne verschoben)")
-        ausgabe("Ganze Runde über alle Extruder läuft …")
-        t0 = time.perf_counter()
-        erg = self.einmal()
-        for m, v in erg.items():
-            if isinstance(v, str):
-                zeilen.append(f"  {m}: {v}")
-        ok = sum(1 for v in erg.values() if not isinstance(v, str))
-        zeilen.append(f"Ganze Runde ({len(erg)} Extruder, {self.e.parallel} parallel) "
-                      f"{time.perf_counter() - t0:5.2f} s – {ok} ohne Fehler")
+        for nr in (1, 2):
+            ausgabe(f"{nr}. Runde über alle Extruder läuft …" + (" (laufender Betrieb: nur das Neue)" if nr == 2 else ""))
+            t0 = time.perf_counter()
+            erg = self.einmal()
+            for m, v in erg.items():
+                if isinstance(v, str):
+                    zeilen.append(f"  {self.hinweise.get(m, m)} ({m}): {v}")
+            ok = sum(1 for v in erg.values() if not isinstance(v, str))
+            zeilen.append(f"{nr}. Runde ({len(erg)} Extruder, {self.e.parallel} parallel) "
+                          f"{time.perf_counter() - t0:5.2f} s – {ok} ohne Fehler")
         zeilen.append(f"Noch nachzuholen: {self.speicher.offen_s() / 3600:.1f} h (alle Kanäle zusammen)")
         return zeilen
 

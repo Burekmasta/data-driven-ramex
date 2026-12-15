@@ -186,7 +186,8 @@ Minuten) und legt sie in `prozessdaten.sqlite3` neben der `ramex.toml` ab. Älte
 Ausfall) holt ein Nachlader getrennt im Hintergrund – die aktuelle Anzeige wartet nie darauf. Ist die Extruder-Ansicht offen, fragt RAMEX diesen einen Extruder zusätzlich jede Sekunde ab
 (Live-Kurve der letzten 5 Minuten); schließt man die Seite, endet das nach 20 s. Welcher Extruder in PM-QUALITY
 welcher ist und welche Charge gerade läuft, sucht RAMEX selbst (wie `scan_all_extruders.py`). Hallenplan und Extruder-Ansicht lesen nur diese Datei – schnell, und bei einem
-Ausfall von PM-QUALITY bleibt der Verlauf sichtbar; die Lücke holt der Sammler danach nach (bis 72 h).
+Ausfall von PM-QUALITY bleibt der Verlauf sichtbar; die Lücke holt der Sammler danach nach (bis 6 h – PM-QUALITY
+braucht etwa 60 ms je Wert, Sekundenwerte weiter zurück zu holen würde den Server stundenlang beschäftigen).
 
 1. Zugangsdaten als Umgebungsvariablen setzen (nicht in die ramex.toml):
    `setx RAMEX_PM_CLIENT_ID "…"` und `setx RAMEX_PM_CLIENT_SECRET "…"`, danach neues Fenster öffnen.

@@ -57,6 +57,7 @@ class FakePm:
 
 
 def _sammler(tmp_path, fake, **kw):
+    kw.setdefault("aktuell_min", 10)
     e = PmEinstellungen(speicher=tmp_path / "pm.sqlite3", maschinen={"17469": "EX13"}, batches={"EX13": "B42"},
                         nachladen_h=1, pause_s=0, **kw)
     klient = PmKlient(e, "id", "geheim", session=httpx.Client(transport=httpx.MockTransport(fake)))
@@ -213,19 +214,19 @@ def test_runde_wartet_nicht_aufs_nachholen_und_laeuft_parallel(tmp_path):
             with sperre:
                 aktiv[0] -= 1
     e = PmEinstellungen(speicher=tmp_path / "pm.sqlite3", batches={"A": "B42", "B": "B42", "C": "B42"},
-                        nachladen_h=24, pause_s=0, parallel=8)
+                        nachladen_h=24, max_luecke_h=72, pause_s=0, parallel=8)
     s = Sammler(e, klient=PmKlient(e, "id", "geheim", session=httpx.Client(transport=httpx.MockTransport(langsam))))
     s.klient.token()
     s.einmal(JETZT)
     froms = [_iso(u.params["From"]) for u in fake.anfragen if "From" in u.params]
-    assert min(froms) >= JETZT - dt.timedelta(minutes=10)          # nichts von den 24 h davor
+    assert min(froms) >= JETZT - dt.timedelta(minutes=1)           # nichts von den 24 h davor
     assert gleichzeitig[0] > 4                                     # mehrere Anfragen gleichzeitig
     assert s.speicher.offen_s() > 3 * 4 * 23 * 3600
-    # der Nachlader holt von hinten nach vorn: zuerst direkt vor den aktuellen 10 min
+    # der Nachlader holt von hinten nach vorn: zuerst direkt vor der aktuellen Minute
     n = len(fake.anfragen)
     s.nachholen(max_anfragen=1)
     u = fake.anfragen[n]
-    assert _iso(u.params["To"]) == JETZT - dt.timedelta(minutes=10)
+    assert _iso(u.params["To"]) == JETZT - dt.timedelta(minutes=1)
 
 
 def test_messen_zeigt_zeiten_und_abstand(tmp_path):
@@ -235,7 +236,7 @@ def test_messen_zeigt_zeiten_und_abstand(tmp_path):
     text = "\n".join(zeilen)
     assert "Anmelden (Token)" in text and "Datenpunkte von B42" in text
     assert "1 je   5.0 s" in text                        # die Fake-API liefert alle 5 s einen Wert
-    assert "t2      DB_TMP_T_IST2: mehrdeutig" in text and "Ganze Runde (1 Extruder" in text
+    assert "t2      DB_TMP_T_IST2: mehrdeutig" in text and "2. Runde (1 Extruder" in text
     sofort = []
     s.messen("17469", ausgabe=sofort.append)
     assert sofort[0].startswith("PM-QUALITY") and any("Werte in 2 min" in z for z in sofort)
@@ -338,3 +339,14 @@ def test_messen_findet_extruder_ueber_nummer(tmp_path):
     s.hinweise["17469"] = "EX13"
     assert s.maschine_zu("13") == s.maschine_zu("EX13") == s.maschine_zu("17469") == "17469"
     assert "Extruder EX13 – Maschinennummer 17469" in s.messen("13")[0]
+
+
+def test_standard_haelt_abfragen_klein_und_nachholen_begrenzt(tmp_path):
+    """PM-QUALITY braucht ~60 ms je Wert und bricht nach ~30 s ab: kleine Fenster, nur die letzten Stunden."""
+    e = PmEinstellungen.aus_dict({})
+    assert e.aktuell_min <= 1 and e.fenster_min <= 5 and e.max_luecke_h <= 6
+    sp = Speicher(tmp_path / "pm.sqlite3")
+    sp.luecke_merken("1", "t1", "B", 5, 0, 1000)
+    sp.luecke_merken("1", "t2", "B", 5, 0, 100)
+    sp.luecken_begrenzen(500)
+    assert sp.offen_s() == 500
