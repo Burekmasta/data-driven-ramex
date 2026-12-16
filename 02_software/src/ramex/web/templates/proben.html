@@ -32,6 +32,9 @@
   </div>
 </form>
 
+{% if auftraege %}
+<p class="ag-sprung">{% for nr in auftraege %}<a class="knopf sekundaer" href="/auftrag/{{ nr | urlencode }}">Auftrag {{ nr }}: Gesamtübersicht und Trend →</a> {% endfor %}</p>
+{% endif %}
 {% if proben %}
 <p class="sek">{{ proben | length }} Proben{% if proben | length >= (200 if gefiltert else 50) %} (die neuesten – Filter enger stellen für ältere){% endif %}</p>
 <div class="tabelle-rahmen mw-fest">
@@ -46,7 +49,7 @@
       <td>{{ p.TEILENUMMER or "–" }}</td>
       <td>{{ p.MATERIAL or "–" }}</td>
       <td>{{ p.ANLAGE or "–" }}</td>
-      <td>{{ p.AUFTRAG or "–" }}</td>
+      <td>{% if p.AUFTRAG %}<a href="/auftrag/{{ p.AUFTRAG | urlencode }}" title="Alle Prüfergebnisse dieses Auftrags">{{ p.AUFTRAG }}</a>{% else %}–{% endif %}</td>
       <td>{{ p.ERSTELLT_AM | zeit }}</td>
     </tr>
   {% endfor %}

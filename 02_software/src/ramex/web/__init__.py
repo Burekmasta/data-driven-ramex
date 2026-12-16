@@ -475,6 +475,37 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
             spalten, zeilen, fehler = [], [], f"Messungen nicht lesbar: {str(e).splitlines()[0][:200]}"
         return seite(request, "messwerte.html", f=f, spalten=spalten, zeilen=zeilen, limit=limit, fehler=fehler)
 
+    @app.get("/auftrag/{nr}", response_class=HTMLResponse)
+    def auftrag_pruefergebnisse(request: Request, nr: str):
+        """Alle Materialprüfergebnisse eines Fertigungsauftrags: Trend je Merkmal, Kennzahlen, Proben."""
+        from ..auftrag_labor import auftrag_labor
+        try:
+            a = auftrag_labor(repo.engine, nr, material_spec=repo.material_spec, teil_spec=repo.teil_stamm,
+                              verfahren=cfg.verfahren)
+        except Exception as e:
+            log.warning("Auftrag %s nicht lesbar: %s", nr, e)
+            raise HTTPException(500, f"Messwerte zu Auftrag {nr} nicht lesbar: {e}")
+        rx_proben = [p for p in repo.suche_proben(text=nr, limit=500) if (p.get("AUFTRAG") or "").strip() == nr.strip()]
+        # Anlagen: aus RAMEX-Proben (Kürzel) und Maschinennummern der Messungen
+        nr_zu_anlage = {x.maschinennr: x.key for x in stamm.anlagen() if x.maschinennr}
+        anlagen: list[str] = []
+        for k in [p.get("ANLAGE") or "" for p in rx_proben] + [nr_zu_anlage.get(m, m) for m in a["maschinen"]]:
+            if k and k not in anlagen:
+                anlagen.append(k)
+        prozess_link = ""
+        for k in anlagen:
+            an = stamm.anlage(k)
+            if an is not None and getattr(an, "bereich_id", None):
+                prozess_link = f"/halle/{an.bereich_id}?anlage={quote(an.key)}&auftrag={quote(nr)}"
+                break
+        merkmale = [m for b in a["bloecke"] for m in b.merkmale]
+        tabelle_spalten = [{"spalte": m.spalte, "je": {p.pid: p for p in m.punkte}}
+                           for b in a["bloecke"][:1] for m in b.merkmale]
+        return seite(request, "auftrag_labor.html", a=a, anlagen=anlagen, prozess_link=prozess_link,
+                     rx_proben=rx_proben, tabelle_spalten=tabelle_spalten,
+                     auffaellig=[m for m in merkmale if m.kennzahlen["aus"]],
+                     kritisch=[m for m in merkmale if m.kennzahlen["trend"].get("kritisch")])
+
     @app.get("/proben", response_class=HTMLResponse)
     def proben(request: Request, q: str = "", anlage: str = "", material: str = "", zeitraum: str = "",
                von: str = "", bis: str = "", status: str = ""):
@@ -509,7 +540,10 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         eigen = bool(f["von"] or f["bis"])
         zeitraeume = [(text, link(k), not eigen and zeitraum == k) for k, (text, _) in ZEITRAUM_PROBEN.items()]
         zeitraeume.append(("Alle", link(""), not eigen and zeitraum not in ZEITRAUM_PROBEN))
-        return seite(request, "proben.html", q=q, f=f, proben=proben, gefiltert=gefiltert,
+        # Suche passt genau auf eine Auftragsnummer: direkt zur Gesamtübersicht anbieten
+        auftraege = sorted({str(p.get("AUFTRAG") or "").strip() for p in proben
+                            if q and str(p.get("AUFTRAG") or "").strip() == q})
+        return seite(request, "proben.html", q=q, f=f, proben=proben, gefiltert=gefiltert, auftraege=auftraege,
                      zeitraeume=zeitraeume, anlagen=[a.key for a in stamm.anlagen()])
 
     # ------------------------------------------------------------------ API

@@ -81,12 +81,33 @@ def aufbauen() -> tuple[Konfig, Repository, StammdatenRepo]:
     exp = conftest.schreibe_export(DEMO / "flach2.xlsx", conftest.flach_param(ProbenID=b.pid, Charge="2611-0420"),
                                    conftest.FLACH_KOPF, conftest.flach_zeilen(sm_nest2=5.0))
     svc.verarbeite(exp, "17469")
+    auftrag_verlauf_demo(repo)
     lk_beispieldaten(repo)
     lager_demo(cfg, repo, stamm)
     belegung_demo(repo, stamm)
     planung_demo(repo, stamm)
     ablieferung_demo(repo)
     return cfg, repo, stamm
+
+
+def auftrag_verlauf_demo(repo: Repository) -> None:
+    """Auftrag 4711 mit früheren Proben (erfundene Werte): Bruchdehnung fällt langsam Richtung Untergrenze,
+    Zugfestigkeit und Dichte stabil – für die Gesamtübersicht /auftrag/4711."""
+    import random
+    import sqlalchemy as sa
+    rnd = random.Random(4711)
+    jetzt = dt.datetime.now()
+    sql = sa.text("INSERT INTO Messungen_Material (PROBEID, NEST, TEILENUMMER, MATERIAL, VERFAHREN, CHARGE, AUFTRAG, "
+                  "MASCHINE, DATUM, DICHTE, ZUGFESTIGKEIT_LAENGS, BRUCHDEHNUNG_LAENGS, QUERSCHNITT, STATUS) VALUES "
+                  "(:p, :n, 'T-FRR', 'EPDM70', 'RAM-Ex', '2611-0412', '4711', '17469', :d, :di, :zf, :bd, '9,42', 'Frei')")
+    with repo.engine.begin() as c:
+        for i in range(10):
+            datum = jetzt - dt.timedelta(hours=8 * (10 - i) + 1)
+            for nest in (1, 2, 3):
+                c.execute(sql, {"p": f"P10129{i:02d}", "n": str(nest), "d": datum,
+                                "di": f"{1.205 + rnd.uniform(-.01, .01):.3f}".replace(".", ","),
+                                "zf": f"{25 + rnd.uniform(-1.5, 1.5):.1f}".replace(".", ","),
+                                "bd": f"{560 - 30 * i + rnd.uniform(-25, 25):.0f}"})
 
 
 def lager_demo(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> None:

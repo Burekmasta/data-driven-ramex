@@ -1,0 +1,102 @@
+{% extends "basis.html" %}
+{% block titel %}Auftrag {{ a.nr }} · Prüfergebnisse{% endblock %}
+{% block inhalt %}
+<p class="sek"><a href="/proben">Prüfergebnisse</a> · Auftrag</p>
+<h1>Auftrag {{ a.nr }}</h1>
+{% if not a.proben %}
+<p class="leer">Zu diesem Auftrag gibt es noch keine Messwerte in der Materialdatenbank.{% if rx_proben %} {{ rx_proben | length }} Probe(n) angelegt – sie warten auf Werte aus dem Labor.{% endif %}</p>
+{% else %}
+<p class="sek">{% if a.teile %}Teil {{ a.teile | join(", ") }} · {% endif %}{% if a.materialien %}{{ a.materialien | join(", ") }} · {% endif %}{% if anlagen %}{{ anlagen | join(", ") }} · {% endif %}{{ a.von | zeit }} – {{ a.bis | zeit }}</p>
+{% if a.materialien | length > 1 %}<p class="meldung warn">Mehrere Materialien im Auftrag – Toleranzen gelten für {{ a.materialien[-1] }}.</p>{% endif %}
+
+<div class="kennzahlen ag-zahlen">
+  <div><span class="zahl">{{ a.proben | length }}</span><span class="sek">Proben</span></div>
+  <div><span class="zahl{{ ' err' if a.gesperrt }}">{{ a.gesperrt }}</span><span class="sek">mit gesperrtem Nest</span></div>
+  <div><span class="zahl{{ ' err' if auffaellig }}">{{ auffaellig | length }}</span><span class="sek">Merkmale mit Werten außerhalb</span></div>
+  <div><span class="zahl{{ ' warn' if kritisch }}">{{ kritisch | length }}</span><span class="sek">Merkmale mit Trend zur Grenze</span></div>
+</div>
+{% if kritisch or auffaellig %}
+<ul class="ag-hinweise">
+  {% for m in auffaellig %}<li><span class="status err">außerhalb</span> {{ m.spalte.name }}: {{ m.kennzahlen.aus }} Einzelwerte in {{ m.kennzahlen.proben_aus }} von {{ m.kennzahlen.proben }} Proben</li>{% endfor %}
+  {% for m in kritisch %}<li><span class="status warn">Trend</span> {{ m.spalte.name }} {{ m.kennzahlen.trend.text }} über den Auftrag – Richtung {{ "Obergrenze" if m.kennzahlen.trend.richtung == "steigt" else "Untergrenze" }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% if prozess_link %}<p><a href="{{ prozess_link }}">Prozessverlauf und Zwischenprüfung an der Maschine →</a></p>{% endif %}
+
+{% for b in a.bloecke %}
+<section class="mw-block" data-tabelle="auftrag.{{ b.tabelle }}">
+<h2>{{ b.titel }}</h2>
+<div class="mw-wahl" role="group" aria-label="Merkmale auswählen">
+  {% for m in b.merkmale %}<button type="button" class="chip" data-wahl="{{ m.spalte.key }}" aria-pressed="true">{{ m.spalte.name }}</button>{% endfor %}
+  <button type="button" class="mw-alle" data-alle>Alle</button>
+</div>
+<div class="mw-bilder">
+  {% for m in b.merkmale %}{% set k = m.kennzahlen %}{% set s = m.spalte %}
+  <figure class="mw-figur" data-sp="{{ s.key }}" tabindex="0" role="button" aria-label="{{ s.name }} groß anzeigen">
+    <figcaption><b>{{ s.name }}</b> <span class="sek">{{ s.einheit }}</span>
+      <span class="mw-mittel-text ag-trend t-{{ k.trend.richtung or 'kein' }}{{ ' kritisch' if k.trend.kritisch }}">{{ {"steigt": "↗ steigt", "faellt": "↘ fällt", "stabil": "→ stabil"}.get(k.trend.richtung, "") }}</span>
+      <span class="mw-soll-text">{% if s.grenzen %}Soll {{ s.grenzen }}{% else %}keine Toleranz{% endif %}{% if s.einzel %} · {{ s.einzel }}{% endif %} · Ø {{ k.mittel | wert }}{% if k.cpk is not none %} · Cpk {{ "%.2f" | format(k.cpk) | replace(".", ",") }}{% endif %}{% if k.aus %} · <span class="err">{{ k.aus }} außerhalb</span>{% endif %}</span></figcaption>
+    {{ m.bild | safe }}
+    <template class="mw-gross">
+      <h2>{{ s.name }} <span class="sek">{{ s.einheit }} · Auftrag {{ a.nr }}</span></h2>
+      <p class="sek">{% if s.grenzen %}Soll {{ s.grenzen }}{% else %}Keine Toleranz in Stamm_Material{% endif %}{% if s.einzel %} · {{ s.einzel }}{% endif %}
+        · {{ k.proben }} Proben, {{ k.werte }} Werte · Min {{ k.min | wert }} · Ø {{ k.mittel | wert }} · Max {{ k.max | wert }} · Streuung {{ k.streuung | wert }}{% if k.cpk is not none %} · Cpk {{ "%.2f" | format(k.cpk) | replace(".", ",") }}{% endif %} · Trend: {{ k.trend.text }}</p>
+      {{ m.gross | safe }}
+      <p class="sek mw-legende"><span><i class="mw-l-soll"></i>Toleranz</span>{% if s.einzel %}<span><i class="mw-l-einzel"></i>Einzel-Minimum</span>{% endif %}<span><i class="mw-l-punkt"></i>Mittelwert je Probe</span><span><i class="mw-l-einzelwert"></i>Einzelwerte</span><span><i class="mw-l-trend"></i>Trend</span><span><i class="mw-l-aus"></i>außerhalb</span></p>
+    </template>
+  </figure>
+  {% endfor %}
+</div>
+<div class="tabelle-rahmen mw-fest">
+<table class="messwerte">
+  <thead><tr><th>Merkmal</th><th class="zahl">Soll</th><th class="zahl">Proben</th><th class="zahl">Min</th><th class="zahl">Ø</th><th class="zahl">Max</th><th class="zahl">Streuung</th><th class="zahl">Cpk</th><th class="zahl">Außerhalb</th><th class="zahl">Letzte Probe</th><th>Trend</th></tr></thead>
+  <tbody>
+  {% for m in b.merkmale %}{% set k = m.kennzahlen %}{% set s = m.spalte %}
+    <tr data-sp="{{ s.key }}">
+      <td>{{ s.name }} <span class="sek">{{ s.einheit }}</span></td>
+      <td class="zahl sek">{{ s.grenzen or "–" }}{% if s.einzel %}<br>{{ s.einzel }}{% endif %}</td>
+      <td class="zahl">{{ k.proben }}</td>
+      <td class="zahl{{ ' mw-aus' if s.ausserhalb(k.min) or s.unter_einzel(k.min) }}">{{ k.min | wert }}</td>
+      <td class="zahl{{ ' mw-aus' if s.ausserhalb(k.mittel) }}">{{ k.mittel | wert }}</td>
+      <td class="zahl{{ ' mw-aus' if s.ausserhalb(k.max) }}">{{ k.max | wert }}</td>
+      <td class="zahl">{{ k.streuung | wert }}</td>
+      <td class="zahl{{ ' mw-aus' if k.cpk is not none and k.cpk < 1 }}">{{ ("%.2f" | format(k.cpk) | replace(".", ",")) if k.cpk is not none else "–" }}</td>
+      <td class="zahl{{ ' mw-aus' if k.aus }}">{{ k.aus or "–" }}</td>
+      <td class="zahl{{ ' mw-aus' if s.ausserhalb(k.letzte) }}">{{ k.letzte | wert }}</td>
+      <td class="ag-trend t-{{ k.trend.richtung or 'kein' }}{{ ' kritisch' if k.trend.kritisch }}">{{ k.trend.text }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+{% endfor %}
+
+<h2>Proben des Auftrags</h2>
+<div class="tabelle-rahmen mw-fest">
+<table class="messwerte">
+  <thead><tr><th>Proben-ID</th><th>Geprüft</th><th>Teilenummer</th><th>Material</th><th>Charge</th><th class="zahl">Prüfkörper</th>
+    {% for m in tabelle_spalten %}<th class="zahl">{{ m.spalte.name }}<br><span class="sek">{{ m.spalte.einheit }}</span><span class="mw-toleranz">{{ ("Soll " ~ m.spalte.grenzen) if m.spalte.grenzen else "–" }}</span></th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for p in a.proben %}
+    <tr>
+      <td class="mono"><a href="/probe/{{ p.PROBEID | urlencode }}#messwerte">{{ p.PROBEID }}</a></td>
+      <td>{{ p.DATUM | zeit }}</td>
+      <td>{{ p.TEILENUMMER or "–" }}</td>
+      <td>{{ p.MATERIAL or "–" }}</td>
+      <td>{{ p.CHARGE or "–" }}</td>
+      <td class="zahl">{{ p.ANZAHL }}{% if p.GESPERRT %} <span class="status err">{{ p.GESPERRT }} gesperrt</span>{% endif %}</td>
+      {% for m in tabelle_spalten %}{% set pp = m.je.get(p.PROBEID) %}
+      <td class="zahl{{ ' mw-aus' if pp and (m.spalte.ausserhalb(pp.mittel) or pp.aus) }}">{{ pp.mittel | wert if pp else "" }}</td>{% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+<dialog class="mw-dialog" id="mw-dialog" aria-label="Diagramm groß">
+  <button type="button" class="mw-zu" aria-label="Schließen">Schließen</button>
+  <div class="mw-dialog-inhalt"></div>
+</dialog>
+<script src="/static/mw.js?v={{ css_version }}"></script>
+{% endblock %}

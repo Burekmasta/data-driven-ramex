@@ -93,3 +93,30 @@ def test_einzelminimum_und_diagramm():
     g = bild_gross(sp, [{"ZF": 12.0, "NEST": 1}, {"ZF": 8.0, "NEST": 2}], 10.0)
     assert "Max 14" in g and "Min 10" in g and "Einzel ≥ 9" in g and "Ø 10" in g and "Nest 2" in g
     assert '<text class="wert aus"' in g and ">12,0<" in g
+
+
+def test_auftrag_gesamtuebersicht_mit_trend(cfg, repo, stamm):
+    """Alle Proben eines Auftrags: Trend je Merkmal, Kennzahlen, Links von Suche und Probe."""
+    from ramex.auftrag_labor import auftrag_labor
+    for i, zf in enumerate(["12", "14", "16", "18", "20"]):             # Zugfestigkeit steigt stetig
+        _messung(repo, f"P00001{i:02d}", 1, zf=zf, dichte="1,2")
+        _messung(repo, f"P00001{i:02d}", 2, zf=str(float(zf) + 1), dichte="1,22")
+    _messung(repo, "P0000199", 1, zf="99", dichte="1,2")
+    with repo.engine.begin() as c:                                    # andere Auftragsnummer
+        c.execute(sa.text("UPDATE Messungen_Material SET AUFTRAG = 'FA8' WHERE PROBEID = 'P0000199'"))
+    a = auftrag_labor(repo.engine, "FA7", material_spec=repo.material_spec, teil_spec=repo.teil_stamm)
+    assert [p["PROBEID"] for p in a["proben"]] == [f"P00001{i:02d}" for i in range(5)]
+    zf = next(m for m in a["bloecke"][0].merkmale if m.spalte.key == "ZUGFESTIGKEIT_LAENGS")
+    k = zf.kennzahlen
+    assert k["proben"] == 5 and k["werte"] == 10 and k["min"] == 12 and k["max"] == 21
+    assert [p.mittel for p in zf.punkte] == [12.5, 14.5, 16.5, 18.5, 20.5]
+    assert k["trend"]["richtung"] == "steigt" and abs(k["trend"]["aenderung"] - 8) < 1e-9
+    dichte = next(m for m in a["bloecke"][0].merkmale if m.spalte.key == "DICHTE")
+    assert dichte.kennzahlen["trend"]["richtung"] == "stabil" and dichte.kennzahlen["cpk"] is not None
+    assert "mw-trend" in zf.bild and "P0000100" in zf.gross
+
+    client = TestClient(create_app(cfg, repo, stamm))
+    html = client.get("/auftrag/FA7").text
+    assert "Auftrag FA7" in html and "P0000104" in html and "P0000199" not in html and "steigt" in html
+    assert 'class="mw-bild gross"' in html and "Cpk" in html
+    assert "keine Messwerte" in client.get("/auftrag/GIBTSNICHT").text

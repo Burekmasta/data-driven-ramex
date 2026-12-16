@@ -25,7 +25,7 @@
       <td>{{ z.TEILENUMMER or "–" }}</td>
       <td>{{ z.MATERIAL or "–" }}</td>
       <td>{{ z.CHARGE or "–" }}</td>
-      <td>{{ z.AUFTRAG or "–" }}</td>
+      <td>{% if z.AUFTRAG %}<a href="/auftrag/{{ z.AUFTRAG | urlencode }}">{{ z.AUFTRAG }}</a>{% else %}–{% endif %}</td>
       <td class="mono">{{ z.MASCHINE or "–" }}</td>
       <td class="zahl">{{ z.ANZAHL }}{% if z.GESPERRT %} <span class="status err">{{ z.GESPERRT }} gesperrt</span>{% endif %}</td>
       {% for s in spalten %}<td class="zahl">{{ z[s.key] | wert }}</td>{% endfor %}

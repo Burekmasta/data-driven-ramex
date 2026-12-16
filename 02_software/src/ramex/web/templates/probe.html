@@ -11,7 +11,7 @@
   <div><dt>Teilenummer</dt><dd>{{ probe.TEILENUMMER or "–" }}</dd></div>
   <div><dt>Material</dt><dd>{{ probe.MATERIAL or "–" }}</dd></div>
   <div><dt>Verfahren</dt><dd>{{ probe.VERFAHREN or "–" }}</dd></div>
-  <div><dt>Auftrag</dt><dd>{{ probe.AUFTRAG or "–" }}</dd></div>
+  <div><dt>Auftrag</dt><dd>{% if probe.AUFTRAG %}<a href="/auftrag/{{ probe.AUFTRAG | urlencode }}">{{ probe.AUFTRAG }}</a> <span class="sek">· Gesamtübersicht</span>{% else %}–{% endif %}</dd></div>
 </dl>
 
 <h2 id="labels">Labels</h2>

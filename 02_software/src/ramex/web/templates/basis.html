@@ -24,7 +24,7 @@
       <a href="/planung" class="{{ 'aktiv' if pfad.startswith('/planung') or pfad.startswith('/belegung') or pfad.startswith('/ablieferung') }}">Planung</a>
       <a href="/lager" class="{{ 'aktiv' if pfad.startswith('/lager') }}">Lager</a>
       <a href="/rohre" class="{{ 'aktiv' if pfad.startswith('/rohre') }}">Rohre</a>
-      <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') or pfad == '/messwerte' }}">Prüfergebnisse</a>
+      <a href="/proben" class="{{ 'aktiv' if pfad == '/proben' or pfad.startswith('/probe/') or pfad == '/messwerte' or pfad.startswith('/auftrag/') }}">Prüfergebnisse</a>
       <a href="/stammdaten" class="{{ 'aktiv' if pfad.startswith('/stammdaten') }}"><span class="nav-lang">Stammdaten</span><span class="nav-kurz">Daten</span></a>
       {% if demo_modus %}<a href="/demo" class="nav-demo {{ 'aktiv' if pfad.startswith('/demo') }}">Demo</a>{% endif %}
       {% if cfg.modus and cfg.modus != "produktiv" %}<span class="nav-lesemodus" title="RAMEX schreibt in die {{ cfg.modus }}-Datenbanken (ramex.toml: [datenbank] modus)">{{ cfg.modus | upper }}</span>{% endif %}
