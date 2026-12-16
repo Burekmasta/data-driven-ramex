@@ -2,7 +2,7 @@
 {% block titel %}{{ lg.NAME }}{% endblock %}
 {% macro menge(stueck, meter) %}{{ stueck }} Stk · {{ "%.0f" | format(meter) }} m{% endmacro %}
 {% macro wabe(beschriftung) %}{% set lw = 9.5 if beschriftung else 0 %}
-<svg class="wabe{{ ' mit-text' if beschriftung else ' ohne-text' }}" viewBox="{{ -lw }} 0 {{ geo.breite + lw }} {{ geo.hoehe }}" role="img" aria-label="Fächer des Lagers">
+<svg class="wabe{{ ' mit-text' if beschriftung else ' ohne-text' }}" viewBox="{{ -lw }} 0 {{ geo.breite + lw }} {{ geo.hoehe }}" style="max-width: {{ ((geo.breite + lw) * 36) | round | int }}px" role="img" aria-label="Fächer des Lagers">
   {% if beschriftung %}{% for rh in reihen %}
   <g class="w-reihe-gruppe{{ ' belegt' if rh.stueck }}" data-reihe="{{ rh.nr }}">
   <title>Reihe {{ rh.nr }}{% if rh.stueck %} – im Auswahlmodus antippen, um die ganze Reihe zu wählen{% endif %}</title>
@@ -11,21 +11,31 @@
   <text class="w-reihe sek" x="-0.6" y="{{ geo.reihe_y[rh.nr] + 0.62 }}" text-anchor="end">{% if rh.stueck %}{{ rh.stueck }} Stk · {{ "%.0f" | format(rh.meter) }} m{% elif rh.anlage %}{{ rh.anlage }}{% endif %}</text>
   </g>
   {% endfor %}{% endif %}
-  {% for (rr, ss), f in faecher.items() %}{% set p = geo.punkte[(rr, ss)] %}
-  <a href="?fach={{ rr }}-{{ ss }}#fach" class="w-fach s-{{ f.status }}{{ ' gewaehlt' if gewaehlt == (rr, ss) }}"
+  {% for (rr, ss), f in faecher.items() %}{% set p = geo.punkte[(rr, ss)] %}{% set dr = geo.drittel.get((rr, ss)) %}
+  <a href="?fach={{ rr }}-{{ ss }}#fach" class="w-fach s-{{ f.status }}{{ ' ring' if dr }}{{ ' gewaehlt' if gewaehlt == (rr, ss) }}"
      data-fach="{{ rr }}-{{ ss }}" data-stueck="{{ f.stueck }}" data-meter="{{ f.meter }}" data-status="{{ f.status }}">
+    {% if dr %}{% set js = f.je_schicht %}
+    <title>Fach {{ rr }}-{{ ss }}: {% if f.buchungen %}{% for t in dr %}{{ schichten[t.k] }} {{ js[t.k].stueck }} Stk{{ " (" ~ status_text[js[t.k].status] ~ ")" if js[t.k].stueck }}{{ " · " if not loop.last }}{% endfor %}{% else %}leer · links Früh, Mitte Spät, rechts Nacht{% endif %}</title>
+    <circle cx="{{ p[0] }}" cy="{{ p[1] }}" r="0.92"/>
+    {% for t in dr %}<path d="{{ t.d }}" class="w-drittel s-{{ js[t.k].status }}"/>{% endfor %}
+    <line class="w-steg" x1="{{ p[0] - 0.31 }}" x2="{{ p[0] - 0.31 }}" y1="{{ p[1] - 0.86 }}" y2="{{ p[1] + 0.86 }}"/>
+    <line class="w-steg" x1="{{ p[0] + 0.31 }}" x2="{{ p[0] + 0.31 }}" y1="{{ p[1] - 0.86 }}" y2="{{ p[1] + 0.86 }}"/>
+    {% for t in dr %}{% if js[t.k].stueck %}<text x="{{ t.x }}" y="{{ p[1] + 0.17 }}" text-anchor="middle" class="w-zahl w-klein">{{ js[t.k].stueck }}</text>{% endif %}{% endfor %}
+    {% else %}
     <title>Fach {{ rr }}-{{ ss }}: {% if f.buchungen %}{{ f.stueck }} Stk – {{ "%.0f" | format(f.meter) }} m · {{ status_text[f.status] }}{% else %}leer{% endif %}</title>
     <circle cx="{{ p[0] }}" cy="{{ p[1] }}" r="0.92"/>
     {% if f.stueck %}<text x="{{ p[0] }}" y="{{ p[1] + 0.22 }}" text-anchor="middle" class="w-zahl">{{ f.stueck }}</text>{% endif %}
+    {% endif %}
   </a>
   {% endfor %}
+  {% for x in geo.fuss %}<text class="w-fuss" x="{{ x.x }}" y="{{ geo.fuss_y }}" text-anchor="middle">{{ x.text }}</text>{% endfor %}
 </svg>
 {% endmacro %}
 {% block inhalt %}
 <div class="mess-kopf">
   <div>
     <h1>{{ lg.NAME }}</h1>
-    <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer. Fach antippen zum Einlagern, Umlagern oder Entnehmen; „Mehrere auswählen“ zum Abliefern.</p>
+    <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer{% if geo.drittel %}, Fächer mit Ring je Schicht geteilt (links Früh, Mitte Spät, rechts Nacht){% endif %}. Fach antippen zum Einlagern, Umlagern oder Entnehmen; „Mehrere auswählen“ zum Abliefern.</p>
   </div>
   <div class="leiste" style="margin:0">
     {% for x in lager_liste if x.ID != lg.ID %}<a class="knopf sekundaer" href="/lager/{{ x.ID }}">{{ x.NAME }}</a>{% endfor %}
@@ -39,6 +49,7 @@
   <div><span class="zahl l-io">{{ "%.0f" | format(k.io) }} m</span><span class="sek">freigegeben</span></div>
   <div><span class="zahl l-ausstehend">{{ "%.0f" | format(k.ausstehend + k.ohne) }} m</span><span class="sek">Prüfung ausstehend</span></div>
   <div><span class="zahl l-nio">{{ "%.0f" | format(k.nio) }} m</span><span class="sek">gesperrt</span></div>
+  {% if k.je_schicht %}<div><span class="zahl">{% for key in schichten %}{{ k.je_schicht[key].stueck }}{{ " · " if not loop.last }}{% endfor %}</span><span class="sek">Stk Früh · Spät · Nacht</span></div>{% endif %}
   <div><span class="zahl">{% if k.quote is not none %}{{ "%.1f" | format(k.quote) | replace(".", ",") }} %{% else %}–{% endif %}</span><span class="sek">Ausschuss {{ k.tage }} Tage</span></div>
 </div>
 
@@ -95,7 +106,7 @@
           <span class="status-text s-{{ b.status }}"><i class="l-punkt s-{{ b.status }}"></i>{{ status_text[b.status] }}</span>
         </div>
         <div class="sek">Teil <b class="mono">{{ b.teilenummer }}</b>{% if b.charge %} · Ch. {{ b.charge }}{% endif %}{% if b.auftrag %} · FA {{ b.auftrag }}{% endif %}{% if b.anlage %} · {{ b.anlage }}{% endif %}</div>
-        <div class="sek">{% if b.probeid %}<a href="/probe/{{ b.probeid }}">{{ b.probeid }}</a> · {% endif %}{{ b.pruef_text }} · {{ b.eingelagert_am.strftime("%d.%m. %H:%M") }}{% if b.quelle != "manuell" %} · {{ b.quelle }}{% endif %}</div>
+        <div class="sek">{% if b.probeid %}<a href="/probe/{{ b.probeid }}">{{ b.probeid }}</a> · {% endif %}{{ b.pruef_text }} · {{ b.eingelagert_am.strftime("%d.%m. %H:%M") }}{% if b.schicht in schichten %} · {{ schichten[b.schicht] }}schicht{% endif %}{% if b.quelle != "manuell" %} · {{ b.quelle }}{% endif %}</div>
         <details class="b-aktion">
           <summary>Bearbeiten</summary>
           <form method="post" action="/lager/{{ lg.ID }}/buchung/{{ b.id }}" class="b-form">
@@ -103,9 +114,10 @@
             <label>Stück<input type="number" name="stueck" min="1" max="{{ b.stueck }}" value="{{ b.stueck }}" inputmode="numeric"></label>
             <div class="b-zeile">
               <select name="ziel" aria-label="Neues Fach">
-                <option value="wagen">Wagen</option>
-                {% for (rr, ss), f in faecher.items() %}<option value="{{ rr }}-{{ ss }}">Fach {{ rr }}-{{ ss }}{{ ' (leer)' if not f.buchungen }}</option>{% endfor %}
+                <option value="wagen"{{ ' selected' if ziel == 'wagen' }}>Wagen</option>
+                {% for (rr, ss), f in faecher.items() %}<option value="{{ rr }}-{{ ss }}"{{ ' selected' if ziel == rr ~ '-' ~ ss }}>Fach {{ rr }}-{{ ss }}{{ ' (leer)' if not f.buchungen }}{{ ' · Ring' if f.schichten }}</option>{% endfor %}
               </select>
+              {% if ring %}<select name="schicht" aria-label="Schicht">{% for key, name in schichten.items() %}<option value="{{ key }}"{{ ' selected' if b.schicht_sicher == key }}>{{ name }}</option>{% endfor %}</select>{% endif %}
               <button class="sekundaer" name="aktion" value="umlagern">Umlagern</button>
             </div>
             <div class="b-zeile">
@@ -137,6 +149,11 @@
         <div class="feld"><label for="l-stueck">Stück</label><input type="number" id="l-stueck" name="stueck" value="{{ werte.stueck }}" min="1" inputmode="numeric" placeholder="Anzahl Stangen"></div>
         <div class="feld"><label for="l-laenge">Stangenlänge (m)</label><input type="text" id="l-laenge" name="laenge" value="{{ werte.laenge }}" inputmode="decimal" placeholder="{{ ('%g' | format(lg.STANGENLAENGE_M)) | replace('.', ',') }} (Standard)" autocomplete="off"></div>
         <p class="sek feld-hinweis" id="l-laenge-info" hidden></p>
+        {% if ring %}<div class="feld"><label for="l-schicht">Schicht</label>
+          <select id="l-schicht" name="schicht">
+            <option value="">automatisch (jetzt {{ schichten[schicht_jetzt] }})</option>
+            {% for key, name in schichten.items() %}<option value="{{ key }}"{{ ' selected' if werte.schicht == key }}>{{ name }}schicht ({{ ["links", "Mitte", "rechts"][loop.index0] }})</option>{% endfor %}
+          </select></div>{% endif %}
         <div class="feld"><label for="l-pid">Proben-ID</label><input type="text" id="l-pid" name="probeid" value="{{ werte.probeid }}" placeholder="automatisch über Charge / Auftrag" autocomplete="off"></div>
       </div>
       <button class="primaer" type="submit">Einlagern</button>

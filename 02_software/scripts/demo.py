@@ -120,28 +120,44 @@ def lager_demo(cfg: Konfig, repo: Repository, stamm: StammdatenRepo) -> None:
     with repo.rx_transaktion() as c:                 # Prüfung i.O. (in echt: Zwick-Transfer)
         repo.setze_pruefauftrag(c, gut.pid, "Flachzug", "io", "17469", "")
         repo.setze_probe_status(c, gut.pid, "Frei")
-    lid = lager.speichere_lager(None, name="Stangenlager RAM", reihen=7, faecher=12, versatz=True, stangenlaenge=2,
-                                reihen_anlagen={1: "EX1", 2: "EX4", 3: "EX2", 4: "EX1", 5: "EX13"})
+    from ramex.lager import regale_anlegen
+    regale_anlegen(lager)
+    ids = {x["NAME"]: x["ID"] for x in lager.lager_liste()}
+    lid = ids["Regal 1"]
+    lager.speichere_lager(lid, name="Regal 1", reihen=10, faecher=12, versatz=True, stangenlaenge=2,
+                          reihen_anlagen={1: "EX1", 2: "EX4", 3: "EX2", 4: "EX1", 5: "EX13", 7: "EX4"})
     jetzt = dt.datetime.now()
-    belegung = [  # Reihe, Fächer, Anlage, Teil, Charge, Auftrag, Stück je Fach
-        (1, 6, "EX1", "T-NUR", "2611-0420", "4713", 4),
-        (2, 7, "EX4", "70037852", "2611-0430", "4720", 4),
-        (3, 8, "EX2", "T-FR", "2611-0415", "4712", 5),
-        (4, 7, "EX1", "T-FRR", "2611-0412", "4711", 4),
-        (5, 5, "EX13", "70117170", "2611-0444", "4730", 6),
+    heute6 = jetzt.replace(hour=6, minute=0, second=0, microsecond=0)
+    if jetzt.hour < 6:
+        heute6 -= dt.timedelta(days=1)
+    belegung = [  # Reihe, Fächer, Anlage, Teil, Charge, Auftrag, Stück je Schicht (Früh, Spät, Nacht)
+        (1, 6, "EX1", "T-NUR", "2611-0420", "4713", (2, 2, 1)),
+        (2, 7, "EX4", "70037852", "2611-0430", "4720", (2, 1, 2)),
+        (3, 8, "EX2", "T-FR", "2611-0415", "4712", (2, 2, 2)),
+        (4, 7, "EX1", "T-FRR", "2611-0412", "4711", (1, 2, 1)),
+        (5, 5, "EX13", "70117170", "2611-0444", "4730", (3, 2, 0)),
     ]
-    for reihe, n, anlage, teil, charge, fa, stk in belegung:
+    for reihe, n, anlage, teil, charge, fa, je in belegung:
         for s in range(1, n + 1):
-            lager.einlagern(lid, reihe=reihe, spalte=s, anlage=anlage, teilenummer=teil, charge=charge, auftrag=fa,
-                            stueck=stk, benutzer="Demo", zeit=jetzt - dt.timedelta(hours=2 * reihe, minutes=s))
+            for i, (k, stk) in enumerate(zip("FSN", je)):
+                if stk:
+                    lager.einlagern(lid, reihe=reihe, spalte=s, anlage=anlage, teilenummer=teil, charge=charge,
+                                    auftrag=fa, stueck=stk, benutzer="Demo", schicht=k,
+                                    zeit=heute6 - dt.timedelta(days=1) + dt.timedelta(hours=8 * i + 1, minutes=s))
+    for s in range(1, 9):                            # untere Reihen ohne Ring
+        lager.einlagern(lid, reihe=8, spalte=s, anlage="EX2", teilenummer="T-FR", charge="2611-0415", auftrag="4712",
+                        stueck=6, benutzer="Demo", zeit=jetzt - dt.timedelta(days=2))
     lager.einlagern(lid, reihe=None, spalte=None, anlage="EX4", teilenummer="70037852", charge="2611-0430",
                     auftrag="4720", stueck=14, benutzer="Demo")
+    for s in range(1, 5):                            # Musterregal: Muster der Woche
+        lager.einlagern(ids["Musterregal"], reihe=1, spalte=s, anlage="EX1", teilenummer="T-NUR", charge="2611-0420",
+                        auftrag="4713", stueck=1, benutzer="Demo", zeit=jetzt - dt.timedelta(days=4 - s))
     # Abgänge für Ausschussquote und Gründe
     for grund, stk in (("Oberfläche / Optik", 3), ("Maßabweichung", 2)):
-        b = lager.einlagern(lid, reihe=7, spalte=1, anlage="EX4", teilenummer="70037852", charge="2611-0430",
+        b = lager.einlagern(lid, reihe=9, spalte=1, anlage="EX4", teilenummer="70037852", charge="2611-0430",
                             auftrag="4720", stueck=stk, benutzer="Demo", zeit=jetzt - dt.timedelta(days=2))
         lager.abgang(b, art="ausschuss", grund=grund, benutzer="Demo")
-    b = lager.einlagern(lid, reihe=7, spalte=2, anlage="EX4", teilenummer="70037852", charge="2611-0430",
+    b = lager.einlagern(lid, reihe=9, spalte=2, anlage="EX4", teilenummer="70037852", charge="2611-0430",
                         auftrag="4720", stueck=40, benutzer="Demo", zeit=jetzt - dt.timedelta(days=3))
     lager.abgang(b, art="entnommen", grund="Versand", benutzer="Demo")
 

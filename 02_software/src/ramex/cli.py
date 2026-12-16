@@ -176,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     ri = sub.add_parser("rohre-import", help="Rohrsätze aus Bestandsführung.accdb übernehmen")
     ri.add_argument("datei")
 
+    sub.add_parser("lager-regale", help="Regale des RAM-Stangenlagers anlegen (Regal 1–3 mit Ring-Reihen, Musterregal)")
     i = sub.add_parser("db-init", help="RX_-Tabellen und PID-Sequenz anlegen (bestehende Tabellen bleiben unberührt)")
     i.add_argument("--pid-start", type=int, help="Startwert der PID-Sequenz (Standard: höchste vorhandene + 1)")
 
@@ -322,6 +323,12 @@ def main(argv: list[str] | None = None) -> int:
         wo = (f"lokal in {cfg.lokal_datei}" if cfg.lesemodus else
               f"in {repo.rx_engine.url.database}" if repo.getrennt else "in der Materialdatenbank")
         print(f"RX_-Tabellen, Stammdatentabellen und PID-Zähler {wo} angelegt")
+    elif args.befehl == "lager-regale":
+        from .lager import LagerRepo, regale_anlegen
+        lr = LagerRepo(repo.rx_engine)
+        lr.init_tabellen()
+        neu = regale_anlegen(lr)
+        print("angelegt: " + ", ".join(neu) if neu else "Alle Regale gab es schon – nichts geändert")
     elif args.befehl == "rohre-import":
         from .rohre import RohrRepo, archiviere_access, importiere_access, lese_accdb
         rr = RohrRepo(repo.rx_engine)

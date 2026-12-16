@@ -179,3 +179,55 @@ def test_stangenlaenge_je_teil(stamm, lager, lid):
     assert [(lager.buchung(x).stueck, lager.buchung(x).laenge_m) for x in (a, b, c, d)] == \
         [(4, 3.0), (4, 1.5), (4, 2.0), (2, 2.75)]
     assert lager.faecher(lid)[(1, 1)].meter == 12
+
+
+def test_ring_faecher_je_schicht(cfg, repo, stamm, lager):
+    import datetime as dt
+    from ramex.lager import regale_anlegen, schicht_von
+    assert [schicht_von(dt.datetime(2026, 12, 16, h)) for h in (5, 6, 13, 14, 21, 22, 0)] == \
+        ["N", "F", "F", "S", "S", "N", "N"]
+    assert regale_anlegen(lager) == ["Regal 1", "Regal 2", "Regal 3", "Musterregal"]
+    assert regale_anlegen(lager) == []                                   # zweimal: nichts doppelt
+    ids = {x["NAME"]: x["ID"] for x in lager.lager_liste()}
+    r1 = lager.lager(ids["Regal 1"])
+    assert (r1["REIHEN"], r1["FAECHER"]) == (10, 12)
+    assert sorted(r for r, x in r1["reihen"].items() if x["SCHICHTEN"]) == [1, 2, 3, 4, 5, 6]
+    assert lager.lager(ids["Musterregal"])["SPALTEN_NAMEN"] == "Mo,Di,Mi,Do,Fr,Sa"
+    lid = ids["Regal 1"]
+    tag = dt.datetime(2026, 12, 15)
+    lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T1", stueck=3, zeit=tag.replace(hour=9))      # Früh
+    lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T1", stueck=2, zeit=tag.replace(hour=23))     # Nacht
+    lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T1", stueck=4, schicht="S", zeit=tag.replace(hour=9))
+    b = lager.einlagern(lid, reihe=7, spalte=1, teilenummer="T1", stueck=5, zeit=tag.replace(hour=9))  # ohne Ring
+    assert lager.buchung(b).schicht == ""
+    f = lager.faecher(lid)[(1, 1)]
+    assert f.schichten and {k: v["stueck"] for k, v in f.je_schicht.items()} == {"F": 3, "S": 4, "N": 2}
+    assert not lager.faecher(lid)[(7, 1)].schichten
+    lager.umlagern(b, reihe=2, spalte=3)                                 # in Ring-Fach: Schicht aus Einlagerzeit
+    assert lager.buchung(b).schicht == "F"
+    lager.umlagern(b, reihe=2, spalte=3, schicht="N")
+    assert lager.buchung(b).schicht == "N"
+    assert lager.kennzahlen(lid)["je_schicht"]["N"]["stueck"] == 7
+    with pytest.raises(LagerFehler):
+        lager.einlagern(lid, reihe=1, spalte=2, teilenummer="T1", stueck=1, schicht="X")
+    c = TestClient(create_app(cfg, repo, stamm))
+    html = c.get(f"/lager/{lid}?fach=1-1").text
+    assert "w-drittel" in html and "Früh 3 Stk" in html and 'name="schicht"' in html and "Stk Früh · Spät · Nacht" in html
+    assert ">Mo<" in c.get(f"/lager/{ids['Musterregal']}").text
+    api = {(x["reihe"], x["spalte"]): x for x in c.get(f"/api/lager/{lid}").json()}
+    assert api[(1, 1)]["schichten"]["Spät"]["stueck"] == 4 and api[(7, 1)]["schichten"] is None
+
+
+def test_alte_datenbank_ohne_schichtspalten(repo):
+    import sqlalchemy as sa
+    from ramex.lager import RX_LAGER_BUCHUNG, LagerRepo
+    lr = LagerRepo(repo.rx_engine)
+    lr.init_tabellen()
+    with repo.rx_engine.begin() as c:                                    # Stand vor dem Update simulieren
+        c.execute(sa.text("ALTER TABLE RX_LagerBuchung DROP COLUMN SCHICHT"))
+    alt = LagerRepo(repo.rx_engine)
+    lid = alt.speichere_lager(None, name="Alt", reihen=2, faecher=2, reihen_schichten={1})
+    alt.einlagern(lid, reihe=1, spalte=1, teilenummer="T1", stueck=2)
+    assert alt.faecher(lid)[(1, 1)].stueck == 2 and not alt.mit_schichten
+    alt.init_tabellen()                                                  # ergänzt die Spalte wieder
+    assert "SCHICHT" in {c["name"] for c in sa.inspect(repo.rx_engine).get_columns(RX_LAGER_BUCHUNG.name)}

@@ -76,7 +76,7 @@ form.gruppe { max-width: 560px; }
 .feld { display: grid; grid-template-columns: 160px 1fr; align-items: center; gap: 12px; padding: 6px 16px; }
 .feld + .feld { border-top: 1px solid var(--hairline); }
 .feld label { font-size: 15px; color: var(--text-2); }
-input[type=text], input[type=number], input[type=search], input[type=password], input[type=datetime-local], select {
+input[type=text], input[type=number], input[type=search], input[type=password], input[type=datetime-local], input[type=date], select {
   font: inherit; color: var(--text); background: transparent; border: 0; height: 44px; width: 100%;
   padding: 0; outline: none;
 }
@@ -1049,6 +1049,19 @@ button.gefahr-voll { background: var(--err); }
 
 /* Ganze Reihe auswählen */
 .w-reihe-flaeche { fill: transparent; }
+.w-fach.ring circle { fill: var(--l-leer); stroke: var(--l-rand); stroke-width: .07; }
+.w-fach.ring:hover circle { stroke: var(--text); stroke-width: .12; }
+.w-fach.ring.gewaehlt circle { stroke: var(--text); stroke-width: .2; }
+.w-fach.ring.markiert circle { stroke: var(--accent); stroke-width: .26; }
+.w-drittel { fill: transparent; pointer-events: none; }
+.w-drittel.s-ausstehend { fill: var(--l-aus); } .w-drittel.s-nio { fill: var(--l-nio); }
+.w-drittel.s-io { fill: var(--l-io); } .w-drittel.s-ohne { fill: var(--l-ohne); }
+.w-steg { stroke: var(--l-rand); stroke-width: .07; pointer-events: none; }
+.w-zahl.w-klein { font-size: .46px; }
+.w-fuss { font-size: .55px; fill: var(--text-2); font-variant-numeric: tabular-nums; }
+.feld:has(.ring-wahl) { grid-template-columns: 160px 1fr auto; }
+.ring-wahl { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--text-2); white-space: nowrap; }
+.ring-wahl input { width: 18px; height: 18px; accent-color: var(--accent); }
 .auswahl-modus .w-reihe-gruppe.belegt { cursor: pointer; }
 .auswahl-modus .w-reihe-gruppe.belegt .w-reihe-flaeche { fill: var(--accent-tint); }
 .auswahl-modus .w-reihe-gruppe.belegt:hover .w-reihe-flaeche, .w-reihe-gruppe.markiert .w-reihe-flaeche { fill: var(--accent); opacity: .25; }
@@ -1147,6 +1160,16 @@ td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 .pe-filter > input[type=search] { max-width: 640px; }
 .pe-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
 .pe-zeile label { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text-2); }
+.pe-zeile input[type=date], .pe-zeile select, .pe-zeile input[type=search] {
+  width: auto; height: 40px; padding: 0 12px; border-radius: var(--r-m); background: var(--bg-alt);
+  color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; color-scheme: light dark; }
+.pe-zeile input[type=date] { width: 150px; }
+.pe-zeile select { min-width: 120px; padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2386868b' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; }
+.pe-zeile input[type=search] { width: 140px; }
+.pe-zeile input:focus, .pe-zeile select:focus { box-shadow: 0 0 0 3px rgba(0,113,227,.3); }
+.pe-zeile input[type=date]::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
 
 /* Auftrag: Prüfergebnisse im Überblick */
 .ag-zahlen { margin: 24px 0; }

@@ -120,6 +120,15 @@ def skript() -> str:
                      + _einruecken(_mit_dbo("\n".join(befehle)))
                      + f"\n    PRINT 'angelegt:  {t.name}';\nEND\n"
                      + f"ELSE PRINT 'vorhanden: {t.name}';\nGO\n")
+    # später ergänzte Spalten in bereits vorhandenen Tabellen (nur hinzufügen)
+    nachruesten = [("RX_Anlage", n, t) for n, t in stammdaten.NEUE_SPALTEN] + \
+        [("RX_Teil", n, t) for n, t in stammdaten.NEUE_SPALTEN_TEIL] + list(lager.NEUE_SPALTEN)
+    zeilen = ["-- Neue Spalten in bestehenden Tabellen nachrüsten"]
+    for tabelle, name, typ in nachruesten:
+        zeilen.append(f"IF OBJECT_ID(N'dbo.{tabelle}') IS NOT NULL AND COL_LENGTH(N'dbo.{tabelle}', N'{name}') IS NULL\n"
+                      f"BEGIN\n    ALTER TABLE [dbo].[{tabelle}] ADD [{name}] {typ} NULL;\n"
+                      f"    PRINT 'Spalte ergänzt: {tabelle}.{name}';\nEND")
+    teile.append("\n".join(zeilen) + "\nGO\n")
     for name, (zweck, sql) in SICHTEN.items():
         teile.append(f"-- Sicht: {zweck}\nIF OBJECT_ID(N'dbo.{name}', N'V') IS NULL\nBEGIN\n"
                      f"    EXEC (N'{sql.replace(chr(39), chr(39) * 2)}');\n"

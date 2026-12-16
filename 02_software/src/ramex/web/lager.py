@@ -1,6 +1,7 @@
 """Stangenlager im Browser (/lager): Waben, einlagern, umlagern, entnehmen, Ausschuss; API für Kamera und LEDs."""
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import math
 import secrets
@@ -13,7 +14,8 @@ from pydantic import BaseModel
 
 from ..config import Konfig
 from ..db import Repository
-from ..lager import ABGAENGE, AUSSCHUSSGRUENDE, STATUS_FARBE, STATUS_TEXT, LagerFehler, LagerRepo
+from ..lager import (ABGAENGE, AUSSCHUSSGRUENDE, SCHICHTEN, STATUS_FARBE, STATUS_TEXT, LagerFehler, LagerRepo,
+                     regale_anlegen, schicht_von)
 from ..stammdaten import StammdatenRepo
 from .admin import admin_abhaengigkeit
 
@@ -37,8 +39,32 @@ def geometrie(lg: dict[str, Any]) -> dict[str, Any]:
         for s in range(1, lg["FAECHER"] + 1):
             punkte[(r, s)] = (1.1 + versatz + (s - 1) * 2.0, 1.1 + (r - 1) * hoehe_reihe)
     breite = 2.2 + (lg["FAECHER"] - 1) * 2.0 + (1.0 if lg["VERSATZ"] and lg["REIHEN"] > 1 else 0.0)
-    return {"punkte": punkte, "breite": breite, "hoehe": 2.2 + (lg["REIHEN"] - 1) * hoehe_reihe,
-            "reihe_y": {r: 1.1 + (r - 1) * hoehe_reihe for r in range(1, lg["REIHEN"] + 1)}}
+    hoehe = 2.2 + (lg["REIHEN"] - 1) * hoehe_reihe
+    # Spaltenbeschriftung unter der untersten Reihe wie die Schilder am Regal (Nummern oder z. B. Mo–Sa)
+    namen = [x.strip() for x in (lg.get("SPALTEN_NAMEN") or "").split(",") if x.strip()]
+    fuss = [{"x": punkte[(lg["REIHEN"], s)][0], "text": namen[s - 1] if s <= len(namen) else str(s)}
+            for s in range(1, lg["FAECHER"] + 1)]
+    # Fächer mit Ring: drei Felder (links Früh, Mitte Spät, rechts Nacht) zwischen den beiden Stegen
+    drittel = {}
+    ring = {r for r, x in (lg.get("reihen") or {}).items() if x.get("SCHICHTEN")}
+    for (r, s), (cx, cy) in punkte.items():
+        if r in ring:
+            drittel[(r, s)] = drittel_pfade(cx, cy)
+    return {"punkte": punkte, "breite": breite, "hoehe": hoehe + 1.3, "fuss_y": hoehe + 0.75, "fuss": fuss,
+            "drittel": drittel, "reihe_y": {r: 1.1 + (r - 1) * hoehe_reihe for r in range(1, lg["REIHEN"] + 1)}}
+
+
+def drittel_pfade(cx: float, cy: float, r: float = 0.92, d: float = 0.31) -> list[dict[str, Any]]:
+    """SVG-Pfade der drei Felder eines Rings: zwei senkrechte Stege bei cx ± d."""
+    h = math.sqrt(r * r - d * d)
+    a, b, o, u = cx - d, cx + d, cy - h, cy + h
+    f = lambda x: f"{x:.3f}"  # noqa: E731
+    return [
+        {"k": "F", "x": cx - (r + d) / 2, "d": f"M{f(a)} {f(o)} A{r} {r} 0 0 0 {f(a)} {f(u)} Z"},
+        {"k": "S", "x": cx, "d": f"M{f(a)} {f(o)} L{f(a)} {f(u)} A{r} {r} 0 0 0 {f(b)} {f(u)} "
+                                 f"L{f(b)} {f(o)} A{r} {r} 0 0 0 {f(a)} {f(o)} Z"},
+        {"k": "N", "x": cx + (r + d) / 2, "d": f"M{f(b)} {f(o)} A{r} {r} 0 0 1 {f(b)} {f(u)} Z"},
+    ]
 
 
 def _fach_param(wert: str) -> tuple[int, int] | None:
@@ -89,9 +115,18 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
     @r.get("/lager")
     def start(request: Request):
         alle = lager.lager_liste()
-        if len(alle) == 1:
+        if alle:
             return RedirectResponse(f"/lager/{alle[0]['ID']}", status_code=303)
         return seite(request, "lager_liste.html", lager_liste=alle)
+
+    @r.post("/lager/vorlage", dependencies=[Depends(admin)])
+    def vorlage():
+        """Die Regale des RAM-Stangenlagers anlegen (Regal 1–3 mit Ring-Reihen, Musterregal Mo–Sa)."""
+        neu = regale_anlegen(lager)
+        alle = lager.lager_liste()
+        text = ("Angelegt: " + ", ".join(neu)) if neu else "Alle Regale gab es schon."
+        ziel = f"/lager/{alle[0]['ID']}" if alle else "/lager"
+        return RedirectResponse(f"{ziel}?m=lager_ok&t={quote(text)}", status_code=303)
 
     def ansicht(request: Request, lager_id: int, fach: str = "", fehler: str | None = None,
                 werte: dict[str, str] | None = None):
@@ -128,7 +163,10 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
         for t in stamm.teile(nur_aktiv=True, limit=5000):
             l, q = stangenlaenge(t)
             teil_laengen[t["TEILENUMMER"]] = {"laenge": l, "quelle": q}
+        ring = isinstance(gewaehlt, tuple) and gewaehlt in faecher and faecher[gewaehlt].schichten
+        werte.setdefault("schicht", "")
         return seite(request, "lager.html", lg=lg, geo=geometrie(lg), faecher=faecher, k=k, reihen=reihen,
+                     ring=ring, schichten=SCHICHTEN, schicht_jetzt=schicht_von(dt.datetime.now()),
                      teil_laengen=teil_laengen,
                      gewaehlt=gewaehlt, inhalt=inhalt, werte=werte, fehler=fehler,
                      anlagen=stamm.anlagen(nur_aktiv=True), status_text=STATUS_TEXT,
@@ -166,7 +204,9 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
                 versatz=bool(f.get("versatz")), stangenlaenge=f.get("stangenlaenge") or 2,
                 bereich_id=int(str(f.get("bereich_id"))) if f.get("bereich_id") else None,
                 aktiv=bool(f.get("aktiv", "1")),
-                reihen_anlagen={i: str(f.get(f"reihe_{i}", "")) for i in range(1, reihen + 1)})
+                reihen_anlagen={i: str(f.get(f"reihe_{i}", "")) for i in range(1, reihen + 1)},
+                reihen_schichten={i for i in range(1, reihen + 1) if f.get(f"ring_{i}")},
+                spalten_namen=str(f.get("spalten_namen", "")))
         except LagerFehler as e:
             lg = lager.lager(lager_id) if lager_id else None
             return seite(request, "lager_form.html", lg=lg, anlagen=stamm.anlagen(nur_aktiv=True), fehler=str(e),
@@ -185,17 +225,19 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
     async def einlagern(request: Request, lager_id: int):
         f = await request.form()
         w = {k: str(f.get(k, "")).strip() for k in ("fach", "anlage", "teilenummer", "auftrag", "charge", "stueck",
-                                                     "meter", "laenge", "probeid", "bemerkung")}
+                                                     "meter", "laenge", "probeid", "bemerkung", "schicht")}
         try:
             reihe, spalte = _ziel(w["fach"])
             bid = lager.einlagern(lager_id, reihe=reihe, spalte=spalte, anlage=w["anlage"], auftrag=w["auftrag"],
                                   teilenummer=w["teilenummer"], charge=w["charge"], stueck=w["stueck"],
                                   meter=w["meter"], laenge_m=w["laenge"], probeid=w["probeid"],
-                                  benutzer=bediener(request), bemerkung=w["bemerkung"])
+                                  benutzer=bediener(request), bemerkung=w["bemerkung"], schicht=w["schicht"])
         except LagerFehler as e:
             return ansicht(request, lager_id, w["fach"], fehler=str(e), werte=w)
         b = lager.buchung(bid)
-        text = (f"{b.stueck} Stk · {b.meter:.0f} m eingelagert" + (f", Probe {b.probeid}" if b.probeid
+        text = (f"{b.stueck} Stk · {b.meter:.0f} m eingelagert"
+                + (f" ({SCHICHTEN[b.schicht]}schicht)" if b.schicht in SCHICHTEN else "")
+                + (f", Probe {b.probeid}" if b.probeid
                                                                      else ", keine Probe gefunden")) if b else "Gespeichert."
         return RedirectResponse(f"/lager/{lager_id}?fach={quote(w['fach'])}&m=lager_ok&t={quote(text)}#fach",
                                 status_code=303)
@@ -203,11 +245,12 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
     @r.post("/lager/{lager_id}/buchung/{buchung_id}")
     async def buchung(request: Request, lager_id: int, buchung_id: int):
         f = await request.form()
-        w = {k: str(f.get(k, "")).strip() for k in ("aktion", "ziel", "stueck", "grund_ab", "grund_aus", "fach")}
+        w = {k: str(f.get(k, "")).strip() for k in ("aktion", "ziel", "stueck", "grund_ab", "grund_aus", "fach",
+                                                     "schicht")}
         try:
             if w["aktion"] == "umlagern":
                 reihe, spalte = _ziel(w["ziel"])
-                lager.umlagern(buchung_id, reihe=reihe, spalte=spalte, stueck=w["stueck"])
+                lager.umlagern(buchung_id, reihe=reihe, spalte=spalte, stueck=w["stueck"], schicht=w["schicht"])
                 text, w["fach"] = "Umgelagert.", w["ziel"]
             elif w["aktion"] == "entnehmen":
                 n = lager.abgang(buchung_id, art="entnommen", grund=ABGAENGE.get(w["grund_ab"], w["grund_ab"]),
@@ -266,6 +309,8 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
             raise HTTPException(404, "Lager nicht gefunden")
         return [{"reihe": f.reihe, "spalte": f.spalte, "status": f.status, "farbe": STATUS_FARBE[f.status],
                  "led": f.led or None, "stueck": f.stueck, "meter": f.meter,
+                 "schichten": {SCHICHTEN[k]: {**v, "farbe": STATUS_FARBE[v["status"]]}
+                               for k, v in f.je_schicht.items()} if f.schichten else None,
                  "teilenummern": sorted({b.teilenummer for b in f.buchungen})}
                 for f in lager.faecher(lager_id).values()]
 
