@@ -57,5 +57,5 @@
   <p class="sek">Zu diesem Zeitpunkt sind keine Messwerte in der Messwerterfassung gespeichert (nur der Messzeitpunkt aus den Leistungskennwerten).</p>
   {% endif %}
   {% if auftrag %}<p class="ereignis-weiter"><a href="?anlage={{ a.key | urlencode }}&auftrag={{ auftrag | urlencode }}">Ganzen Auftrag {{ auftrag }} anzeigen</a>
-    <a href="/auftrag/{{ auftrag | urlencode }}">Prüfergebnisse des Auftrags</a></p>{% endif %}
+    <a href="/auftrag/{{ auftrag | urlencode }}">Alle Prüfergebnisse des Auftrags</a></p>{% endif %}
 {% endif %}

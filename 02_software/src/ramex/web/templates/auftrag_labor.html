@@ -3,8 +3,38 @@
 {% block inhalt %}
 <p class="sek"><a href="/proben">Prüfergebnisse</a> · Auftrag</p>
 <h1>Auftrag {{ a.nr }}</h1>
+{% macro zwischenpruefung() %}
+{% if zwischen.merkmale %}
+<section class="ag-zwischen" aria-labelledby="zp-titel">
+<h2 id="zp-titel">Zwischenprüfung an der Maschine <span class="sek">{{ zwischen.werte }} Messwerte{% if zwischen.maschinen %} · {{ zwischen.maschinen | join(", ") }}{% endif %}{% if zwischen.von %} · {{ zwischen.von | zeit }} – {{ zwischen.bis | zeit }}{% endif %}</span></h2>
+<div class="tabelle-rahmen">
+<table class="messwerte">
+  <thead><tr><th>Merkmal</th><th class="zahl">Toleranz</th><th class="zahl">Anzahl</th><th class="zahl">Min</th><th class="zahl">Ø</th><th class="zahl">Max</th><th class="zahl">Außerhalb</th><th class="zahl">Letzter Wert</th></tr></thead>
+  <tbody>
+  {% for m in zwischen.merkmale %}
+    <tr><td>{{ m.merkmal }}{% if m.merkmal != m.nr %} <span class="sek mono">{{ m.nr }}</span>{% endif %}</td>
+      <td class="zahl sek">{% if m.usg is not none and m.osg is not none %}{{ m.usg | wert }} – {{ m.osg | wert }}{% elif m.usg is not none %}≥ {{ m.usg | wert }}{% elif m.osg is not none %}≤ {{ m.osg | wert }}{% else %}–{% endif %}</td>
+      <td class="zahl">{{ m.anzahl }}</td>
+      <td class="zahl">{{ m.min | wert if m.min is not none else "–" }}</td>
+      <td class="zahl">{{ m.mittel | wert if m.mittel is not none else "–" }}</td>
+      <td class="zahl">{{ m.max | wert if m.max is not none else "–" }}</td>
+      <td class="zahl{{ ' mw-aus' if m.ausserhalb }}">{{ m.ausserhalb or "–" }}</td>
+      <td class="zahl">{{ m.letzter if m.letzter is not none else "–" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+{% endif %}
+{% endmacro %}
 {% if not a.proben %}
-<p class="leer">Zu diesem Auftrag gibt es noch keine Messwerte in der Materialdatenbank.{% if rx_proben %} {{ rx_proben | length }} Probe(n) angelegt – sie warten auf Werte aus dem Labor.{% endif %}</p>
+{% if zwischen.merkmale %}
+<p class="sek">{% if anlagen %}{{ anlagen | join(", ") }} · {% endif %}{% if zwischen.von %}{{ zwischen.von | zeit }} – {{ zwischen.bis | zeit }}{% endif %}</p>
+{% if prozess_link %}<p><a href="{{ prozess_link }}">Prozessverlauf an der Maschine →</a></p>{% endif %}
+{{ zwischenpruefung() }}
+<h2>Labor (Materialdatenbank)</h2>
+{% endif %}
+<p class="leer">Laborwerte aus der Materialdatenbank gibt es zu diesem Auftrag noch nicht.{% if rx_proben %} {{ rx_proben | length }} Probe(n) angelegt – sie warten auf Werte aus dem Labor.{% endif %}</p>
 {% else %}
 <p class="sek">{% if a.teile %}Teil {{ a.teile | join(", ") }} · {% endif %}{% if a.materialien %}{{ a.materialien | join(", ") }} · {% endif %}{% if anlagen %}{{ anlagen | join(", ") }} · {% endif %}{{ a.von | zeit }} – {{ a.bis | zeit }}</p>
 {% if a.materialien | length > 1 %}<p class="meldung warn">Mehrere Materialien im Auftrag – Toleranzen gelten für {{ a.materialien[-1] }}.</p>{% endif %}
@@ -22,6 +52,7 @@
 </ul>
 {% endif %}
 {% if prozess_link %}<p><a href="{{ prozess_link }}">Prozessverlauf und Zwischenprüfung an der Maschine →</a></p>{% endif %}
+{{ zwischenpruefung() }}
 
 {% for b in a.bloecke %}
 <section class="mw-block" data-tabelle="auftrag.{{ b.tabelle }}">

@@ -119,4 +119,4 @@ def test_auftrag_gesamtuebersicht_mit_trend(cfg, repo, stamm):
     html = client.get("/auftrag/FA7").text
     assert "Auftrag FA7" in html and "P0000104" in html and "P0000199" not in html and "steigt" in html
     assert 'class="mw-bild gross"' in html and "Cpk" in html
-    assert "keine Messwerte" in client.get("/auftrag/GIBTSNICHT").text
+    assert "Laborwerte aus der Materialdatenbank gibt es" in client.get("/auftrag/GIBTSNICHT").text

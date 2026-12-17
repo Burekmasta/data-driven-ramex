@@ -148,3 +148,25 @@ def test_marker_anklicken_zeigt_messwerte_und_probe(cfg, repo, stamm, lk):  # no
     h = c.get("/halle/ereignis/EX1", params={"art": "probe", "zeit": zeit, "ref": pid}).text
     assert f'href="/probe/{pid}"' in h and "Zur Probe" in h
     assert c.get("/halle/ereignis/EX1", params={"art": "probe", "zeit": zeit, "ref": "nix"}).status_code == 404
+
+
+def test_auftragsseite_zeigt_zwischenpruefung_ohne_laborwerte(cfg, repo, stamm, lk):  # noqa: F811
+    """Messwerte der Zwischenprüfung (EKTB_Messwerte) erscheinen auf /auftrag/…, auch ohne Laborwerte."""
+    import types
+    from ramex.auftrag_labor import auftrag_varianten
+    anlagen_mit_position(stamm)
+    nr = stamm.anlage("EX1").maschinennr
+
+    class Mw:
+        def nach_auftrag(self, auftrag):
+            if auftrag != "000001234567":
+                return []
+            b = {"Auftrag": auftrag, "Maschine": nr, "Teilenummer": "70789518", "Messreihe": 1,
+                 "Datum": dt.datetime(2026, 12, 17, 9, 0)}
+            return [{**b, "SAP_Merkmal": "10", "Messwert": "4,1"}, {**b, "SAP_Merkmal": "10", "Messwert": "4,5"}]
+    assert auftrag_varianten("1234567") == ["1234567", "000001234567"]
+    c = TestClient(create_app(cfg, repo, stamm, lk, mess=types.SimpleNamespace(mw=Mw()), prozess=Simulation({})))
+    h = c.get("/auftrag/1234567").text
+    assert "Zwischenprüfung an der Maschine" in h and "2 Messwerte" in h and "EX1" in h
+    assert "Laborwerte aus der Materialdatenbank gibt es zu diesem Auftrag noch nicht" in h
+    assert "Prozessverlauf an der Maschine" in h

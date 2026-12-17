@@ -498,11 +498,48 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
             if an is not None and getattr(an, "bereich_id", None):
                 prozess_link = f"/halle/{an.bereich_id}?anlage={quote(an.key)}&auftrag={quote(nr)}"
                 break
+        # Zwischenprüfung an der Maschine (EKTB_Messwerte) – eigene Quelle neben den Laborwerten
+        zwischen: dict[str, Any] = {"merkmale": [], "reihen": 0, "von": None, "bis": None}
+        mw = getattr(mess, "mw", None)
+        if mw is not None:
+            from ..auftrag import merkmal_statistik
+            from ..auftrag_labor import auftrag_varianten
+            from ..hallenplan import _datum
+            try:
+                werte = [w for v in auftrag_varianten(nr) for w in mw.nach_auftrag(v)]
+            except Exception as e:
+                log.warning("Zwischenprüfung %s nicht lesbar: %s", nr, e)
+                werte = []
+            stamm_m: dict[str, Any] = {}
+            spc = getattr(mess, "spc", None)
+            for tn in sorted({str(w.get("Teilenummer")) for w in werte if w.get("Teilenummer")}) if spc else []:
+                try:
+                    td = spc.teiledaten(tn)
+                except Exception:
+                    td = None
+                for m in (td.merkmale if td else []):
+                    if m.merkmalsnummer:
+                        stamm_m.setdefault(str(m.merkmalsnummer), m)
+            zeiten = [d for d in (_datum(w.get("Datum")) for w in werte) if d]
+            zwischen = {"merkmale": merkmal_statistik(werte, stamm_m), "werte": len(werte),
+                        "reihen": len({(w.get("Maschine"), w.get("Messreihe"), str(w.get("Datum"))[:16]) for w in werte}),
+                        "von": min(zeiten, default=None), "bis": max(zeiten, default=None),
+                        "maschinen": sorted({nr_zu_anlage.get(str(w.get("Maschine") or "").strip(),
+                                                              str(w.get("Maschine") or "").strip()) for w in werte} - {""})}
+            for k in zwischen["maschinen"]:
+                if k not in anlagen:
+                    anlagen.append(k)
+            if not prozess_link:
+                for k in zwischen["maschinen"]:
+                    an = stamm.anlage(k)
+                    if an is not None and getattr(an, "bereich_id", None):
+                        prozess_link = f"/halle/{an.bereich_id}?anlage={quote(an.key)}&auftrag={quote(nr)}"
+                        break
         merkmale = [m for b in a["bloecke"] for m in b.merkmale]
         tabelle_spalten = [{"spalte": m.spalte, "je": {p.pid: p for p in m.punkte}}
                            for b in a["bloecke"][:1] for m in b.merkmale]
         return seite(request, "auftrag_labor.html", a=a, anlagen=anlagen, prozess_link=prozess_link,
-                     rx_proben=rx_proben, tabelle_spalten=tabelle_spalten,
+                     rx_proben=rx_proben, tabelle_spalten=tabelle_spalten, zwischen=zwischen,
                      auffaellig=[m for m in merkmale if m.kennzahlen["aus"]],
                      kritisch=[m for m in merkmale if m.kennzahlen["trend"].get("kritisch")])
 

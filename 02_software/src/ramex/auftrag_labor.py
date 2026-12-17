@@ -89,6 +89,13 @@ def kennzahlen(sp: Spalte, punkte: list[ProbePunkt]) -> dict[str, Any]:
             "trend": trend(sp, [p.mittel for p in punkte])}
 
 
+def auftrag_varianten(nr: str) -> list[str]:
+    """SAP-Auftragsnummern stehen mal mit, mal ohne führende Nullen (12-stellig) in den Tabellen."""
+    nr = (nr or "").strip()
+    kurz = nr.lstrip("0") or nr
+    return list(dict.fromkeys([nr, kurz] + ([kurz.zfill(12)] if kurz.isdigit() and len(kurz) < 12 else [])))
+
+
 def auftrag_labor(engine: Engine, nr: str, *, material_spec: Callable[[str, str], dict[str, Any] | None],
                   teil_spec: Callable[[str], dict[str, Any] | None], verfahren: str = "RAM-Ex") -> dict[str, Any]:
     """Alle Laborwerte eines Auftrags. Gibt Kopf (Proben, Teile, Materialien, Zeitraum) und Blöcke zurück."""
@@ -102,7 +109,7 @@ def auftrag_labor(engine: Engine, nr: str, *, material_spec: Callable[[str, str]
         defs = [d for d in defs if d[0] in da]
         kopf = [k for k in KOPF if k in da] + [k for k in ("VERFAHREN",) if k in da]
         t = sa.table(tabelle, *[sa.column(k) for k in kopf + [d[0] for d in defs]])
-        q = sa.select(*t.c).where(t.c.AUFTRAG == nr)
+        q = sa.select(*t.c).where(t.c.AUFTRAG.in_(auftrag_varianten(nr)))
         if "ID" in da:
             q = q.order_by(t.c.ID)
         with engine.connect() as c:
