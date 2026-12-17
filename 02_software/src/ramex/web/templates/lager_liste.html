@@ -2,6 +2,7 @@
 {% block titel %}Lager{% endblock %}
 {% block inhalt %}
 <h1>Lager</h1>
+{% if angemeldet %}<p class="meldung ok">Angemeldet. Jetzt „Regale des RAM-Lagers anlegen“ drücken.</p>{% endif %}
 {% if lager_liste %}
 <ul class="aufgaben">
   {% for x in lager_liste %}<li><a href="/lager/{{ x.ID }}"><span class="a-key">{{ x.NAME }}</span><span class="a-text sek">{{ x.REIHEN }} × {{ x.FAECHER }} Fächer</span></a></li>{% endfor %}

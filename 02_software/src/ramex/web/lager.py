@@ -119,6 +119,11 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
             return RedirectResponse(f"/lager/{alle[0]['ID']}", status_code=303)
         return seite(request, "lager_liste.html", lager_liste=alle)
 
+    @r.get("/lager/vorlage", dependencies=[Depends(admin)])
+    def vorlage_seite(request: Request):
+        """Nach der Anmeldung landet der Browser hier (GET) – Liste mit dem Knopf zum Anlegen zeigen."""
+        return seite(request, "lager_liste.html", lager_liste=lager.lager_liste(), angemeldet=True)
+
     @r.post("/lager/vorlage", dependencies=[Depends(admin)])
     def vorlage():
         """Die Regale des RAM-Stangenlagers anlegen (Regal 1–3 mit Ring-Reihen, Musterregal Mo–Sa)."""

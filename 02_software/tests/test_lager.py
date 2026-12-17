@@ -231,3 +231,15 @@ def test_alte_datenbank_ohne_schichtspalten(repo):
     assert alt.faecher(lid)[(1, 1)].stueck == 2 and not alt.mit_schichten
     alt.init_tabellen()                                                  # ergänzt die Spalte wieder
     assert "SCHICHT" in {c["name"] for c in sa.inspect(repo.rx_engine).get_columns(RX_LAGER_BUCHUNG.name)}
+
+
+def test_regale_anlegen_nach_anmeldung(cfg, repo, stamm):
+    """Knopf „Regale anlegen“ ohne Anmeldung -> Anmelden -> zurück auf /lager/vorlage (GET) ohne Fehler."""
+    cfg.admin_passwort = "geheim"
+    c = TestClient(create_app(cfg, repo, stamm))
+    r = c.post("/lager/vorlage", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/anmelden?weiter=%2Flager%2Fvorlage"
+    r = c.post("/anmelden", data={"passwort": "geheim", "weiter": "/lager/vorlage"})
+    assert r.status_code == 200 and "Angemeldet. Jetzt" in r.text and 'action="/lager/vorlage"' in r.text
+    r = c.post("/lager/vorlage")
+    assert r.status_code == 200 and "Angelegt: " in r.text
