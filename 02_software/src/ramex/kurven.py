@@ -41,7 +41,7 @@ class _Mass:
         return self.oben + self.h_druck + self.abstand + self.h_temp + self.unten
 
 
-GROSS = _Mass(breite=1000, links=52, rechts=76, oben=64, h_druck=150, abstand=34, h_temp=240, unten=28, schrift=12)
+GROSS = _Mass(breite=1000, links=52, rechts=76, oben=64, h_druck=150, abstand=34, h_temp=240, unten=44, schrift=12)
 KLEIN = _Mass(breite=320, links=2, rechts=2, oben=4, h_druck=34, abstand=6, h_temp=52, unten=2, schrift=12)
 
 
@@ -104,6 +104,15 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
     def x(t: dt.datetime) -> float:
         return m.links + (t - von).total_seconds() / spanne * pb
 
+    def ms(t: dt.datetime) -> int:
+        return int(t.timestamp() * 1000)
+
+    # kombi: Positionen als data-t (ms), damit der Browser sie beim Verschieben des Ausschnitts neu setzt
+    def dt_attr(t: dt.datetime, x0: float | None = None) -> str:
+        if not kombi:
+            return ""
+        return f' data-t="{ms(t)}"' + (f' data-x0="{x0:.1f}"' if x0 is not None else "")
+
     y0_d = m.oben
     y0_t = m.oben + m.h_druck + m.abstand
     d_max = _nice_oben(max([w for w in v.werte["druck"] if w is not None] or [0]) * 1.05, 50)
@@ -129,7 +138,7 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
     # Zukunft hinterlegen, "jetzt"-Linie
     xj = min(max(x(jetzt), m.links), m.links + pb)
     if xj < m.links + pb:
-        o.append(f'<rect class="zukunft" x="{xj:.1f}" y="{y0_d}" width="{m.links + pb - xj:.1f}" '
+        o.append(f'<rect class="zukunft"{dt_attr(jetzt)} x="{xj:.1f}" y="{y0_d}" width="{m.links + pb - xj:.1f}" '
                  f'height="{y0_t + m.h_temp - y0_d}"/>')
 
     # Raster und Achsen
@@ -153,14 +162,17 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
         for b in band:
             a = b["abschnitt"]
             text = f"{a.betrieb.text} {a.von:%d.%m. %H:%M}–{a.bis:%H:%M}" + (f" · {a.grund}" if a.grund else "")
-            o.append(f'<rect class="band b-{a.betrieb.value}{" ohne-grund" if a.stillstand and not a.grund else ""}" '
+            zeit = (f' data-t="{ms(max(a.von, von))}" data-t2="{ms(min(a.bis, bis))}"' if kombi else "")
+            o.append(f'<rect class="band b-{a.betrieb.value}{" ohne-grund" if a.stillstand and not a.grund else ""}"{zeit} '
                      f'x="{m.links + b["links"] / 100 * pb:.1f}" y="22" width="{max(b["breite"] / 100 * pb, 1):.1f}" '
                      f'height="12" rx="2"><title>{escape(text)}</title></rect>')
     if not kompakt:
         if not kombi:
             o.append(f'<text class="feldtitel" x="{m.links}" y="14">Druck (bar)</text>')
             o.append(f'<text class="feldtitel" x="{m.links}" y="{y0_t - 12}">Temperatur (°C)</text>')
-        ticks, art = _zeit_ticks(von, bis)
+        ticks, art = _zeit_ticks(von, bis) if not kombi else ([], "")
+        if kombi:      # Zeitachse zeichnet der Browser passend zum gewählten Ausschnitt
+            o.append(f'<g class="x-achse" data-y="{y0_t + m.h_temp}"></g>')
         for t in ticks:
             xt = x(t)
             text = f"{WOCHENTAG[t.weekday()]} {t:%d.%m.}" if art == "tag" else f"{t:%H:%M}"
@@ -178,7 +190,7 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
         if mk.art != "faellig" and not (von <= mk.zeit <= bis) or mk.zeit > bis:
             continue
         xm = x(max(mk.zeit, von))     # überfällig vor Fensterbeginn: am linken Rand
-        o.append(f'<g class="marker {mk.art}"><title>{escape(mk.text)}</title>'
+        o.append(f'<g class="marker {mk.art}"{dt_attr(max(mk.zeit, von), xm)}><title>{escape(mk.text)}</title>'
                  f'<line x1="{xm:.1f}" x2="{xm:.1f}" y1="{y0_d}" y2="{y0_t + m.h_temp}"/>')
         if not kompakt:
             if mk.art == "probe":
@@ -194,12 +206,15 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
                 o.append(f'<circle cx="{xm:.1f}" cy="{y0_d}" r="6"/>')
         o.append("</g>")
     if xj < m.links + pb:
+        o.append(f'<g class="jetzt-g"{dt_attr(jetzt, xj)}>')
         o.append(f'<line class="jetzt" x1="{xj:.1f}" x2="{xj:.1f}" y1="{y0_d}" y2="{y0_t + m.h_temp}"/>')
         if not kompakt:
             o.append(f'<text class="achse jetzt-text" x="{xj + 6:.1f}" y="{y0_t + m.h_temp - 8}">jetzt</text>')
+        o.append("</g>")
 
     if kombi:
-        o.append('<g class="y-achse"></g><g class="linien"></g><g class="direkt-texte"></g>')
+        o.append(f'<clipPath id="kurve-feld"><rect x="{m.links}" y="0" width="{pb}" height="{m.hoehe}"/></clipPath>')
+        o.append('<g class="y-achse"></g><g class="linien" clip-path="url(#kurve-feld)"></g><g class="direkt-texte"></g>')
         o.append(f'<line class="fadenkreuz" x1="0" x2="0" y1="{y0_d}" y2="{y0_t + m.h_temp}" visibility="hidden"/>')
         o.append("</svg>")
         return "".join(o)

@@ -399,7 +399,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
             try:
                 roh = prozess.verlauf(a.maschinennr, f_von, daten_bis, schritt_s=abtastung_s(daten_bis - f_von))
                 abschn = gruende_zuordnen(abschnitte(roh, daten_bis), stillstandsgruende(a, f_von, daten_bis))
-                v = verdichten(roh, 600)
+                v = verdichten(roh, 1500)      # genug Punkte, um im Ausschnitt-Fenster hineinzuzoomen
                 mk = marker(a, k["status"], verlauf, proben, jetzt)
                 band = anteile(abschn, f_von, anzeige_bis)
                 detail["kurve"] = {

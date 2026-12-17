@@ -79,7 +79,7 @@
     {% if not live %}<a class="zurueck-jetzt" href="?anlage={{ a.key | urlencode }}">Zurück zu „jetzt“</a>{% endif %}
   </form>
   {% if hinweis %}<p class="meldung warn">{{ hinweis }}</p>{% endif %}
-  <p class="sek zoom-hinweis">Zum Vergrößern im Diagramm einen Bereich mit der Maus oder dem Finger waagrecht aufziehen.</p>
+  <p class="sek zoom-hinweis">Oben in der Übersicht das Fenster verschieben oder an den Griffen breiter und schmaler ziehen – das große Diagramm zeigt genau diesen Ausschnitt. Im großen Diagramm einen Bereich waagrecht aufziehen geht auch. Doppelklick: ganzer Zeitraum.</p>
   {% if detail.kurve %}
   {# Ein Diagramm für alle Signale; die Knöpfe zeigen den aktuellen Wert und blenden die Linie ein/aus #}
   <div class="kanaele" role="group" aria-label="Signale im Diagramm ein- und ausblenden">
@@ -106,6 +106,21 @@
   </div>
   {% endif %}
   <div class="kurve-rahmen" id="kurve">
+    <svg class="kurve navigator" id="kurve-nav" viewBox="0 0 1000 84" data-links="52" data-plotbreite="872" data-breite="1000"
+         tabindex="0" role="slider" aria-label="Übersicht des ganzen Zeitraums: Ausschnitt verschieben (Pfeiltasten) und Größe ändern (+ / −)">
+      <rect class="nav-grund" x="52" y="4" width="872" height="52" rx="6"/>
+      <g class="nav-linien"></g><g class="nav-achse"></g>
+      <rect class="nav-aussen" data-seite="links" x="52" y="4" width="0" height="52"/>
+      <rect class="nav-aussen" data-seite="rechts" x="924" y="4" width="0" height="52"/>
+      <rect class="nav-fenster" x="52" y="4" width="872" height="52" rx="4"/>
+      <rect class="nav-griff" data-seite="links" x="48" y="14" width="8" height="32" rx="3"/>
+      <rect class="nav-griff" data-seite="rechts" x="920" y="14" width="8" height="32" rx="3"/>
+    </svg>
+    <div class="nav-info">
+      <span id="nav-text" class="sek"></span>
+      <button type="button" class="sekundaer klein" id="nav-alles" hidden>Ganzer Zeitraum</button>
+      <button type="button" class="sekundaer klein" id="nav-fein" hidden title="Nur den Ausschnitt mit feinerer Abtastung vom Server holen">Ausschnitt genauer laden</button>
+    </div>
     {{ detail.kurve.svg }}
     <div class="kurve-tooltip" hidden></div>
   </div>
@@ -349,15 +364,86 @@
     if (out[out.length - 1] < hi) out.push(+(out[out.length - 1] + s).toPrecision(12));
     return out;
   }
+  // ---------- Zeitachse: Schritt passend zur Spanne, Uhrzeit oben, Datum darunter beim ersten Strich und um Mitternacht
+  var WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"], MIN = 60000, STD = 3600000, TAG = 86400000;
+  var SCHRITTE = [10000, 15000, 30000, MIN, 2 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 30 * MIN, STD, 2 * STD, 3 * STD, 6 * STD, 12 * STD, TAG, 2 * TAG, 7 * TAG];
+  function datumText(ms) { var d = new Date(ms); return WT[d.getDay()] + " " + p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "."; }
+  function zeitTicks(v0, v1, maxN) {
+    var s = SCHRITTE[SCHRITTE.length - 1];
+    for (var i = 0; i < SCHRITTE.length; i++) if ((v1 - v0) / SCHRITTE[i] <= maxN) { s = SCHRITTE[i]; break; }
+    var m = new Date(v0); m.setHours(0, 0, 0, 0);
+    var out = [];
+    if (s >= TAG) {                                  // ganze Tage (Sommerzeit-sicher über das Datum)
+      var n = s / TAG;
+      while (m.getTime() < v0) m.setDate(m.getDate() + 1);
+      for (; m.getTime() <= v1; m.setDate(m.getDate() + n)) out.push(m.getTime());
+    } else {
+      var basis = m.getTime(), t = basis + Math.ceil((v0 - basis) / s) * s;
+      for (; t <= v1; t += s) out.push(t);
+    }
+    return { schritt: s, ticks: out };
+  }
+  function tickTexte(t, s, erster) {
+    if (s >= TAG) return [datumText(t), ""];
+    var d = new Date(t), uhr = p2(d.getHours()) + ":" + p2(d.getMinutes()) + (s < MIN ? ":" + p2(d.getSeconds()) : "");
+    var neuerTag = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
+    return [uhr, erster || neuerTag ? datumText(t) : ""];
+  }
+  function dauerText(ms) {
+    var m = Math.round(ms / MIN);
+    if (m < 60) return m + " min";
+    if (m < 48 * 60) return Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
+    var h = Math.round(m / 60);
+    return Math.floor(h / 24) + " Tage" + (h % 24 ? " " + (h % 24) + " h" : "");
+  }
+  function zeitachse(g, L, B, v0, v1, y, maxN, raster) {
+    var z = zeitTicks(v0, v1, maxN), h = "";
+    z.ticks.forEach(function (t, i) {
+      var xx = (L + (t - v0) / Math.max(v1 - v0, 1) * B).toFixed(1), tx = tickTexte(t, z.schritt, i === 0);
+      if (raster) h += '<line class="raster senkrecht" x1="' + xx + '" x2="' + xx + '" y1="' + raster + '" y2="' + y + '"/>';
+      h += '<line class="tick" x1="' + xx + '" x2="' + xx + '" y1="' + y + '" y2="' + (y + 4) + '"/>' +
+           '<text class="achse" x="' + xx + '" y="' + (y + 17) + '" text-anchor="middle">' + tx[0] + '</text>';
+      if (tx[1]) h += '<text class="achse datum" x="' + xx + '" y="' + (y + 31) + '" text-anchor="middle">' + tx[1] + '</text>';
+    });
+    g.innerHTML = h;
+  }
+  // Server-Objekte (Betrieb, Marker, jetzt, Zukunft) an den Ausschnitt anpassen
+  function xObjekte(svg, L, B, v0, v1) {
+    var X = function (t) { return L + (t - v0) / Math.max(v1 - v0, 1) * B; };
+    svg.querySelectorAll("[data-t]").forEach(function (el) {
+      var t = +el.dataset.t, a, b;
+      if (el.classList.contains("band")) {
+        a = Math.max(X(t), L); b = Math.min(X(+el.dataset.t2), L + B);
+        el.style.display = b > a ? "" : "none";
+        if (b > a) { el.setAttribute("x", a.toFixed(1)); el.setAttribute("width", Math.max(b - a, 1).toFixed(1)); }
+      } else if (el.classList.contains("zukunft")) {
+        a = Math.max(X(t), L);
+        el.style.display = a < L + B ? "" : "none";
+        el.setAttribute("x", a.toFixed(1)); el.setAttribute("width", Math.max(L + B - a, 0).toFixed(1));
+      } else {
+        a = X(t);
+        el.style.display = a >= L - 1 && a <= L + B + 1 ? "" : "none";
+        el.setAttribute("transform", "translate(" + (a - (+el.dataset.x0)).toFixed(1) + ",0)");
+      }
+    });
+  }
   function zeichne(svg, d) {
     if (!svg || !d) return;
     var L = +svg.dataset.links, B = +svg.dataset.plotbreite, O = +svg.dataset.oben, U = +svg.dataset.unten, H = U - O;
-    var x = function (t) { return L + (t - d.von) / Math.max(d.bis - d.von, 1) * B; };
+    var v0 = d.av || d.von, v1 = d.ab || d.bis;
+    var x = function (t) { return L + (t - v0) / Math.max(v1 - v0, 1) * B; };
+    // nur Punkte im Ausschnitt (plus je einen Nachbarn, damit die Linie bis an den Rand reicht)
+    var i0 = 0, i1 = d.t.length - 1;
+    while (i0 < i1 && d.t[i0 + 1] < v0) i0++;
+    while (i1 > i0 && d.t[i1 - 1] > v1) i1--;
     var ks = sichtbar(d), gruppen = {};
-    // je Einheit eine Skala: alle Zonen (°C) teilen sich eine, Druck beginnt bei 0
+    // je Einheit eine Skala: alle Zonen (°C) teilen sich eine, Druck beginnt bei 0 – Bereich aus dem Ausschnitt
     ks.forEach(function (k) {
       var e = SIGNALE[k].einheit || k, g = gruppen[e] || (gruppen[e] = { lo: Infinity, hi: -Infinity });
-      d.werte[k].forEach(function (w) { if (w !== null) { if (w < g.lo) g.lo = w; if (w > g.hi) g.hi = w; } });
+      for (var i = i0; i <= i1; i++) {
+        var w = d.werte[k][i];
+        if (w !== null && w !== undefined && d.t[i] >= v0 && d.t[i] <= v1) { if (w < g.lo) g.lo = w; if (w > g.hi) g.hi = w; }
+      }
     });
     var einheiten = Object.keys(gruppen);
     einheiten.forEach(function (e) {
@@ -392,12 +478,13 @@
     var linien = "", enden = [], xEnde = L;
     ks.forEach(function (k) {
       var g = gruppen[SIGNALE[k].einheit || k], p = "", neu = true, letzt = null;
-      d.werte[k].forEach(function (w, i) {
-        if (w === null) { neu = true; return; }
+      for (var i = i0; i <= i1; i++) {
+        var w = d.werte[k][i];
+        if (w === null || w === undefined) { neu = true; continue; }
         var xx = x(d.t[i]), yy = y(g, w);
-        p += (neu ? "M" : "L") + xx.toFixed(1) + "," + yy.toFixed(1); neu = false; letzt = [yy, w];
-        if (xx > xEnde) xEnde = xx;
-      });
+        p += (neu ? "M" : "L") + xx.toFixed(1) + "," + yy.toFixed(1); neu = false;
+        if (d.t[i] <= v1) { letzt = [yy, w]; if (xx > xEnde) xEnde = xx; }
+      }
       linien += '<path class="linie ' + k + '" d="' + p + '"/>';
       if (letzt) enden.push({ y: letzt[0], k: k, w: letzt[1] });
     });
@@ -414,14 +501,137 @@
     svg.querySelector(".y-achse").innerHTML = achse;
     svg.querySelector(".linien").innerHTML = linien;
     svg.querySelector(".direkt-texte").innerHTML = texte;
+    var xa = svg.querySelector(".x-achse");
+    if (xa) { zeitachse(xa, L, B, v0, v1, +xa.dataset.y, 12, O); xObjekte(svg, L, B, v0, v1); }
+  }
+
+  // ---------- Übersicht mit Fenster: ganzer Zeitraum oben, das Fenster bestimmt den Ausschnitt im großen Diagramm
+  function navZeichnen() {
+    var svg = document.getElementById("kurve-nav");
+    if (!svg || !histD) return;
+    var L = +svg.dataset.links, B = +svg.dataset.plotbreite, d = histD, sp = Math.max(d.bis - d.von, 1);
+    var X = function (t) { return L + (t - d.von) / sp * B; }, h = "";
+    sichtbar(d).forEach(function (k) {                 // jedes Signal auf eigener Skala, nur zur Orientierung
+      // geglättet: Mittelwert je 2 Bildpunkte, damit die Übersicht ruhig bleibt
+      var fach = {}, reihen = [], lo = Infinity, hi = -Infinity, p = "", neu = true;
+      d.werte[k].forEach(function (w, i) {
+        var f = Math.floor((X(d.t[i]) - L) / 2);
+        if (!(f in fach)) { fach[f] = { s: 0, n: 0, t: 0 }; reihen.push(f); }
+        if (w !== null) { fach[f].s += w; fach[f].n++; fach[f].t += d.t[i]; }
+      });
+      reihen.forEach(function (f) {
+        var z = fach[f];
+        if (z.n) { z.w = z.s / z.n; if (z.w < lo) lo = z.w; if (z.w > hi) hi = z.w; }
+      });
+      if (!isFinite(lo)) return;
+      if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+      reihen.forEach(function (f) {
+        var z = fach[f];
+        if (!z.n) { neu = true; return; }
+        p += (neu ? "M" : "L") + X(z.t / z.n).toFixed(1) + "," + (52 - (z.w - lo) / (hi - lo) * 44).toFixed(1); neu = false;
+      });
+      h += '<path class="linie ' + k + '" d="' + p + '"/>';
+    });
+    svg.querySelector(".nav-linien").innerHTML = h;
+    zeitachse(svg.querySelector(".nav-achse"), L, B, d.von, d.bis, 56, 10, 0);
+    navFenster();
+  }
+  function navFenster() {
+    var svg = document.getElementById("kurve-nav");
+    if (!svg || !histD) return;
+    var L = +svg.dataset.links, B = +svg.dataset.plotbreite, d = histD, sp = Math.max(d.bis - d.von, 1);
+    var a = L + (d.av - d.von) / sp * B, b = L + (d.ab - d.von) / sp * B;
+    var f = svg.querySelector(".nav-fenster");
+    f.setAttribute("x", a.toFixed(1)); f.setAttribute("width", Math.max(b - a, 1).toFixed(1));
+    svg.querySelector('.nav-aussen[data-seite="links"]').setAttribute("width", Math.max(a - L, 0).toFixed(1));
+    var r = svg.querySelector('.nav-aussen[data-seite="rechts"]');
+    r.setAttribute("x", b.toFixed(1)); r.setAttribute("width", Math.max(L + B - b, 0).toFixed(1));
+    svg.querySelector('.nav-griff[data-seite="links"]').setAttribute("x", (a - 4).toFixed(1));
+    svg.querySelector('.nav-griff[data-seite="rechts"]').setAttribute("x", (b - 4).toFixed(1));
+    var ganz = d.av <= d.von && d.ab >= d.bis;
+    svg.setAttribute("aria-valuetext", hhmm(d.av) + " bis " + hhmm(d.ab));
+    document.getElementById("nav-text").textContent = (ganz ? "Ganzer Zeitraum " : "Ausschnitt ") + hhmm(d.av) + " – " +
+      hhmm(d.ab) + " · " + dauerText(d.ab - d.av);
+    document.getElementById("nav-alles").hidden = ganz;
+    document.getElementById("nav-fein").hidden = ganz;
+  }
+  var neuZeichnen = false;
+  function setzeFenster(a, b) {
+    var d = histD, minB = Math.max((d.bis - d.von) / 300, MIN);
+    if (b - a < minB) { var m = (a + b) / 2; a = m - minB / 2; b = m + minB / 2; }
+    if (a < d.von) { b += d.von - a; a = d.von; }
+    if (b > d.bis) { a -= b - d.bis; b = d.bis; }
+    d.av = Math.max(a, d.von); d.ab = Math.min(b, d.bis);
+    if (neuZeichnen) return;
+    neuZeichnen = true;
+    requestAnimationFrame(function () {
+      neuZeichnen = false;
+      var hs = document.querySelector("#kurve > svg.kurve:not(.navigator)");
+      zeichne(hs, histD); navFenster();
+    });
+  }
+  function navEinrichten() {
+    var svg = document.getElementById("kurve-nav");
+    if (!svg || !histD) return;
+    var L = +svg.dataset.links, B = +svg.dataset.plotbreite, W = +svg.dataset.breite, zug = null;
+    function tAus(ev) {
+      var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * W;
+      return histD.von + (vx - L) / B * (histD.bis - histD.von);
+    }
+    svg.addEventListener("pointerdown", function (ev) {
+      var z = ev.target.closest(".nav-griff, .nav-fenster"), t = tAus(ev);
+      zug = { art: z ? (z.dataset.seite || "schieben") : "neu", t0: t, a0: histD.av, b0: histD.ab, weg: 0 };
+      svg.setPointerCapture(ev.pointerId); ev.preventDefault();
+    });
+    svg.addEventListener("pointermove", function (ev) {
+      if (!zug) return;
+      var t = tAus(ev), dt = t - zug.t0, w = zug.b0 - zug.a0;
+      zug.weg = Math.max(zug.weg, Math.abs(dt) / (histD.bis - histD.von) * B);
+      if (zug.art === "schieben") setzeFenster(zug.a0 + dt, zug.a0 + dt + w);
+      else if (zug.art === "links") setzeFenster(Math.min(t, zug.b0 - MIN), zug.b0);
+      else if (zug.art === "rechts") setzeFenster(zug.a0, Math.max(t, zug.a0 + MIN));
+      else if (zug.weg > 3) setzeFenster(Math.min(zug.t0, t), Math.max(zug.t0, t));
+    });
+    function ende() {
+      if (zug && zug.art === "neu" && zug.weg <= 3) {   // Tippen neben das Fenster: Fenster dorthin verschieben
+        var w = histD.ab - histD.av;
+        setzeFenster(zug.t0 - w / 2, zug.t0 + w / 2);
+      }
+      zug = null;
+    }
+    svg.addEventListener("pointerup", ende);
+    svg.addEventListener("pointercancel", function () { zug = null; });
+    svg.addEventListener("dblclick", function () { setzeFenster(histD.von, histD.bis); });
+    svg.addEventListener("keydown", function (ev) {
+      var w = histD.ab - histD.av, m = (histD.av + histD.ab) / 2, schritt = w * (ev.shiftKey ? 0.5 : 0.1);
+      if (ev.key === "ArrowLeft") setzeFenster(histD.av - schritt, histD.ab - schritt);
+      else if (ev.key === "ArrowRight") setzeFenster(histD.av + schritt, histD.ab + schritt);
+      else if (ev.key === "+" || ev.key === "=") setzeFenster(m - w / 3, m + w / 3);
+      else if (ev.key === "-") setzeFenster(m - w * 0.75, m + w * 0.75);
+      else if (ev.key === "Home" || ev.key === "Escape") setzeFenster(histD.von, histD.bis);
+      else return;
+      ev.preventDefault();
+    });
+    document.getElementById("nav-alles").addEventListener("click", function () { setzeFenster(histD.von, histD.bis); });
+    document.getElementById("nav-fein").addEventListener("click", function () {
+      var u = new URL(location.href);
+      ["zeitraum", "auftrag", "m", "t"].forEach(function (k) { u.searchParams.delete(k); });
+      u.searchParams.set("von", iso(histD.av)); u.searchParams.set("bis", iso(histD.ab));
+      laden(u.toString(), true);
+    });
+  }
+  function iso(ms) {
+    var x = new Date(ms);
+    return x.getFullYear() + "-" + p2(x.getMonth() + 1) + "-" + p2(x.getDate()) + "T" + p2(x.getHours()) + ":" + p2(x.getMinutes());
   }
   function alleZeichnen() {
     var a = ausgeblendet();
     document.querySelectorAll("#extruder-seite [data-schalter]").forEach(function (b) {
       b.setAttribute("aria-pressed", a.indexOf(b.dataset.schalter) < 0 ? "true" : "false");
     });
-    var hs = document.querySelector("#kurve svg");
+    var hs = document.querySelector("#kurve > svg.kurve:not(.navigator)");
     if (hs && hs.querySelector(".linien")) zeichne(hs, histD);
+    navZeichnen();
     zeichne(document.getElementById("live-kurve"), liveD);
   }
   document.addEventListener("click", function (ev) {
@@ -441,14 +651,15 @@
       if (!d || !d.t.length) { verstecke(); return; }
       var breite = +svg.dataset.breite, L = +svg.dataset.links, B = +svg.dataset.plotbreite;
       var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * breite;
-      var t = d.von + (vx - L) / B * (d.bis - d.von);
-      if (vx < L || t > d.t[d.t.length - 1] + 60000) { verstecke(); return; }
+      var v0 = d.av || d.von, v1 = d.ab || d.bis;
+      var t = v0 + (vx - L) / B * (v1 - v0);
+      if (vx < L || vx > L + B || t > d.t[d.t.length - 1] + 60000) { verstecke(); return; }
       var lo = 0, hi = d.t.length - 1;
       while (hi - lo > 1) { var mi = (lo + hi) >> 1; if (d.t[mi] < t) lo = mi; else hi = mi; }
       var i = Math.abs(d.t[lo] - t) < Math.abs(d.t[hi] - t) ? lo : hi;
-      var x = L + (d.t[i] - d.von) / (d.bis - d.von) * B;
+      var x = L + (d.t[i] - v0) / (v1 - v0) * B;
       linie.setAttribute("x1", x); linie.setAttribute("x2", x); linie.setAttribute("visibility", "visible");
-      var h = "<div class='tt-zeit'>" + (d.bis - d.von < 3600000 ? uhrzeit(d.t[i]) : hhmm(d.t[i])) + "</div>";
+      var h = "<div class='tt-zeit'>" + (v1 - v0 < 3600000 ? uhrzeit(d.t[i]) : hhmm(d.t[i])) + "</div>";
       sichtbar(d).forEach(function (k) {
         var s = SIGNALE[k];
         h += "<div><i class='strich s-" + k + "'></i>" + s.name + "<b>" + wertText(d.werte[k][i], k) + (s.einheit ? " " + s.einheit : "") + "</b></div>";
@@ -467,10 +678,10 @@
   var rahmen = document.getElementById("kurve"), quelle = document.getElementById("kurve-daten");
   histD = null;
   if (rahmen && quelle) {
-    var roh = JSON.parse(quelle.textContent), svg = rahmen.querySelector("svg"),
+    var roh = JSON.parse(quelle.textContent), svg = rahmen.querySelector("svg.kurve:not(.navigator)"),
         von = +svg.dataset.von, bis = +svg.dataset.bis, links = +svg.dataset.links,
         pb = +svg.dataset.plotbreite, breite = +svg.dataset.breite;
-    histD = { t: roh.t, werte: {}, von: von, bis: bis };
+    histD = { t: roh.t, werte: {}, von: von, bis: bis, av: von, ab: bis };
     Object.keys(SIGNALE).forEach(function (k) { if (roh[k]) histD.werte[k] = roh[k]; });
     // ohne Live: Knöpfe zeigen den letzten Wert im Zeitraum
     if (!document.getElementById("live")) {
@@ -484,14 +695,10 @@
     }
     zeigen(rahmen, svg, function () { return histD; });
 
-    // Zoom: Bereich waagrecht aufziehen -> Seite mit diesem Zeitraum neu laden (feinere Abtastung vom Server)
+    // Zoom: Bereich waagrecht aufziehen -> Fenster der Übersicht auf diesen Bereich (feiner: „Ausschnitt genauer laden“)
     var auswahl = document.createElement("div");
     auswahl.className = "zoom-auswahl"; auswahl.hidden = true; rahmen.appendChild(auswahl);
     function vxAus(ev) { var r = svg.getBoundingClientRect(); return (ev.clientX - r.left) / r.width * breite; }
-    function iso(ms) {
-      var x = new Date(ms);
-      return x.getFullYear() + "-" + p2(x.getMonth() + 1) + "-" + p2(x.getDate()) + "T" + p2(x.getHours()) + ":" + p2(x.getMinutes());
-    }
     svg.addEventListener("pointerdown", function (ev) {
       var vx = vxAus(ev);
       if (vx < links || vx > links + pb) return;
@@ -511,13 +718,11 @@
       var a = Math.max(Math.min(start.vx, vxAus(ev)), links), b = Math.min(Math.max(start.vx, vxAus(ev)), links + pb);
       start = null; auswahl.hidden = true;
       if ((b - a) / breite * svg.getBoundingClientRect().width < 12) return;   // nur Tippen/Hovern
-      var t1 = von + (a - links) / pb * (bis - von), t2 = von + (b - links) / pb * (bis - von);
-      if (t2 - t1 < 10 * 60000) { var m = (t1 + t2) / 2; t1 = m - 5 * 60000; t2 = m + 5 * 60000; }
-      var u = new URL(location.href);
-      ["zeitraum", "auftrag", "m", "t"].forEach(function (k) { u.searchParams.delete(k); });
-      u.searchParams.set("von", iso(t1)); u.searchParams.set("bis", iso(t2));
-      laden(u.toString(), true);
+      var v0 = histD.av, v1 = histD.ab;
+      setzeFenster(v0 + (a - links) / pb * (v1 - v0), v0 + (b - links) / pb * (v1 - v0));
     }
+    svg.addEventListener("dblclick", function () { setzeFenster(histD.von, histD.bis); });
+    navEinrichten();
     svg.addEventListener("pointerup", ende);
     svg.addEventListener("pointercancel", function () { start = null; auswahl.hidden = true; });
   }
@@ -551,6 +756,7 @@
     if (ae && ["SELECT", "INPUT", "TEXTAREA"].indexOf(ae.tagName) >= 0) return true;
     if ([].some.call(document.querySelectorAll("#extruder-seite input[type=text]"), function (i) { return i.value; })) return true;
     if (start || (tip && !tip.hidden)) return true;                       // Zoom-Geste oder Werte-Anzeige offen
+    if (histD && (histD.av > histD.von || histD.ab < histD.bis)) return true;   // Ausschnitt gewählt: nicht zurücksetzen
     if (window.visualViewport && visualViewport.scale > 1.01) return true;  // mit zwei Fingern vergrößert
     return false;
   }

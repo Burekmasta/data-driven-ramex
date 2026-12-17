@@ -307,6 +307,20 @@ button.klein { min-height: 36px; padding: 0 14px; font-size: 14px; }
 .kurve .raster { stroke: var(--hairline); stroke-width: 1; }
 .kurve .raster.basis { stroke: var(--text-3); stroke-opacity: .5; }
 .kurve .tick { stroke: var(--text-3); }
+.kurve .raster.senkrecht { stroke-opacity: .6; }
+.kurve .achse.datum { fill: var(--text-3); font-size: 11px; }
+.navigator { margin-bottom: 4px; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.navigator:focus-visible { outline: none; }
+.navigator:focus-visible .nav-fenster { stroke-width: 3; }
+.navigator .nav-grund { fill: var(--bg); fill-opacity: .55; }
+.navigator .linie { stroke-width: 1; stroke-opacity: .85; }
+.navigator .nav-aussen { fill: var(--bg-alt); fill-opacity: .72; pointer-events: none; }
+.navigator .nav-fenster { fill: var(--accent); fill-opacity: .12; stroke: var(--accent); stroke-width: 1.5; cursor: grab; }
+.navigator .nav-fenster:active { cursor: grabbing; }
+.navigator .nav-griff { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; cursor: ew-resize; }
+.nav-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; margin: 0 0 8px 52px; font-size: 13px; }
+.nav-info button.klein { min-height: 32px; padding: 0 14px; font-size: 13px; }
+@media (max-width: 700px) { .nav-info { margin-left: 4px; } }
 .kurve .achse { fill: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .kurve .feldtitel { fill: var(--text-2); font-size: 13px; font-weight: 600; }
 .kurve .direkt { fill: var(--text); font-size: 12px; }
