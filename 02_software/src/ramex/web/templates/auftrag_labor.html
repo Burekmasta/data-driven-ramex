@@ -12,7 +12,7 @@
   <thead><tr><th>Merkmal</th><th class="zahl">Toleranz</th><th class="zahl">Anzahl</th><th class="zahl">Min</th><th class="zahl">Ø</th><th class="zahl">Max</th><th class="zahl">Außerhalb</th><th class="zahl">Letzter Wert</th></tr></thead>
   <tbody>
   {% for m in zwischen.merkmale %}
-    <tr><td>{{ m.merkmal }}{% if m.merkmal != m.nr %} <span class="sek mono">{{ m.nr }}</span>{% endif %}</td>
+    <tr class="zp-zeile"><td><button type="button" class="zp-auf" aria-expanded="false" aria-controls="zp-{{ loop.index }}"><span class="zp-pfeil" aria-hidden="true">›</span>{{ m.merkmal }}</button>{% if m.merkmal != m.nr %} <span class="sek mono">{{ m.nr }}</span>{% endif %}</td>
       <td class="zahl sek">{% if m.usg is not none and m.osg is not none %}{{ m.usg | wert }} – {{ m.osg | wert }}{% elif m.usg is not none %}≥ {{ m.usg | wert }}{% elif m.osg is not none %}≤ {{ m.osg | wert }}{% else %}–{% endif %}</td>
       <td class="zahl">{{ m.anzahl }}</td>
       <td class="zahl">{{ m.min | wert if m.min is not none else "–" }}</td>
@@ -20,6 +20,17 @@
       <td class="zahl">{{ m.max | wert if m.max is not none else "–" }}</td>
       <td class="zahl{{ ' mw-aus' if m.ausserhalb }}">{{ m.ausserhalb or "–" }}</td>
       <td class="zahl">{{ m.letzter if m.letzter is not none else "–" }}</td></tr>
+    <tr class="zp-einzeln" id="zp-{{ loop.index }}" hidden><td colspan="8">
+      <table class="zp-werte">
+        <thead><tr><th>Gemessen</th><th>Maschine</th><th>Einzelwerte</th></tr></thead>
+        <tbody>
+        {% for z in m.einzeln %}
+          <tr><td>{{ z.datum | zeit if z.datum else "–" }}</td><td>{{ z.anlage or "–" }}</td>
+            <td class="mono">{% for x in z.werte %}<span class="zp-wert{{ ' mw-aus' if x.aus }}">{{ x.text }}</span>{% endfor %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -130,4 +141,13 @@
   <div class="mw-dialog-inhalt"></div>
 </dialog>
 <script src="/static/mw.js?v={{ css_version }}"></script>
+<script>
+document.addEventListener("click", function (ev) {
+  var b = ev.target.closest(".zp-auf");
+  if (!b) return;
+  var zeile = document.getElementById(b.getAttribute("aria-controls")), auf = b.getAttribute("aria-expanded") !== "true";
+  b.setAttribute("aria-expanded", auf ? "true" : "false");
+  zeile.hidden = !auf;
+});
+</script>
 {% endblock %}

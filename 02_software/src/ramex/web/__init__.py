@@ -526,6 +526,22 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
                         "von": min(zeiten, default=None), "bis": max(zeiten, default=None),
                         "maschinen": sorted({nr_zu_anlage.get(str(w.get("Maschine") or "").strip(),
                                                               str(w.get("Maschine") or "").strip()) for w in werte} - {""})}
+            # Einzelwerte je Merkmal zum Aufklappen: je Messung (Zeit, Maschine) die Werte in Messfolge
+            from ..auftrag import _zahl
+            for m in zwischen["merkmale"]:
+                messungen: dict[tuple[Any, str], dict[str, Any]] = {}
+                for w in werte:
+                    if str(w.get("SAP_Merkmal") or "–") != m["nr"]:
+                        continue
+                    d = _datum(w.get("Datum"))
+                    ma = str(w.get("Maschine") or "").strip()
+                    z = messungen.setdefault((d.replace(second=0, microsecond=0) if d else None, ma),
+                                             {"datum": d, "anlage": nr_zu_anlage.get(ma, ma), "werte": []})
+                    x = _zahl(w.get("Messwert"))
+                    z["werte"].append({"text": str(w.get("Messwert") if w.get("Messwert") is not None else "–"),
+                                       "aus": x is not None and ((m["usg"] is not None and x < m["usg"])
+                                                                 or (m["osg"] is not None and x > m["osg"]))})
+                m["einzeln"] = sorted(messungen.values(), key=lambda z: z["datum"] or dt.datetime.min, reverse=True)
             for k in zwischen["maschinen"]:
                 if k not in anlagen:
                     anlagen.append(k)

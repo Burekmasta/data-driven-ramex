@@ -1238,3 +1238,16 @@ td.mw-aus, th.mw-aus { color: var(--err); font-weight: 600; }
 .ereignis-weiter { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .ereignis-teil + .ereignis-teil { border-top: 1px solid var(--hairline); margin-top: 16px; padding-top: 16px; }
 .ereignis-fenster .ereignis-weiter:first-of-type { margin: 0 0 12px; }
+
+/* Zwischenprüfung: Einzelwerte je Merkmal aufklappen */
+.zp-auf { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.zp-auf:hover { color: var(--accent); }
+.zp-auf:focus-visible { outline: 3px solid var(--accent-tint); border-radius: 4px; }
+.zp-pfeil { display: inline-block; width: 12px; color: var(--text-3); transition: transform .2s var(--ease); }
+.zp-auf[aria-expanded="true"] .zp-pfeil { transform: rotate(90deg); }
+.zp-einzeln > td { background: var(--bg-alt); padding: 8px 12px 12px 30px; }
+table.zp-werte { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.zp-werte th { font-size: 13px; font-weight: 400; color: var(--text-2); text-align: left; padding: 4px 24px 4px 0; }
+table.zp-werte td { border-top: 1px solid var(--hairline); padding: 6px 24px 6px 0; }
+.zp-wert + .zp-wert::before { content: " · "; color: var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .zp-pfeil { transition: none; } }

@@ -170,3 +170,5 @@ def test_auftragsseite_zeigt_zwischenpruefung_ohne_laborwerte(cfg, repo, stamm, 
     assert "Zwischenprüfung an der Maschine" in h and "2 Messwerte" in h and "EX1" in h
     assert "Laborwerte aus der Materialdatenbank gibt es zu diesem Auftrag noch nicht" in h
     assert "Prozessverlauf an der Maschine" in h
+    assert 'class="zp-auf" aria-expanded="false"' in h and '<tr class="zp-einzeln" id="zp-1" hidden>' in h
+    assert '<span class="zp-wert">4,1</span><span class="zp-wert">4,5</span>' in h and "17.12.2026 09:00" in h
