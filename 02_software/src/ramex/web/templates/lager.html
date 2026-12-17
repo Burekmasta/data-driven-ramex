@@ -55,10 +55,7 @@
 <div class="mess-kopf">
   <div>
     <h1>{{ lg.NAME }}</h1>
-    <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer{% if geo.drittel %}, Fächer mit Ring je Schicht geteilt (links Früh, Mitte Spät, rechts Nacht){% endif %}. Fach antippen zum Einlagern, Umlagern oder Entnehmen; „Mehrere auswählen“ zum Abliefern.</p>
-  </div>
-  <div class="leiste" style="margin:0">
-    <a class="knopf sekundaer" href="/lager/{{ lg.ID }}/einrichten">Einrichten</a>
+    <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer{% if geo.drittel %}, Fächer mit Ring je Schicht geteilt (links Früh, Mitte Spät, rechts Nacht){% endif %}. Fach antippen zum Einlagern, Umlagern oder Entnehmen; „Abliefern“ für mehrere Fächer auf einmal.</p>
   </div>
 </div>
 {% if fehler %}<p class="meldung err">{{ fehler }}</p>{% endif %}
@@ -75,7 +72,7 @@
 <div class="lager-haupt">
   <section class="lager-plan" id="lager-plan">
     <div class="lager-werkzeug">
-      <button type="button" class="sekundaer" id="auswahl-start">Mehrere auswählen</button>
+      <button type="button" class="sekundaer" id="auswahl-start">Abliefern</button>
       <span class="sek" id="auswahl-hinweis" hidden>Fächer antippen – oder eine ganze Reihe über ihre Beschriftung bzw. die Knöpfe.</span>
     </div>
     <div class="reihen-auswahl" id="reihen-auswahl" hidden>

@@ -146,7 +146,7 @@ def test_mehrere_faecher_abliefern(cfg, repo, stamm, lager, lid):
     lager.einlagern(lid, reihe=None, spalte=None, anlage="EX1", teilenummer="T-X", charge="ohne", stueck=1)  # Wagen, ohne Probe
     c = TestClient(create_app(cfg, repo, stamm))
     seite = c.get(f"/lager/{lid}").text
-    assert 'data-fach="1-1"' in seite and "Mehrere auswählen" in seite
+    assert 'data-fach="1-1"' in seite and 'id="auswahl-start">Abliefern<' in seite and "/einrichten" not in seite
     r = c.post(f"/lager/{lid}/abliefern", data={"faecher": "1-1,1-2", "abschliessen": "1"}, follow_redirects=False)
     assert r.status_code == 303 and "Abgeliefert" in r.headers["location"]            # alles frei -> sofort
     assert lager.faecher(lid)[(1, 1)].status == "leer" and lager.faecher(lid)[(1, 2)].status == "leer"
