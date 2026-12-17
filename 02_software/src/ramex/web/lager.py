@@ -185,8 +185,14 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
                            "meter": sum(f.meter for f in belegt), "belegt": len(belegt), "faecher_n": len(fx),
                            "nio": sum(1 for f in belegt if f.status == "nio"),
                            "offen": sum(1 for f in belegt if f.status in ("ausstehend", "ohne"))})
+        # Bühne: gewähltes Regal in der Mitte, die übrigen reihum links und rechts daneben (wie ein Karussell)
+        i = next((n for n, x in enumerate(regale) if x["fokus"]), 0)
+        n = len(regale)
+        links_n = (n - 1) // 2
+        links = [{**regale[(i - k) % n], "abstand": k} for k in range(links_n, 0, -1)] if n > 1 else []
+        rechts = [{**regale[(i + k) % n], "abstand": k} for k in range(1, n - links_n)] if n > 1 else []
         return seite(request, "lager.html", lg=lg, geo=geometrie(lg), faecher=faecher, k=k, reihen=reihen,
-                     ring=ring, schichten=SCHICHTEN, regale=regale, schicht_jetzt=schicht_von(dt.datetime.now()),
+                     ring=ring, schichten=SCHICHTEN, regale=regale, links=links, rechts=rechts, schicht_jetzt=schicht_von(dt.datetime.now()),
                      teil_laengen=teil_laengen,
                      gewaehlt=gewaehlt, inhalt=inhalt, werte=werte, fehler=fehler,
                      anlagen=stamm.anlagen(nur_aktiv=True), status_text=STATUS_TEXT,

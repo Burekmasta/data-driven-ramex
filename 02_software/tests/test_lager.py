@@ -245,14 +245,17 @@ def test_regale_anlegen_nach_anmeldung(cfg, repo, stamm):
     assert r.status_code == 200 and "Angelegt: " in r.text
 
 
-def test_alle_regale_klein_eines_im_fokus(cfg, repo, stamm, lager, lid):
-    """Lagerseite: alle Regale als kleine Karten mit Belegung, das gewählte im Fokus und groß darunter."""
-    lager.speichere_lager(None, name="Regal B", reihen=2, faecher=3)
-    lager.einlagern(lid, reihe=1, spalte=1, teilenummer="T1", stueck=3)
+def test_buehne_regal_im_fokus_nachbarn_links_und_rechts(cfg, repo, stamm, lager, lid):
+    """Lagerseite: gewähltes Regal groß in der Mitte, die übrigen reihum klein links und rechts zum Umschalten."""
+    b = lager.speichere_lager(None, name="Regal B", reihen=2, faecher=3)
+    c_id = lager.speichere_lager(None, name="Regal C", reihen=2, faecher=3)
+    lager.einlagern(b, reihe=1, spalte=1, teilenummer="T1", stueck=3)
     c = TestClient(create_app(cfg, repo, stamm))
     html = c.get(f"/lager/{lid}").text
-    karten = html.count('class="regal-karte')
-    assert karten == len(lager.lager_liste()) >= 2
-    assert html.count('aria-current="page"') >= 1 and 'class="regal-karte fokus"' in html
-    assert f'id="lager-inhalt" data-lager="{lid}"' in html and f"view-transition-name: regal-{lid}" in html
-    assert 'class="m-fach s-' in html and "3 Stk" in html
+    links, rechts = html.split('class="buehne-seite links"')[1], html.split('class="buehne-seite rechts"')[1]
+    assert f'data-lager="{c_id}" data-seite="links"' in links            # reihum: letztes Regal links
+    assert f'data-lager="{b}" data-seite="rechts"' in rechts and "3 Stk" in rechts
+    assert html.count('class="neben-regal') == 2 and f'id="lager-inhalt" data-lager="{lid}"' in html
+    assert f"view-transition-name: regal-{lid}" in html and 'class="m-fach s-' in html
+    html = c.get(f"/lager/{b}").text                                    # B im Fokus: Stangenlager links, C rechts
+    assert f'data-lager="{lid}" data-seite="links"' in html and f'data-lager="{c_id}" data-seite="rechts"' in html

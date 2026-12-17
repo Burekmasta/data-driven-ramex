@@ -41,22 +41,17 @@
   {% endfor %}
 </svg>
 {% endmacro %}
+{% macro neben(x, seite) %}
+<a href="/lager/{{ x.id }}" class="neben-regal n-{{ x.abstand }}" data-lager="{{ x.id }}" data-seite="{{ seite }}"
+   aria-label="{{ x.name }} in den Fokus holen" style="view-transition-name: regal-{{ x.id }}">
+  <span class="nr-bild">{{ mini(x) }}</span>
+  <span class="nr-name">{{ x.name }}</span>
+  <span class="nr-zahl sek">{{ x.stueck }} Stk · {{ "%.0f" | format(x.meter) }} m</span>
+  {% if x.nio or x.offen %}<span class="nr-status">{% if x.nio %}<span><i class="l-punkt s-nio"></i>{{ x.nio }}</span>{% endif %}{% if x.offen %}<span><i class="l-punkt s-ausstehend"></i>{{ x.offen }}</span>{% endif %}</span>{% endif %}
+</a>
+{% endmacro %}
 {% block inhalt %}
 <div id="lager-inhalt" data-lager="{{ lg.ID }}">
-{% if regale | length > 1 %}
-<nav class="regal-leiste" aria-label="Regale">
-  {% for x in regale %}
-  <a href="/lager/{{ x.id }}" class="regal-karte{{ ' fokus' if x.fokus }}" data-lager="{{ x.id }}"{% if x.fokus %} aria-current="page"{% endif %}
-     style="view-transition-name: regal-karte-{{ x.id }}">
-    <span class="rk-bild"{% if not x.fokus %} style="view-transition-name: regal-{{ x.id }}"{% endif %}>{{ mini(x) }}</span>
-    <span class="rk-text"><b>{{ x.name }}</b>
-      <span class="sek">{{ x.belegt }}/{{ x.faecher_n }} Fächer · {{ x.stueck }} Stk · {{ "%.0f" | format(x.meter) }} m</span>
-      {% if x.nio or x.offen %}<span class="rk-status">{% if x.nio %}<span><i class="l-punkt s-nio"></i>{{ x.nio }} gesperrt</span>{% endif %}{% if x.offen %}<span><i class="l-punkt s-ausstehend"></i>{{ x.offen }} offen</span>{% endif %}</span>{% endif %}
-    </span>
-  </a>
-  {% endfor %}
-</nav>
-{% endif %}
 <div class="mess-kopf">
   <div>
     <h1>{{ lg.NAME }}</h1>
@@ -86,9 +81,14 @@
     <div class="reihen-auswahl" id="reihen-auswahl" hidden>
       {% for rh in reihen if rh.stueck %}<button type="button" class="sekundaer" data-reihe="{{ rh.nr }}">Reihe {{ rh.nr }}{% if rh.teil %} · {{ rh.teil }}{% endif %}</button>{% endfor %}
     </div>
-    <div class="wabe-rahmen" style="view-transition-name: regal-{{ lg.ID }}">
-      {{ wabe(true) }}
-      {{ wabe(false) }}
+    <div class="buehne{{ ' mit-nachbarn' if links or rechts }}">
+      {% if links %}<div class="buehne-seite links">{% for x in links %}{{ neben(x, "links") }}{% endfor %}</div>{% endif %}
+      <div class="wabe-rahmen" style="view-transition-name: regal-{{ lg.ID }}">
+        {% if links or rechts %}<p class="buehne-titel">{{ lg.NAME }}</p>{% endif %}
+        {{ wabe(true) }}
+        {{ wabe(false) }}
+      </div>
+      {% if rechts %}<div class="buehne-seite rechts">{% for x in rechts %}{{ neben(x, "rechts") }}{% endfor %}</div>{% endif %}
     </div>
     <div class="lager-unten">
       {% set ws = "nio" if k.wagen | selectattr("status", "equalto", "nio") | list else ("ausstehend" if k.wagen | rejectattr("status", "equalto", "io") | list else "io") %}
@@ -324,7 +324,7 @@ function lagerLaengen() {   // Stangenlänge je Teil vorschlagen (eingetragen od
           document.title = doc.title;
           if (merken) history.pushState(null, "", url);
           lagerAuswahl(); lagerLaengen();
-          if (anderes) window.scrollTo(0, Math.min(y, document.querySelector(".regal-leiste") ? document.querySelector(".regal-leiste").offsetTop : 0));
+          if (anderes) window.scrollTo(0, y);
           else if (url.indexOf("#fach") >= 0 && window.innerWidth <= 1000) document.getElementById("fach").scrollIntoView({ behavior: "smooth" });
           else window.scrollTo(0, y);
         }
@@ -346,6 +346,28 @@ function lagerLaengen() {   // Stangenlänge je Teil vorschlagen (eingetragen od
     ev.preventDefault();
     wechseln(u.pathname + u.search + u.hash, true);
   });
+  // Pfeiltasten und Wischen: Nachbarregal links/rechts in den Fokus
+  function nachbar(seite) {
+    var x = document.querySelector('.buehne-seite.' + seite + ' .neben-regal.n-1');
+    if (x) wechseln(x.getAttribute("href"), true);
+  }
+  document.addEventListener("keydown", function (ev) {
+    var t = ev.target;
+    if (ev.altKey || ev.metaKey || ev.ctrlKey || (t && (t.closest("input, select, textarea, [contenteditable]")))) return;
+    if (ev.key === "ArrowLeft") { ev.preventDefault(); nachbar("links"); }
+    else if (ev.key === "ArrowRight") { ev.preventDefault(); nachbar("rechts"); }
+  });
+  var wisch = null;
+  document.addEventListener("touchstart", function (ev) {
+    var b = ev.target.closest && ev.target.closest(".buehne");
+    wisch = b && ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+  }, { passive: true });
+  document.addEventListener("touchend", function (ev) {
+    if (!wisch || !ev.changedTouches.length) return;
+    var dx = ev.changedTouches[0].clientX - wisch.x, dy = ev.changedTouches[0].clientY - wisch.y;
+    wisch = null;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) nachbar(dx < 0 ? "rechts" : "links");
+  }, { passive: true });
   window.addEventListener("popstate", function () {
     if (/^\/lager\/\d+$/.test(location.pathname)) wechseln(location.href, false);
   });
