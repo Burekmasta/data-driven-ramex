@@ -1293,26 +1293,33 @@ table.zp-werte td { border-top: 1px solid var(--hairline); padding: 6px 24px 6px
   .buehne-seite.rechts .neben-regal::after { content: "›"; font-size: 22px; color: var(--text-3); }
 }
 
-/* Extruder-Schema live */
+/* Extruder-Schema live (senkrechter RAM-Extruder) */
 .schema-rahmen { background: var(--bg-alt); border-radius: var(--r-l); padding: 16px 20px 8px; margin: 0 0 24px; }
 .schema-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .schema-status { font-weight: 600; font-size: 15px; }
-.schema { display: block; width: 100%; height: auto; margin-top: 4px; }
-.schema .s-bett, .schema .s-fuss { fill: var(--hairline); }
+.schema { display: block; width: 100%; height: auto; max-height: 460px; margin: 4px auto 0; }
+.schema .s-bett { fill: var(--hairline); }
 .schema .s-teil { fill: var(--bg); stroke: var(--text-3); stroke-width: 1.2; }
 .schema .s-zylkopf { fill: var(--bg-alt); }
+.schema .s-glas { fill: var(--accent-tint); stroke: var(--text-3); stroke-width: 1.2; }
+.schema .s-schrank { fill: none; stroke: var(--text-3); stroke-width: 1.2; stroke-dasharray: 4 4; }
+.schema .s-teller { fill: var(--bg); stroke: var(--text-3); stroke-width: 1.2; }
+.schema .s-teller-lauf { fill: none; stroke: var(--text-2); stroke-width: 2; stroke-dasharray: 3 9; }
+.schema.laeuft .s-teller-lauf { animation: teller-lauf 3s linear infinite; }
+@keyframes teller-lauf { to { stroke-dashoffset: -48; } }
+.schema .s-leitung { fill: none; stroke: var(--text-3); stroke-width: 1.2; }
+.schema .s-zeiger { stroke: var(--text); stroke-width: 2; stroke-linecap: round; transition: transform .6s var(--ease); }
 .schema .s-kolben rect { fill: var(--text-2); }
-.schema .s-pulver { opacity: .9; }
-.schema .sp-korn { fill: var(--text-3); }
-.schema .s-heiz { fill: var(--text-3); stroke: var(--bg); stroke-width: 2; transition: fill .6s var(--ease); }
-.schema .s-kern { fill: var(--bg); opacity: .55; }
-.schema .s-zone-name { font-size: 13px; fill: var(--text-2); }
-.schema .s-zone-wert { font-size: 22px; font-weight: 600; fill: #fff; font-variant-numeric: tabular-nums; }
-.schema .s-wert { font-size: 17px; font-weight: 600; fill: var(--text); font-variant-numeric: tabular-nums; }
-.schema .s-klein { font-size: 12px; fill: var(--text-2); }
+.schema .sp-grund { fill: var(--bg); } .schema .sp-korn { fill: var(--text-3); }
+.schema .s-heiz { fill: var(--text-3); stroke: var(--bg-alt); stroke-width: 2; transition: fill .6s var(--ease); }
+.schema .s-zone-name { font-size: 15px; fill: var(--text-2); }
+.schema .s-zone-wert { font-size: 20px; font-weight: 600; fill: #fff; font-variant-numeric: tabular-nums; }
+.schema .s-gross { font-size: 28px; font-weight: 600; fill: var(--text); font-variant-numeric: tabular-nums; }
+.schema .s-wert { font-size: 21px; font-weight: 600; fill: var(--text); font-variant-numeric: tabular-nums; }
+.schema .s-klein { font-size: 13px; fill: var(--text-2); }
 .schema .s-rohr { fill: var(--text-3); }
 .schema .s-rohr-lauf { stroke: var(--bg-alt); stroke-width: 2; stroke-dasharray: 6 8; }
 .schema.laeuft .s-rohr-lauf { animation: rohr-lauf 1.2s linear infinite; }
 @keyframes rohr-lauf { to { stroke-dashoffset: -14; } }
-@media (prefers-reduced-motion: reduce) { .schema.laeuft .s-rohr-lauf { animation: none; } }
-@media (max-width: 600px) { .schema-rahmen { padding: 12px 10px 4px; margin: 0 -6px 16px; } .schema .s-zone-wert { font-size: 20px; } }
+@media (prefers-reduced-motion: reduce) { .schema.laeuft .s-rohr-lauf, .schema.laeuft .s-teller-lauf { animation: none; } }
+@media (max-width: 600px) { .schema-rahmen { padding: 12px 10px 4px; margin: 0 -6px 16px; } }

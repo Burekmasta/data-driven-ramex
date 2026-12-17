@@ -1,5 +1,5 @@
-{# Live-Schema eines RAM-Extruders: Hydraulikzylinder, Kolben, Pressrohr mit Pulvertrichter, Werkzeug mit vier
-   Heizzonen, austretendes Rohr. Werte kommen aus dem Live-Abruf (window.extruderSchema). Die Form ist bewusst
+{# Live-Schema eines senkrechten RAM-Extruders: Hydraulikzylinder oben, Glaskasten mit Dosierteller und
+   Pulverbehälter, darunter im Schrank das Pressrohr mit vier Heizbändern, das Rohr tritt unten aus. Werte kommen aus dem Live-Abruf (window.extruderSchema). Die Form ist bewusst
    vereinfacht; Lage und Reihenfolge der Zonen lassen sich an die echte Maschine anpassen. #}
 {% set akt = (p.aktuell if p else {}) or {} %}
 <section class="schema-rahmen" id="extruder-schema" data-url="/api/prozess/{{ a.key | urlencode }}/live?minuten=3" aria-label="Schema {{ a.key }} live">
@@ -7,53 +7,59 @@
     <span class="schema-status" id="schema-status"><span class="b-punkt"></span><span>verbinde …</span></span>
     <span class="sek" id="schema-takt"></span>
   </div>
-  <svg class="schema" viewBox="0 0 1000 230" role="img" aria-labelledby="schema-titel">
+  <svg class="schema senkrecht" viewBox="0 0 760 560" role="img" aria-labelledby="schema-titel">
     <title id="schema-titel">Extruder {{ a.key }}: Heizzonen, Kolbenstellung und Druck</title>
     <defs>
       <pattern id="schema-pulver" width="6" height="6" patternUnits="userSpaceOnUse">
-        <circle cx="1.5" cy="1.5" r="0.9" class="sp-korn"/><circle cx="4.5" cy="4.5" r="0.9" class="sp-korn"/>
+        <rect width="6" height="6" class="sp-grund"/><circle cx="1.5" cy="1.5" r="0.9" class="sp-korn"/><circle cx="4.5" cy="4.5" r="0.9" class="sp-korn"/>
       </pattern>
-      <clipPath id="schema-rohr-clip"><rect x="262" y="96" width="258" height="38"/></clipPath>
+      <clipPath id="schema-rohr-clip"><rect x="306" y="300" width="48" height="196"/></clipPath>
     </defs>
-    {# Maschinenbett #}
-    <rect class="s-bett" x="10" y="176" width="900" height="10" rx="3"/>
-    <rect class="s-fuss" x="60" y="150" width="14" height="26"/><rect class="s-fuss" x="200" y="150" width="14" height="26"/>
-    <rect class="s-fuss" x="380" y="138" width="14" height="38"/><rect class="s-fuss" x="700" y="136" width="14" height="40"/>
-    {# Hydraulikzylinder #}
-    <rect class="s-teil" x="20" y="78" width="214" height="74" rx="8"/>
-    <text class="s-klein" x="127" y="170" text-anchor="middle">Hydraulik</text>
-    {# Pressrohr mit Pulver (Füllung schrumpft mit dem Kolbenweg) #}
-    <rect class="s-teil" x="252" y="88" width="276" height="54" rx="4"/>
+    {# Hydraulikzylinder oben mit Manometer #}
+    <rect class="s-teil" x="296" y="14" width="68" height="150" rx="10"/>
+    <rect class="s-teil s-zylkopf" x="288" y="60" width="84" height="22" rx="6"/>
+    <rect class="s-teil s-zylkopf" x="288" y="128" width="84" height="22" rx="6"/>
+    <circle class="s-teil" cx="250" cy="104" r="22"/><line class="s-zeiger" id="schema-zeiger" x1="250" y1="104" x2="250" y2="88"/>
+    <line class="s-leitung" x1="272" y1="104" x2="296" y2="104"/>
+    <text class="s-klein" x="250" y="146" text-anchor="middle">Hydraulik</text>
+    {# Glaskasten mit Dosierteller #}
+    <rect class="s-glas" x="200" y="170" width="260" height="118" rx="6"/>
+    <ellipse class="s-teller" cx="330" cy="266" rx="100" ry="14"/>
+    <ellipse class="s-teller-lauf" cx="330" cy="266" rx="100" ry="14"/>
+    <text class="s-klein" x="214" y="188">Dosierung</text>
+    {# Pulverbehälter rechts #}
+    <circle class="s-teil" cx="560" cy="212" r="46"/><circle class="s-teil s-zylkopf" cx="560" cy="212" r="14"/>
+    <path class="s-leitung" d="M514 236 C 490 250, 470 258, 432 262"/>
+    <text class="s-klein" x="560" y="278" text-anchor="middle">Pulver</text>
+    {# Schrank unten mit Pressrohr und Heizbändern #}
+    <rect class="s-schrank" x="220" y="292" width="220" height="216" rx="6"/>
+    <rect class="s-teil" x="300" y="292" width="60" height="208" rx="4"/>
     <g clip-path="url(#schema-rohr-clip)">
-      <rect class="s-pulver" id="schema-pulver" x="300" y="96" width="220" height="38" fill="url(#schema-pulver)"/>
+      <rect id="schema-pulver" x="306" y="300" width="48" height="196" fill="url(#schema-pulver)"/>
     </g>
-    {# Trichter #}
-    <path class="s-teil" d="M286 30 h64 l-18 40 v18 h-28 v-18 z"/>
-    <text class="s-klein" x="318" y="22" text-anchor="middle">Pulver</text>
-    {# Kolben: Stange + Kopf, wird per transform verschoben #}
+    {# Kolben: Stange aus dem Zylinder, Kopf fährt ins Pressrohr #}
     <g id="schema-kolben" class="s-kolben">
-      <rect x="130" y="108" width="170" height="14" rx="3"/>
-      <rect x="282" y="98" width="18" height="34" rx="3"/>
+      <rect x="322" y="40" width="16" height="236" rx="3"/>
+      <rect x="306" y="270" width="48" height="16" rx="3"/>
     </g>
-    <rect class="s-teil s-zylkopf" x="106" y="86" width="28" height="58" rx="4"/>
-    {# Druck am Kolbenkopf #}
-    <g id="schema-druck-gruppe">
-      <text class="s-wert" id="schema-druck" x="390" y="168" text-anchor="middle">{% if akt.druck is not none and akt.druck is defined %}{{ "%.0f" | format(akt.druck) }} bar{% else %}– bar{% endif %}</text>
-      <text class="s-klein" x="390" y="184" text-anchor="middle" dy="2">Druck</text>
-    </g>
-    {# Werkzeug mit vier Heizzonen #}
-    {% for k in ["t1", "t2", "t3", "t4"] %}{% set x = 532 + loop.index0 * 92 %}
+    {% for k in ["t1", "t2", "t3", "t4"] %}{% set y = 318 + loop.index0 * 46 %}
     <g class="s-zone" data-zone="{{ k }}" data-t="{{ akt[k] if akt[k] is defined and akt[k] is not none else '' }}">
-      <rect class="s-heiz" x="{{ x }}" y="82" width="86" height="66" rx="6"/>
-      <text class="s-zone-name" x="{{ x + 43 }}" y="70" text-anchor="middle">Zone {{ loop.index }}</text>
-      <text class="s-zone-wert" x="{{ x + 43 }}" y="122" text-anchor="middle">{% if akt[k] is defined and akt[k] is not none %}{{ "%.0f" | format(akt[k]) }}°{% else %}–{% endif %}</text>
+      <rect class="s-heiz" x="286" y="{{ y }}" width="88" height="38" rx="6"/>
+      <text class="s-zone-wert" x="330" y="{{ y + 26 }}" text-anchor="middle">{% if akt[k] is defined and akt[k] is not none %}{{ "%.0f" | format(akt[k]) }}°{% else %}–{% endif %}</text>
+      <line class="s-leitung" x1="374" y1="{{ y + 19 }}" x2="470" y2="{{ y + 19 }}"/>
+      <text class="s-zone-name" x="478" y="{{ y + 24 }}">Zone {{ loop.index }}</text>
     </g>
     {% endfor %}
-    {# austretendes Rohr #}
-    <rect class="s-rohr" x="904" y="104" width="92" height="22" rx="3"/>
-    <line class="s-rohr-lauf" id="schema-rohr-lauf" x1="906" y1="115" x2="996" y2="115"/>
-    <text class="s-klein" x="950" y="150" text-anchor="middle">Rohr</text>
-    <text class="s-klein" id="schema-zyklus" x="127" y="62" text-anchor="middle"></text>
+    {# Rohr tritt unten aus #}
+    <rect class="s-rohr" x="318" y="500" width="24" height="56" rx="3"/>
+    <line class="s-rohr-lauf" x1="330" y1="502" x2="330" y2="556"/>
+    <text class="s-klein" x="352" y="540">Rohr</text>
+    <rect class="s-bett" x="180" y="508" width="300" height="8" rx="3"/>
+    {# Kennwerte rechts oben #}
+    <text class="s-klein" x="620" y="60">Druck</text>
+    <text class="s-gross" id="schema-druck" x="620" y="92">{% if akt.druck is defined and akt.druck is not none %}{{ "%.0f" | format(akt.druck) }} bar{% else %}– bar{% endif %}</text>
+    <text class="s-klein" x="620" y="128">Zyklus</text>
+    <text class="s-wert" id="schema-zyklus" x="620" y="152">–</text>
   </svg>
 </section>
 <script>
@@ -62,7 +68,7 @@
   if (!svg) return;
   var TEXT = { laeuft: "läuft", aufheizen: "heizt auf", abkuehlen: "kühlt ab", bereit: "warm, ohne Druck",
                steht: "steht", unbekannt: "keine Prozessdaten" };
-  var WEG = 222, still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var WEG = 54, still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var zustand = { betrieb: "unbekannt", zyklus: null, start: null, bezug: 0, empfangen: 0, druckAn: false };
 
   function farbe(t) {      // kalt grau -> warm orange -> heiß rot (ein Farbverlauf, Wert steht als Zahl daneben)
@@ -110,14 +116,16 @@
     st.querySelector(".b-punkt").className = "b-punkt b-" + zustand.betrieb;
     st.lastElementChild.textContent = TEXT[zustand.betrieb] || zustand.betrieb;
     svg.classList.toggle("laeuft", zustand.betrieb === "laeuft");
-    document.getElementById("schema-zyklus").textContent = zustand.zyklus ? "Zyklus " + Math.round(zustand.zyklus) + " s" : "";
+    document.getElementById("schema-zyklus").textContent = zustand.zyklus ? Math.round(zustand.zyklus) + " s" : "–";
+    var w = dr === null || dr === undefined ? 0 : Math.max(0, Math.min(1, dr / 400));   // Manometer 0–400 bar
+    document.getElementById("schema-zeiger").setAttribute("transform", "rotate(" + (-120 + 240 * w).toFixed(0) + " 250 104)");
     if (still) bild(Date.now());
   };
 
-  function kolben(x) {
-    document.getElementById("schema-kolben").setAttribute("transform", "translate(" + x.toFixed(1) + " 0)");
+  function kolben(y) {       // senkrecht: der Kopf fährt von oben ins Pressrohr und drückt das Pulver nach unten
+    document.getElementById("schema-kolben").setAttribute("transform", "translate(0 " + y.toFixed(1) + ")");
     var p = document.getElementById("schema-pulver");
-    p.setAttribute("x", (300 + x).toFixed(1)); p.setAttribute("width", Math.max(0, 220 - x).toFixed(1));
+    p.setAttribute("y", (300 + y).toFixed(1)); p.setAttribute("height", Math.max(0, 196 - y).toFixed(1));
   }
   function bild(jetzt) {
     if (zustand.betrieb !== "laeuft") { kolben(0); return; }
