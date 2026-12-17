@@ -99,6 +99,9 @@ quelle = ""
 # fenster_min = 5                # Nachholen in Stücken dieser Länge
 # max_luecke_h = 6               # Lücken höchstens so weit zurück nachholen
 # live_takt_s = 1                # der gerade angezeigte Extruder zusätzlich jede Sekunde (nur solange die Seite offen ist)
+# verzug_s = 20                  # PM-QUALITY trägt Werte teils verspätet ein: so weit zurück nachfragen
+#                                #   (Runde immer, Live alle 15 s). Prüfen mit: ramex prozessdaten --live-test 13
+# live_fehler_pause_s = 15       # Live: Signal nach einem Fehler nur so lange auslassen
 # batch_pruefen_s = 300          # so oft nach einer neuen Charge (Batch) suchen
 # nachladen_h = 1                # beim allerersten Start so weit zurück holen
 # raster_s = 10                  # lokal gespeichertes Raster (Druck = Maximum, sonst Mittelwert)

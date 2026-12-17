@@ -117,6 +117,9 @@ def main(argv: list[str] | None = None) -> int:
     pd_.add_argument("--messen", nargs="?", const="", metavar="EXTRUDER",
                      help="Antwortzeiten von PM-QUALITY und Abstand der Werte messen (Fehlersuche); "
                           "Extruder als Nummer (13), Kürzel (EX13) oder Maschinennummer")
+    pd_.add_argument("--live-test", nargs="?", const="", metavar="EXTRUDER",
+                     help="ein Signal 60 s lang jede Sekunde abfragen: kommen die Werte gleichmäßig oder in Schüben?")
+    pd_.add_argument("--signal", default="t1", help="Signal für --live-test (t1, druck, …)")
     pd_.add_argument("--zuordnung", action="store_true",
                      help="je Maschine: PM-Einheit und aktuelle Charge (wie scan_all_extruders.py)")
 
@@ -204,6 +207,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if args.messen is not None:
             s.messen(args.messen, ausgabe=lambda z: print(z, flush=True))
+            return 0
+        if args.live_test is not None:
+            s.live_test(args.live_test, kanal=args.signal, ausgabe=lambda z: print(z, flush=True))
             return 0
         if args.zuordnung:
             from .pmquality import feld

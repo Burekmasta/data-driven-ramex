@@ -80,7 +80,7 @@ def test_sammler_holt_alle_seiten_und_dann_nur_neues(tmp_path):
     n = len(fake.anfragen)
     s.einmal(JETZT + dt.timedelta(minutes=2))
     neu = fake.anfragen[n:]
-    assert all(_iso(u.params["From"]) >= JETZT - dt.timedelta(seconds=10)
+    assert all(_iso(u.params["From"]) >= JETZT - dt.timedelta(seconds=e.verzug_s)   # Nachlese für Verspätete
                for u in neu if "From" in u.params)
     # Druck: Maximum je 10-s-Feld, Temperatur: Mittelwert
     v = PmQualityQuelle(e).verlauf("17469", (JETZT - dt.timedelta(minutes=5)).astimezone().replace(tzinfo=None),
@@ -382,3 +382,122 @@ def test_ruhige_signale_werden_selten_und_im_hintergrund_geprueft(tmp_path):
     s.einmal(jetzt + dt.timedelta(seconds=20))
     assert any("/11/" in u.path for u in fake.anfragen[vorher:])
     s.stoppen()
+
+
+class DatenPm(FakePm):
+    """Wie FakePm, aber mit festen Werten je Datenpunkt – Werte lassen sich nachträglich eintragen."""
+
+    def __init__(self):
+        super().__init__()
+        self.werte: dict[int, list[tuple[dt.datetime, float]]] = {11: [], 12: [], 13: [], 14: []}
+        self.fehler: set[int] = set()
+
+    def __call__(self, req):
+        if "From" not in req.url.params:
+            return super().__call__(req)
+        self.anfragen.append(req.url)
+        punkt = int(req.url.path.split("/")[-2])
+        if punkt in self.fehler:
+            return httpx.Response(500, text="Serverfehler")
+        von, bis = _iso(req.url.params["From"]), _iso(req.url.params["To"])
+        w = [{"timestamp": t.isoformat().replace("+00:00", "Z"), "value": str(x)}
+             for t, x in sorted(self.werte[punkt]) if von <= t <= bis]
+        seite, groesse = int(req.url.params["PageNumber"]), int(req.url.params["PageSize"])
+        return httpx.Response(200, json=w[(seite - 1) * groesse: seite * groesse])
+
+
+def _froms(fake, punkt):
+    return [_iso(u.params["From"]) for u in fake.anfragen if "From" in u.params and f"/datapoints/{punkt}/" in u.path]
+
+
+def test_live_holt_nur_neues_und_spaeter_verspaetete_werte(tmp_path):
+    fake = DatenPm()
+    e, s = _sammler(tmp_path, fake, verzug_s=20)
+    jetzt = dt.datetime.now(UTC).replace(microsecond=0)
+    fake.werte[12] = [(jetzt - dt.timedelta(seconds=i), 350.0 + i) for i in range(30, 0, -1)]
+    s._kanal("17469", "B42", "t1", 12, jetzt)                              # Runde
+    letzte = s.speicher.stand("17469", "t1")["letzte_zeit"]
+    assert letzte == (jetzt - dt.timedelta(seconds=1)).timestamp()
+    s._kanal("17469", "B42", "t1", 12, jetzt + dt.timedelta(seconds=1), live=True)   # erster Live-Abruf: Nachlese
+    assert _froms(fake, 12)[-1] == jetzt - dt.timedelta(seconds=20)          # 20 s vor dem letzten Abruf
+    fake.werte[12].append((jetzt + dt.timedelta(seconds=1), 999.0))
+    s._kanal("17469", "B42", "t1", 12, jetzt + dt.timedelta(seconds=2), live=True)   # danach: nur ab letztem Wert
+    assert _froms(fake, 12)[-1] >= jetzt - dt.timedelta(seconds=1)
+    assert s.speicher.stand("17469", "t1")["letzte_zeit"] == (jetzt + dt.timedelta(seconds=1)).timestamp()
+    # PM-QUALITY trägt einen älteren Wert verspätet ein: der schnelle Abruf sieht ihn nicht, die Nachlese schon
+    spaet = jetzt - dt.timedelta(seconds=5, milliseconds=500)
+    fake.werte[12].append((spaet, 123.0))
+    s._kanal("17469", "B42", "t1", 12, jetzt + dt.timedelta(seconds=3), live=True)
+    roh = dict(s.speicher.lesen("17469", 0, 2e10, roh=True)["t1"])
+    assert spaet.timestamp() not in roh
+    s._nachlese.clear()
+    s._kanal("17469", "B42", "t1", 12, jetzt + dt.timedelta(seconds=4), live=True)
+    roh = dict(s.speicher.lesen("17469", 0, 2e10, roh=True)["t1"])
+    assert roh[spaet.timestamp()] == 123.0
+
+
+def test_rasterfeld_aus_allen_rohwerten(tmp_path):
+    sp = Speicher(tmp_path / "pm.sqlite3")
+    t0 = 1_800_000_000.0
+    for t, w in ((t0, 5.0), (t0 + 3, 9.0), (t0 + 6, 2.0)):               # einzeln geholt, wie Live
+        sp.schreiben("M", "druck", 10, [(t, w)])
+        sp.schreiben("M", "t1", 10, [(t, w * 10)])
+    werte = sp.lesen("M", 0, 2e10)
+    assert werte["druck"] == [(t0, 9.0)]                                  # Maximum über alle drei
+    assert len(werte["t1"]) == 1 and abs(werte["t1"][0][1] - 160 / 3 * 10 / 10) < 1e-9   # Mittel über alle drei
+
+
+def test_wartende_runde_blockiert_live_nicht_und_runde_laesst_live_extruder_aus(tmp_path):
+    fake = DatenPm()
+    e, s = _sammler(tmp_path, fake)
+    jetzt = dt.datetime.now(UTC)
+    s._wartend.add(("runde", "17469", "t1"))                              # steht noch in der Warteschlange
+    f = s._abfrage("live", "17469", "B42", "t1", 12, jetzt)
+    assert f is not None
+    f.result()
+    s._laeuft.add(("17469", "t1"))                                        # läuft gerade: Live nicht doppelt
+    assert s._abfrage("live", "17469", "B42", "t1", 12, jetzt) is None
+    s._laeuft.clear()
+    s.live_maschinen = lambda: ["17469"]
+    n = len(fake.anfragen)
+    assert s.einmal(jetzt)["17469"] == "live" and len(fake.anfragen) == n
+
+
+def test_live_setzt_nach_fehler_nur_kurz_aus(tmp_path):
+    import time
+    import pytest
+    from ramex.pmquality import PmFehler
+    fake = DatenPm()
+    e, s = _sammler(tmp_path, fake)
+    fake.fehler.add(12)
+    jetzt = dt.datetime.now(UTC)
+    with pytest.raises(PmFehler):
+        s._kanal("17469", "B42", "t1", 12, jetzt, live=True)
+    assert s._live_pause[("17469", "t1")] - time.time() <= e.live_fehler_pause_s
+    assert ("17469", "t1") not in s._pause                                # die Runde fragt weiter
+    with pytest.raises(PmFehler):
+        s._kanal("17469", "B42", "t1", 12, jetzt)
+    assert s._pause[("17469", "t1")] - time.time() > 60                   # Runde: lange Pause wie bisher
+    fake.fehler.clear()
+    s._live_pause.clear()
+    s._kanal("17469", "B42", "t1", 12, jetzt, live=True)
+    assert ("17469", "t1") not in s._pause                                # Live klappt: Runde auch wieder frei
+
+
+def test_live_test_erkennt_verspaetete_werte(tmp_path):
+    fake = DatenPm()
+    e, s = _sammler(tmp_path, fake, verzug_s=20)
+    uhr = [dt.datetime.now(UTC).timestamp()]
+    basis = dt.datetime.fromtimestamp(uhr[0], UTC)
+    fake.werte[12] = [(basis - dt.timedelta(seconds=2), 1.0)]
+
+    def schlafen(x):
+        uhr[0] += max(x, 1.0)
+        if len(fake.anfragen) == 3:                                       # Wert 30 s verspätet eingetragen
+            fake.werte[12].append((basis - dt.timedelta(seconds=30 - 3), 2.0))
+            fake.werte[12].append((basis + dt.timedelta(seconds=2), 3.0))
+    zeilen = []
+    erg = s.live_test("17469", sekunden=6, fenster_s=40, ausgabe=zeilen.append, schlafen=schlafen,
+                      uhr=lambda: uhr[0])
+    assert erg["abrufe"] >= 5 and erg["nachgetragen"] == 1 and erg["nach_max_s"] > 20
+    assert any("bitte erhöhen" in z for z in zeilen)

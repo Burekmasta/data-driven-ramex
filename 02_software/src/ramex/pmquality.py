@@ -81,6 +81,8 @@ class PmEinstellungen:
     pruef_parallel: int = 2                  # gleichzeitige Prüfanfragen auf ruhige Signale (dauern bis ~30 s)
     aktuell_min: float = 1.0                 # je Runde höchstens so weit zurück; Älteres holt der Nachlader
                                              # (PM-QUALITY braucht ~60 ms je Wert: 1 min bei 1 Hz ≈ 4 s)
+    verzug_s: float = 20.0                   # PM-QUALITY trägt Werte teils verspätet ein: so weit zurück erneut fragen
+    live_fehler_pause_s: float = 15.0        # Live: nach einem Fehler nur kurz aussetzen (Runde: fehler_pause_s)
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
     live_nachlauf_s: float = 20.0            # so lange nach dem letzten Seitenabruf weiter live abfragen
     live_stunden: float = 3.0                # Rohwerte lokal so lange aufheben
@@ -123,6 +125,8 @@ class PmEinstellungen:
             ruhe_min=max(0.5, float(d.get("ruhe_min", 5))), ruhe_pruefen_s=max(10, int(d.get("ruhe_pruefen_s", 120))),
             pruef_parallel=max(1, min(8, int(d.get("pruef_parallel", 2)))),
             aktuell_min=max(0.25, float(d.get("aktuell_min", 1))),
+            verzug_s=max(0.0, float(d.get("verzug_s", 20))),
+            live_fehler_pause_s=max(1.0, float(d.get("live_fehler_pause_s", 15))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
             live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
             batch_pruefen_s=max(30, int(d.get("batch_pruefen_s", 300))),
@@ -424,19 +428,21 @@ class Speicher:
         """Rohwerte aufs Raster verdichten und speichern; angeschnittene Rasterfelder werden ersetzt."""
         if not werte:
             return 0
-        felder: dict[int, list[float]] = {}
-        for t, w in sorted(werte):
-            felder.setdefault(int(t // raster_s * raster_s), []).append(w)
-        if kanal in MAX_KANAELE:
-            zeilen = [(maschine, kanal, z, max(ws)) for z, ws in felder.items()]
-        elif kanal in LETZTER_KANAELE:
-            zeilen = [(maschine, kanal, z, ws[-1]) for z, ws in felder.items()]
-        else:
-            zeilen = [(maschine, kanal, z, sum(ws) / len(ws)) for z, ws in felder.items()]
+        felder = sorted({int(t // raster_s * raster_s) for t, _ in werte})
         with self._c() as c:
-            c.executemany("INSERT OR REPLACE INTO wert VALUES (?, ?, ?, ?)", zeilen)
             c.executemany("INSERT OR REPLACE INTO roh VALUES (?, ?, ?, ?)",
                           [(maschine, kanal, t, w) for t, w in werte])
+            # Rasterfeld aus allen Rohwerten des Felds (auch früher geholten) – Abfragen holen nur Neues
+            zeilen = []
+            for z in felder:
+                ws = [w for (w,) in c.execute("SELECT wert FROM roh WHERE maschine = ? AND kanal = ? AND zeit >= ? "
+                                              "AND zeit < ? ORDER BY zeit", (maschine, kanal, z, z + raster_s))
+                      if w is not None]
+                if not ws:
+                    continue
+                w = max(ws) if kanal in MAX_KANAELE else ws[-1] if kanal in LETZTER_KANAELE else sum(ws) / len(ws)
+                zeilen.append((maschine, kanal, z, w))
+            c.executemany("INSERT OR REPLACE INTO wert VALUES (?, ?, ?, ?)", zeilen)
         return len(zeilen)
 
     def stand(self, maschine: str, kanal: str) -> dict[str, Any] | None:
@@ -506,7 +512,11 @@ class Sammler:
         self._sperren: dict[str, threading.Lock] = {}      # je Maschine: Charge/Datenpunkte nur einmal suchen
         self._pause: dict[tuple[str, str], float] = {}     # (Maschine, Kanal) -> nach Serverfehler auslassen bis
         self._ruhig_geprueft: dict[tuple[str, str], float] = {}   # ruhiges Signal -> zuletzt geprüft
-        self._im_flug: set[tuple[str, str]] = set()        # gerade laufende Abfragen (Runde, Live, Prüfung)
+        self._laeuft: set[tuple[str, str]] = set()         # gerade laufende Abfragen (Runde, Live, Prüfung)
+        self._wartend: set[tuple[str, str, str]] = set()   # (Pool, Maschine, Kanal) in der Warteschlange
+        self._live_pause: dict[tuple[str, str], float] = {}
+        self._nachlese: dict[tuple[str, str], float] = {}  # Live: zuletzt verzug_s zurück nachgefragt
+        self.live_maschinen: Callable[[], list[str]] = lambda: []   # gerade live abgefragt (setzt der LiveDienst)
         self._flug_lock = threading.Lock()
         self._pools: dict[str, Any] = {}
         self.aus: set[str] = set()                         # Extruder, bei denen kein Signal aktuelle Werte hat
@@ -590,7 +600,11 @@ class Sammler:
         t0 = time.time()
         ergebnis: dict[str, Any] = {}
         maschinen = list(self._maschinen())
-        vorbereitet = {m: self._pool("runde").submit(self._vorbereiten, m) for m in maschinen}
+        live = set(self.live_maschinen())
+        for m in maschinen:
+            if m in live:
+                ergebnis[m] = "live"          # fragt der LiveDienst schon jede Sekunde ab
+        vorbereitet = {m: self._pool("runde").submit(self._vorbereiten, m) for m in maschinen if m not in live}
         jobs: dict[str, list[Any]] = {}
         pruefen: list[tuple[tuple[int, float], str, str, str, Any, list[tuple[str, Any]]]] = []
         for m, f in vorbereitet.items():
@@ -677,16 +691,27 @@ class Sammler:
             auftraege.append((kanal, ids[0]))
         return batch, auftraege
 
-    def _kanal(self, maschine: str, batch: str, kanal: str, punkt: Any, ende: dt.datetime) -> int:
+    def _kanal(self, maschine: str, batch: str, kanal: str, punkt: Any, ende: dt.datetime, live: bool = False) -> int:
         """Neue Werte eines Kanals – höchstens die letzten aktuell_min Minuten, Älteres wird als Lücke gemerkt."""
-        if self._pause.get((maschine, kanal), 0) > time.time():
+        pausen = self._live_pause if live else self._pause
+        if pausen.get((maschine, kanal), 0) > time.time():
             return 0                                       # Serverfehler vor kurzem: nicht jede Runde wieder warten
         st = self.speicher.stand(maschine, kanal) or {}
         r = self.e.raster_s
-        if st.get("letzte_zeit") or st.get("geholt_bis"):
-            # ab Beginn des Rasterfelds mit dem letzten Wert bzw. bis wohin schon gefragt wurde (auch ohne Werte,
-            # auch nach Chargenwechsel) – so entstehen keine doppelten Lücken
-            start = max(st.get("letzte_zeit") or 0, st.get("geholt_bis") or 0) // r * r
+        letzte, geholt = st.get("letzte_zeit") or 0, st.get("geholt_bis") or 0
+        if geholt:
+            # PM-QUALITY trägt Werte teils verspätet ein: die Runde und alle 15 s auch Live fragen verzug_s vor dem
+            # letzten Abruf noch einmal nach („Nachlese“); dazwischen holt Live nur, was nach dem letzten Wert kam
+            # (wenig Werte = schnelle Antwort). Zeiträume ohne Werte nicht immer wieder abfragen.
+            verzug = min(self.e.verzug_s, self.e.aktuell_min * 60 / 2)
+            if live and time.time() - self._nachlese.get((maschine, kanal), 0) < 15:
+                start = max(letzte, geholt - min(3.0, verzug))
+            else:
+                if live:
+                    self._nachlese[(maschine, kanal)] = time.time()
+                start = geholt - verzug
+        elif letzte:
+            start = letzte
         else:
             start = (ende - dt.timedelta(hours=self.e.nachladen_h)).timestamp()
         start = max(start, (ende - dt.timedelta(hours=self.e.max_luecke_h)).timestamp())
@@ -699,10 +724,12 @@ class Sammler:
         try:
             werte = self._holen(batch, punkt, dt.datetime.fromtimestamp(start, dt.timezone.utc), ende)
         except Exception as ex:
-            self._pause[(maschine, kanal)] = time.time() + self.e.fehler_pause_s
+            pausen[(maschine, kanal)] = time.time() + (self.e.live_fehler_pause_s if live else self.e.fehler_pause_s)
             self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=None, fehler=str(ex)[:120])
             raise
-        self._pause.pop((maschine, kanal), None)
+        pausen.pop((maschine, kanal), None)
+        if live:
+            self._pause.pop((maschine, kanal), None)     # Live klappt wieder: auch die Runde nicht mehr aussetzen
         n = self.speicher.schreiben(maschine, kanal, r, werte)
         self.speicher.setze_stand(maschine, kanal, batch=batch, letzte_zeit=max((t for t, _ in werte), default=None),
                                   geholt_bis=ende.timestamp())
@@ -723,17 +750,28 @@ class Sammler:
         Quere). Kommen Werte, werden die Signale in danach sofort hinterher geholt (ohne darauf zu warten).
         Gibt das Future zurück oder None."""
         schluessel = (maschine, kanal)
+        warte = (art, maschine, kanal)
         with self._flug_lock:
-            if schluessel in self._im_flug:
+            # nur doppelte Einträge im selben Pool vermeiden – eine wartende Abfrage der Runde blockiert Live nicht
+            if warte in self._wartend or (art == "live" and schluessel in self._laeuft):
                 return None
-            self._im_flug.add(schluessel)
+            self._wartend.add(warte)
 
         def lauf() -> int:
+            with self._flug_lock:
+                self._wartend.discard(warte)
+                if schluessel in self._laeuft:
+                    return 0                       # läuft schon (z. B. Live), holt dieselben Werte
+                if art != "live":
+                    st = self.speicher.stand(maschine, kanal) or {}
+                    if (st.get("geholt_bis") or 0) >= ende.timestamp():
+                        return 0                   # inzwischen schon aktueller geholt (Live war schneller)
+                self._laeuft.add(schluessel)
             try:
-                n = self._kanal(maschine, batch, kanal, punkt, ende)
+                n = self._kanal(maschine, batch, kanal, punkt, ende, live=art == "live")
             finally:
                 with self._flug_lock:
-                    self._im_flug.discard(schluessel)
+                    self._laeuft.discard(schluessel)
             if n and danach:
                 log.info("PM-QUALITY %s liefert wieder (%s)", self.hinweise.get(maschine, maschine), kanal)
                 fs = [self._abfrage("runde", maschine, batch, k, p, ende) for k, p in danach]
@@ -747,7 +785,7 @@ class Sammler:
             return self._pool(art).submit(lauf)
         except RuntimeError:                       # Pool beendet (Programmende)
             with self._flug_lock:
-                self._im_flug.discard(schluessel)
+                self._wartend.discard(warte)
             return None
 
     def _letzte(self, maschine: str, kanal: str) -> float | None:
@@ -788,6 +826,72 @@ class Sammler:
     def live(self, maschine: str) -> int:
         """Ein Live-Abruf für einen Extruder (alle Signale parallel)."""
         return self._maschine(maschine, dt.datetime.now(dt.timezone.utc), parallel=True)
+
+    def live_test(self, maschine: str = "", sekunden: float = 60, kanal: str = "t1", fenster_s: float = 40,
+                  ausgabe: Callable[[str], None] | None = None, schlafen: Callable[[float], None] = time.sleep,
+                  uhr: Callable[[], float] = time.time) -> dict[str, Any]:
+        """Fehlersuche Live: ein Signal so oft wie möglich abfragen (immer die letzten fenster_s Sekunden) und
+        zeigen, wann neue Werte auftauchen – liefert PM-QUALITY gleichmäßig oder schubweise und verspätet?"""
+        ausgabe = ausgabe or (lambda z: None)
+        maschine = self.maschine_zu(maschine) if maschine else next(iter(self._maschinen()), "")
+        batch, auftraege = self._vorbereiten(maschine)
+        punkt = dict(auftraege).get(kanal)
+        if punkt is None:
+            kanal, punkt = auftraege[0]
+        ausgabe(f"Live-Test {self.hinweise.get(maschine, maschine)} · Signal {kanal} · {sekunden:.0f} s · "
+                f"je Abruf die letzten {fenster_s:.0f} s")
+        ausgabe("Uhrzeit    Antwort  neu  nachgetragen  jüngster Wert vor")
+        gesehen: set[float] = set()
+        juengster = 0.0
+        abrufe: list[dict[str, Any]] = []
+        ende = uhr() + sekunden
+        while uhr() < ende:
+            t0 = uhr()
+            bis = dt.datetime.fromtimestamp(t0, dt.timezone.utc)
+            try:
+                werte = self.klient.daten(batch, punkt, bis - dt.timedelta(seconds=fenster_s), bis)
+            except Exception as ex:
+                ausgabe(f"{dt.datetime.fromtimestamp(t0):%H:%M:%S}  FEHLER: {str(ex)[:100]}")
+                abrufe.append({"fehler": True, "dauer": uhr() - t0, "neu": 0, "nach": 0, "verzug": None})
+                schlafen(1)
+                continue
+            dauer = uhr() - t0
+            neu = sorted(t for t, _ in werte if t not in gesehen)
+            nach = [t for t in neu if t < juengster]          # kam später als ein jüngerer Wert: nachgetragen
+            nach_s = max((t0 - t for t in nach), default=0.0)
+            gesehen.update(neu)
+            juengster = max([juengster] + neu)
+            verzug = t0 - juengster if juengster else None
+            abrufe.append({"fehler": False, "dauer": dauer, "neu": len(neu), "nach": len(nach), "nach_s": nach_s,
+                           "verzug": verzug})
+            ausgabe(f"{dt.datetime.fromtimestamp(t0):%H:%M:%S}  {dauer:5.2f} s  {len(neu):3d}  "
+                    f"{(f'{len(nach)} (bis {nach_s:.0f} s alt)') if nach else '–':>12}  "
+                    f"{f'{verzug:.1f} s' if verzug is not None else 'keine Werte':>10}")
+            schlafen(max(0.0, 1.0 - (uhr() - t0)))
+        ok = [a for a in abrufe if not a["fehler"]]
+        erg = {"abrufe": len(abrufe), "fehler": len(abrufe) - len(ok),
+               "antwort_s": sum(a["dauer"] for a in ok) / len(ok) if ok else None,
+               "leer": sum(1 for a in ok if not a["neu"]), "nachgetragen": sum(a["nach"] for a in ok),
+               "nach_max_s": max((a.get("nach_s", 0) for a in ok), default=0.0),
+               "verzug_max_s": max((a["verzug"] for a in ok if a["verzug"] is not None), default=None)}
+        ausgabe("")
+        if not ok:
+            ausgabe("Kein Abruf erfolgreich – PM-QUALITY gestört oder Signal falsch.")
+            return erg
+        ausgabe(f"{erg['abrufe']} Abrufe, {erg['fehler']} Fehler, Antwort im Mittel {erg['antwort_s']:.2f} s, "
+                f"{erg['leer']} ohne neuen Wert")
+        if erg["antwort_s"] > 1.5:
+            ausgabe("-> PM-QUALITY antwortet zu langsam für einen Sekundentakt; Werte kommen dann in Schüben.")
+        if erg["nachgetragen"]:
+            ausgabe(f"-> PM-QUALITY trägt Werte verspätet ein (bis {erg['nach_max_s']:.0f} s). RAMEX fragt "
+                    f"{self.e.verzug_s:.0f} s zurück (verzug_s)" + (" – bitte erhöhen." if erg["nach_max_s"] >
+                                                                     self.e.verzug_s else " – reicht."))
+        if erg["verzug_max_s"] is not None and erg["verzug_max_s"] > 10:
+            ausgabe(f"-> Der jüngste Wert war bis {erg['verzug_max_s']:.0f} s alt: PM-QUALITY bekommt die Werte "
+                    "selbst nur schubweise von der Maschine – das kann RAMEX nicht schneller machen.")
+        if erg["fehler"]:
+            ausgabe("-> Fehler bei einzelnen Abrufen: Live setzt danach nur kurz aus (live_fehler_pause_s).")
+        return erg
 
     def messen(self, maschine: str = "", ausgabe: Callable[[str], None] | None = None) -> list[str]:
         """Antwortzeiten und Datenlage bei PM-QUALITY für einen Extruder – zur Fehlersuche, wenn es langsam ist.
@@ -1009,6 +1113,7 @@ class LiveDienst:
         self._threads: dict[str, threading.Thread] = {}
         self._fehler: dict[str, str] = {}
         self._lock = threading.Lock()
+        sammler.live_maschinen = self.aktiv              # die Runde lässt diese Extruder aus
 
     def interesse(self, maschine: str) -> None:
         with self._lock:
@@ -1035,7 +1140,7 @@ class LiveDienst:
             except Exception as ex:
                 self._fehler[maschine] = str(ex)[:160]
                 log.warning("PM-QUALITY live %s: %s", maschine, ex)
-                time.sleep(5)                       # bei Störung nicht im Sekundentakt weiterhämmern
+                time.sleep(2)                       # bei Störung kurz aussetzen (das Signal pausiert live_fehler_pause_s)
             time.sleep(max(0.05, self.s.e.live_takt_s - (time.time() - t0)))
         log.info("PM-QUALITY live beendet: %s", maschine)
 
