@@ -127,7 +127,20 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
             out.append(Marker(jetzt, "faellig", "Neuer Auftrag: Messung jetzt fällig"))
         return out
 
-    def signale_fuer(a: AnlageInfo, jetzt: dt.datetime) -> tuple[Signale, Verlauf, dict[str, Any]] | None:
+    def gruende_alle(von: dt.datetime, bis: dt.datetime) -> dict[str, list[dict[str, Any]]]:
+        """Stillstandsgründe aller Anlagen in einer Abfrage (statt einer je Anlage)."""
+        out: dict[str, list[dict[str, Any]]] = {}
+        if still is None:
+            return out
+        try:
+            for g in still.gruende(None, von, bis):
+                out.setdefault(g["ANLAGE"], []).append(g)
+        except Exception as e:
+            log.warning("Stillstandsgründe: %s", e)
+        return out
+
+    def signale_fuer(a: AnlageInfo, jetzt: dt.datetime, gruende: list[dict[str, Any]] | None = None
+                     ) -> tuple[Signale, Verlauf, dict[str, Any]] | None:
         """Betriebszustand, seit wann, Anlauf, Stabilität – aus 24 h grob und der letzten Stunde fein."""
         if prozess is None or not a.maschinennr:
             return None
@@ -137,7 +150,9 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         except Exception as e:
             log.warning("Prozessdaten %s: %s", a.maschinennr, e)
             return Signale(), Verlauf(), {}
-        sig = signale(grob, fein, jetzt, stillstandsgruende(a, jetzt - dt.timedelta(hours=HISTORIE_H), jetzt))
+        if gruende is None:
+            gruende = stillstandsgruende(a, jetzt - dt.timedelta(hours=HISTORIE_H), jetzt)
+        sig = signale(grob, fein, jetzt, gruende)
         return sig, grob, aktuelle_werte(fein)
 
     def kachelbild(sig: Signale, jetzt: dt.datetime) -> tuple[Markup, float | None]:
@@ -157,7 +172,8 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
     def daten(bereich: dict[str, Any]) -> dict[str, Any]:
         anlagen: list[AnlageInfo] = bereich["anlagen"]
         jetzt = dt.datetime.now()
-        proz = {a.key: signale_fuer(a, jetzt) for a in anlagen}
+        gr = gruende_alle(jetzt - dt.timedelta(hours=HISTORIE_H), jetzt)
+        proz = {a.key: signale_fuer(a, jetzt, gr.get(a.key, [])) for a in anlagen}
         auto = {a.maschinennr: p[0].stillstand for a in anlagen if (p := proz[a.key]) and a.maschinennr
                 and p[0].betrieb is not Betrieb.UNBEKANNT} if prozess is not None else None
         hs = hallenstatus(lk, bereich["lk_abteilung"], [a.maschinennr for a in anlagen], stamm.intervalle(),

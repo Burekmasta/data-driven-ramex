@@ -211,6 +211,8 @@ class LagerRepo:
     def __init__(self, engine: Engine):
         self.engine = engine
         self._fehlend: set[tuple[str, str]] | None = None
+        self._ohne_probe: dict[tuple[str, str, str, str], float] = {}   # zuletzt vergeblich gesucht
+        self._probe_stand: tuple[Any, ...] = ()
 
     def init_tabellen(self) -> None:
         metadata.create_all(self.engine, tables=LAGER_TABELLEN)
@@ -346,11 +348,25 @@ class LagerRepo:
 
     def _nachtragen(self, c: Connection, rows: list[Any]) -> list[Any]:
         """Buchungen ohne Probe: inzwischen angelegte Probe (gleiche Charge/Auftrag) nachträglich zuordnen."""
-        neu = []
+        import time
+        neu, gefunden = [], {}
+        if any(not r["PROBEID"] and r["ORT"] in IM_LAGER and (r["CHARGE"] or r["AUFTRAG"]) for r in rows):
+            # neue oder geänderte Proben seit dem letzten vergeblichen Suchen? Dann alles neu suchen
+            stand = tuple(c.execute(sa.select(sa.func.count(), sa.func.max(RX_PROBE.c.ERSTELLT_AM))).first() or ())
+            if stand != self._probe_stand:
+                self._ohne_probe.clear()
+                self._probe_stand = stand
         for r in rows:
             if not r["PROBEID"] and r["ORT"] in IM_LAGER and (r["CHARGE"] or r["AUFTRAG"]):
-                pid = self._probe_finden(c, r["ANLAGE"] or "", r["CHARGE"] or "", r["AUFTRAG"] or "",
-                                         r["TEILENUMMER"] or "")
+                k = (r["ANLAGE"] or "", r["CHARGE"] or "", r["AUFTRAG"] or "", r["TEILENUMMER"] or "")
+                if k not in gefunden:      # gleiche Charge mehrfach im Lager: nur einmal suchen, Fehlschlag 1 min merken
+                    gefunden[k] = None if time.monotonic() - self._ohne_probe.get(k, -1e9) < 60 \
+                        else self._probe_finden(c, *k)
+                    if gefunden[k] is None:
+                        self._ohne_probe.setdefault(k, time.monotonic())
+                    else:
+                        self._ohne_probe.pop(k, None)
+                pid = gefunden[k]
                 if pid:
                     c.execute(RX_LAGER_BUCHUNG.update().where(RX_LAGER_BUCHUNG.c.ID == r["ID"]).values(PROBEID=pid))
                     r = {**dict(r), "PROBEID": pid}

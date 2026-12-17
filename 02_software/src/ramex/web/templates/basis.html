@@ -15,6 +15,14 @@
   <title>{% block titel %}Proben{% endblock %} · RAMEX</title>
   <link rel="stylesheet" href="/static/style.css?v={{ css_version }}">
   <script src="/static/auswahl.js?v={{ css_version }}" defer></script>
+  {# Seite schon laden, während die Maus auf dem Link ruht (Edge/Chrome) – der Klick öffnet sie dann sofort #}
+  <script type="speculationrules">
+  {"prefetch": [{"where": {"and": [{"href_matches": "/*"},
+      {"not": {"href_matches": "/api/*"}}, {"not": {"href_matches": "/static/*"}},
+      {"not": {"href_matches": "/anmelden*"}}, {"not": {"href_matches": "*.csv"}},
+      {"not": {"selector_matches": "[download], [data-kein-vorladen]"}}]},
+    "eagerness": "moderate"}]}
+  </script>
 </head>
 <body>
   <nav class="nav">

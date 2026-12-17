@@ -172,3 +172,25 @@ def test_auftragsseite_zeigt_zwischenpruefung_ohne_laborwerte(cfg, repo, stamm, 
     assert "Prozessverlauf an der Maschine" in h
     assert 'class="zp-auf" aria-expanded="false"' in h and '<tr class="zp-einzeln" id="zp-1" hidden>' in h
     assert '<span class="zp-wert">4,1</span><span class="zp-wert">4,5</span>' in h and "17.12.2026 09:00" in h
+
+
+def test_seiten_mit_wenigen_abfragen_und_zeitmessung(cfg, repo, stamm, lk):  # noqa: F811
+    """Übers Firmennetz kostet jede Abfrage Zeit: Hallenplan ohne Abfragen je Anlage, Messung im Kopf."""
+    anlagen_mit_position(stamm)
+    c = TestClient(create_app(cfg, repo, stamm, lk, prozess=Simulation({})))
+    bid = stamm.bereiche()[0]["ID"]
+    c.get(f"/halle/{bid}")
+    r = c.get(f"/halle/{bid}")
+    anzahl = int(r.headers["Server-Timing"].split('"')[1].split()[0])
+    assert anzahl <= 25 and "gesamt;dur=" in r.headers["Server-Timing"]
+    assert 'type="speculationrules"' in r.text
+
+
+def test_stammdaten_zwischenspeicher_sieht_aenderungen_sofort(stamm):
+    a = stamm.anlagen()[0]
+    assert stamm.anlage(a.key).name == a.name
+    stamm.setze_anlage_felder(a.key, maschinennr="99999")
+    assert stamm.anlage(a.key).maschinennr == "99999"           # Schreiben leert den Speicher
+    x = stamm.anlage(a.key)
+    x.maschinennr = "nur lokal"
+    assert stamm.anlage(a.key).maschinennr == "99999"           # Kopien – Änderungen bleiben lokal

@@ -12,7 +12,10 @@ Gelöscht wird nichts: Einträge werden deaktiviert, damit alte Proben ihre Anla
 """
 from __future__ import annotations
 
+import copy
 import re
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -227,9 +230,15 @@ def _zahl(v: Any, name: str, typ: type, mn: float, mx: float) -> Any:
 
 
 class StammdatenRepo:
+    CACHE_S = 10.0     # Stammdaten ändern sich selten: so lange aus dem Speicher (spart Abfragen je Seite)
+
     def __init__(self, engine: Engine, label_ordner: Path = Path("labels")):
         self.engine = engine
         self.label_ordner = label_ordner
+        self._cache: dict[Any, tuple[float, Any]] = {}
+        self._cache_lock = threading.Lock()
+        # jede Änderung über diese Verbindung (INSERT/UPDATE/DELETE/ALTER …) leert den Speicher sofort
+        sa.event.listen(engine, "before_cursor_execute", self._bei_anweisung)
         self._fehlende: set[str] | None = None    # später ergänzte Spalten, die in dieser DB (noch) fehlen
         self._fehlende_teil: set[str] | None = None
 
@@ -274,6 +283,26 @@ class StammdatenRepo:
         f = self.fehlende_spalten()
         return {k: v for k, v in werte.items() if k not in f}
 
+    # ------------------------------------------------------------------ Zwischenspeicher
+    def _bei_anweisung(self, conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if self._cache and not str(statement or "").lstrip()[:6].upper() in ("SELECT", "PRAGMA"):
+            self.cache_leeren()
+
+    def cache_leeren(self) -> None:
+        with self._cache_lock:
+            self._cache.clear()
+
+    def _gemerkt(self, schluessel: Any, laden: Any) -> Any:
+        jetzt = time.monotonic()
+        with self._cache_lock:
+            e = self._cache.get(schluessel)
+            if e is not None and jetzt - e[0] < self.CACHE_S:
+                return copy.deepcopy(e[1])
+        wert = laden()
+        with self._cache_lock:
+            self._cache[schluessel] = (jetzt, wert)
+        return copy.deepcopy(wert)
+
     # ------------------------------------------------------------------ Lesen
     def _alle(self, q: sa.Select) -> list[dict[str, Any]]:
         with self.engine.connect() as c:
@@ -284,6 +313,9 @@ class StammdatenRepo:
         return self._alle(q.where(RX_ABTEILUNG.c.AKTIV) if nur_aktiv else q)
 
     def bereiche(self, nur_aktiv: bool = False) -> list[dict[str, Any]]:
+        return self._gemerkt(("bereiche", nur_aktiv), lambda: self._bereiche(nur_aktiv))
+
+    def _bereiche(self, nur_aktiv: bool) -> list[dict[str, Any]]:
         q = (sa.select(RX_BEREICH, RX_ABTEILUNG.c.NAME.label("ABTEILUNG"), RX_DRUCKER.c.NAME.label("DRUCKER"))
              .join_from(RX_BEREICH, RX_ABTEILUNG)
              .outerjoin(RX_DRUCKER, RX_BEREICH.c.DRUCKER_ID == RX_DRUCKER.c.ID)
@@ -296,6 +328,9 @@ class StammdatenRepo:
 
     def intervalle(self) -> dict[str, float]:
         """Messintervall je Teilenummer, Schlüssel normalisiert wie im MAIN_RAM (ohne Leerzeichen, groß)."""
+        return self._gemerkt("intervalle", self._intervalle)
+
+    def _intervalle(self) -> dict[str, float]:
         from .hallenplan import normalisiere_teilenummer
         with self.engine.connect() as c:
             rows = c.execute(sa.select(RX_TEIL.c.TEILENUMMER, RX_TEIL.c.PRUEF_INTERVALL_H)
@@ -319,10 +354,10 @@ class StammdatenRepo:
             r = c.execute(sa.select(*spalten).where(pk == schluessel)).mappings().first()
             return dict(r) if r else None
 
-    def drucker(self, drucker_id: int | None) -> DruckerInfo | None:
+    def drucker(self, drucker_id: int | None, alle: dict[Any, dict[str, Any]] | None = None) -> DruckerInfo | None:
         if drucker_id is None:
             return None
-        d = self.zeile(RX_DRUCKER, drucker_id)
+        d = alle.get(drucker_id) if alle is not None else self.zeile(RX_DRUCKER, drucker_id)
         if d is None or not d["AKTIV"]:
             return None
         ordner = Path(d["ORDNER"]) if d["ORDNER"] else self.label_ordner
@@ -330,10 +365,10 @@ class StammdatenRepo:
             art=d["ART"], host=d["HOST"] or "", port=d["PORT"] or 9100, ordner=ordner,
             breite_mm=d["BREITE_MM"], hoehe_mm=d["HOEHE_MM"], dpi=d["DPI"]), d["STANDORT"] or "")
 
-    def _anlage_info(self, a: dict[str, Any]) -> AnlageInfo:
-        drucker, quelle = self.drucker(a["DRUCKER_ID"]), "Anlage"
+    def _anlage_info(self, a: dict[str, Any], drucker_alle: dict[Any, dict[str, Any]] | None = None) -> AnlageInfo:
+        drucker, quelle = self.drucker(a["DRUCKER_ID"], drucker_alle), "Anlage"
         if drucker is None:
-            drucker, quelle = self.drucker(a["BEREICH_DRUCKER_ID"]), "Bereich"
+            drucker, quelle = self.drucker(a["BEREICH_DRUCKER_ID"], drucker_alle), "Bereich"
         return AnlageInfo(
             key=a["KEY"], name=a["NAME"], bereich_id=a["BEREICH_ID"], bereich=a["BEREICH"],
             abteilung=a["ABTEILUNG"], maschinennr=a["MASCHINENNR"] or "",
@@ -356,17 +391,17 @@ class StammdatenRepo:
                 .join_from(RX_ANLAGE, RX_BEREICH).join(RX_ABTEILUNG)
                 .order_by(RX_ABTEILUNG.c.NAME, RX_BEREICH.c.NAME, RX_ANLAGE.c.NAME))
 
+    def _alle_anlagen(self) -> list[tuple[AnlageInfo, bool]]:
+        """Alle Anlagen mit Drucker (eine Abfrage für die Drucker statt zwei je Anlage), mit „aktiv inkl. Eltern“."""
+        drucker = {d["ID"]: d for d in self._alle(sa.select(RX_DRUCKER))}
+        return [(self._anlage_info(a, drucker), bool(a["AKTIV"] and a["ELTERN_AKTIV"]))
+                for a in self._alle(self._anlagen_query())]
+
     def anlagen(self, nur_aktiv: bool = False) -> list[AnlageInfo]:
-        out = []
-        for a in self._alle(self._anlagen_query()):
-            if nur_aktiv and not (a["AKTIV"] and a["ELTERN_AKTIV"]):
-                continue
-            out.append(self._anlage_info(a))
-        return out
+        return [a for a, aktiv in self._gemerkt("anlagen", self._alle_anlagen) if aktiv or not nur_aktiv]
 
     def anlage(self, key: str) -> AnlageInfo | None:
-        rows = self._alle(self._anlagen_query().where(RX_ANLAGE.c.KEY == key))
-        return self._anlage_info(rows[0]) if rows else None
+        return next((a for a, _ in self._gemerkt("anlagen", self._alle_anlagen) if a.key == key), None)
 
     # ------------------------------------------------------------------ Schreiben
     def _speichern(self, tabelle: sa.Table, schluessel: Any, werte: dict[str, Any]) -> tuple[Any, bool]:

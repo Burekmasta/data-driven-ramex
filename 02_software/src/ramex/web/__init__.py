@@ -120,6 +120,8 @@ def create_app(cfg: Konfig, repo: Repository, stamm: StammdatenRepo,
         prozess = quelle_aus_konfig(cfg.prozessdaten_quelle, einstellungen=cfg.prozessdaten, basis=cfg.basis)
     app = FastAPI(title="RAMEX Probenverwaltung", docs_url="/api/docs", redoc_url=None)
     app.mount("/static", StaticFiles(directory=HIER / "static"), name="static")
+    from .zeitmessung import einrichten as zeitmessung_einrichten
+    zeitmessung_einrichten(app)
     tpl = Jinja2Templates(directory=HIER / "templates")
     tpl.env.globals.update(status_text=lambda s: STATUS_TEXT.get(s or "", s or ""),
                            status_klasse=lambda s: STATUS_KLASSE.get(s or "", "neutral"))
