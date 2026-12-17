@@ -185,12 +185,10 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
                            "meter": sum(f.meter for f in belegt), "belegt": len(belegt), "faecher_n": len(fx),
                            "nio": sum(1 for f in belegt if f.status == "nio"),
                            "offen": sum(1 for f in belegt if f.status in ("ausstehend", "ohne"))})
-        # Bühne: gewähltes Regal in der Mitte, die übrigen reihum links und rechts daneben (wie ein Karussell)
+        # Bühne: Regale in fester Reihenfolge nebeneinander, das gewählte groß, die davor links, die danach rechts
         i = next((n for n, x in enumerate(regale) if x["fokus"]), 0)
-        n = len(regale)
-        links_n = (n - 1) // 2
-        links = [{**regale[(i - k) % n], "abstand": k} for k in range(links_n, 0, -1)] if n > 1 else []
-        rechts = [{**regale[(i + k) % n], "abstand": k} for k in range(1, n - links_n)] if n > 1 else []
+        links = [{**x, "abstand": i - n} for n, x in enumerate(regale[:i])]
+        rechts = [{**x, "abstand": n + 1} for n, x in enumerate(regale[i + 1:])]
         return seite(request, "lager.html", lg=lg, geo=geometrie(lg), faecher=faecher, k=k, reihen=reihen,
                      ring=ring, schichten=SCHICHTEN, regale=regale, links=links, rechts=rechts, schicht_jetzt=schicht_von(dt.datetime.now()),
                      teil_laengen=teil_laengen,

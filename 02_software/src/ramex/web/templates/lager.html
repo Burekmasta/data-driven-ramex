@@ -82,13 +82,13 @@
       {% for rh in reihen if rh.stueck %}<button type="button" class="sekundaer" data-reihe="{{ rh.nr }}">Reihe {{ rh.nr }}{% if rh.teil %} · {{ rh.teil }}{% endif %}</button>{% endfor %}
     </div>
     <div class="buehne{{ ' mit-nachbarn' if links or rechts }}">
-      {% if links %}<div class="buehne-seite links">{% for x in links %}{{ neben(x, "links") }}{% endfor %}</div>{% endif %}
+      {% if links or rechts %}<div class="buehne-seite links">{% for x in links %}{{ neben(x, "links") }}{% endfor %}</div>{% endif %}
       <div class="wabe-rahmen" style="view-transition-name: regal-{{ lg.ID }}">
         {% if links or rechts %}<p class="buehne-titel">{{ lg.NAME }}</p>{% endif %}
         {{ wabe(true) }}
         {{ wabe(false) }}
       </div>
-      {% if rechts %}<div class="buehne-seite rechts">{% for x in rechts %}{{ neben(x, "rechts") }}{% endfor %}</div>{% endif %}
+      {% if links or rechts %}<div class="buehne-seite rechts">{% for x in rechts %}{{ neben(x, "rechts") }}{% endfor %}</div>{% endif %}
     </div>
     <div class="lager-unten">
       {% set ws = "nio" if k.wagen | selectattr("status", "equalto", "nio") | list else ("ausstehend" if k.wagen | rejectattr("status", "equalto", "io") | list else "io") %}
