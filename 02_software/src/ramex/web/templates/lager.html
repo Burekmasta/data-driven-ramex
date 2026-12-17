@@ -31,14 +31,38 @@
   {% for x in geo.fuss %}<text class="w-fuss" x="{{ x.x }}" y="{{ geo.fuss_y }}" text-anchor="middle">{{ x.text }}</text>{% endfor %}
 </svg>
 {% endmacro %}
+{% macro mini(x) %}
+<svg class="mini-wabe" viewBox="0 0 {{ x.geo.breite }} {{ x.geo.hoehe - 1.3 }}" aria-hidden="true" focusable="false">
+  {% for (rr, ss), f in x.faecher.items() %}{% set p = x.geo.punkte[(rr, ss)] %}{% set dr = x.geo.drittel.get((rr, ss)) %}
+  {% if dr and f.buchungen %}{% set js = f.je_schicht %}
+  <circle class="m-fach s-leer" cx="{{ p[0] }}" cy="{{ p[1] }}" r="0.92"/>
+  {% for t in dr %}{% if js[t.k].stueck %}<path d="{{ t.d }}" class="m-drittel s-{{ js[t.k].status }}"/>{% endif %}{% endfor %}
+  {% else %}<circle class="m-fach s-{{ f.status if f.buchungen else 'leer' }}" cx="{{ p[0] }}" cy="{{ p[1] }}" r="0.92"/>{% endif %}
+  {% endfor %}
+</svg>
+{% endmacro %}
 {% block inhalt %}
+<div id="lager-inhalt" data-lager="{{ lg.ID }}">
+{% if regale | length > 1 %}
+<nav class="regal-leiste" aria-label="Regale">
+  {% for x in regale %}
+  <a href="/lager/{{ x.id }}" class="regal-karte{{ ' fokus' if x.fokus }}" data-lager="{{ x.id }}"{% if x.fokus %} aria-current="page"{% endif %}
+     style="view-transition-name: regal-karte-{{ x.id }}">
+    <span class="rk-bild"{% if not x.fokus %} style="view-transition-name: regal-{{ x.id }}"{% endif %}>{{ mini(x) }}</span>
+    <span class="rk-text"><b>{{ x.name }}</b>
+      <span class="sek">{{ x.belegt }}/{{ x.faecher_n }} Fächer · {{ x.stueck }} Stk · {{ "%.0f" | format(x.meter) }} m</span>
+      {% if x.nio or x.offen %}<span class="rk-status">{% if x.nio %}<span><i class="l-punkt s-nio"></i>{{ x.nio }} gesperrt</span>{% endif %}{% if x.offen %}<span><i class="l-punkt s-ausstehend"></i>{{ x.offen }} offen</span>{% endif %}</span>{% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</nav>
+{% endif %}
 <div class="mess-kopf">
   <div>
     <h1>{{ lg.NAME }}</h1>
     <p class="sek">{{ lg.REIHEN }} Reihen × {{ lg.FAECHER }} Fächer{% if geo.drittel %}, Fächer mit Ring je Schicht geteilt (links Früh, Mitte Spät, rechts Nacht){% endif %}. Fach antippen zum Einlagern, Umlagern oder Entnehmen; „Mehrere auswählen“ zum Abliefern.</p>
   </div>
   <div class="leiste" style="margin:0">
-    {% for x in lager_liste if x.ID != lg.ID %}<a class="knopf sekundaer" href="/lager/{{ x.ID }}">{{ x.NAME }}</a>{% endfor %}
     <a class="knopf sekundaer" href="/lager/{{ lg.ID }}/einrichten">Einrichten</a>
   </div>
 </div>
@@ -62,7 +86,7 @@
     <div class="reihen-auswahl" id="reihen-auswahl" hidden>
       {% for rh in reihen if rh.stueck %}<button type="button" class="sekundaer" data-reihe="{{ rh.nr }}">Reihe {{ rh.nr }}{% if rh.teil %} · {{ rh.teil }}{% endif %}</button>{% endfor %}
     </div>
-    <div class="wabe-rahmen">
+    <div class="wabe-rahmen" style="view-transition-name: regal-{{ lg.ID }}">
       {{ wabe(true) }}
       {{ wabe(false) }}
     </div>
@@ -198,8 +222,10 @@
 </table>
 </div>
 {% endif %}
+<script id="l-teil-laengen" type="application/json">{{ teil_laengen | tojson }}</script>
+</div>
 <script>
-(function () {
+function lagerAuswahl() {
   var plan = document.getElementById("lager-plan"), leiste = document.getElementById("abliefer-leiste");
   if (!plan || !leiste) return;
   var gewaehlt = {};
@@ -261,11 +287,8 @@
     elemente(f).forEach(function (x) { x.classList.toggle("markiert", an); });
     zeigen();
   });
-})();
-</script>
-<script id="l-teil-laengen" type="application/json">{{ teil_laengen | tojson }}</script>
-<script>
-(function () {   // Stangenlänge je Teil vorschlagen (eingetragen oder aus den Werkzeugmaßen)
+}
+function lagerLaengen() {   // Stangenlänge je Teil vorschlagen (eingetragen oder aus den Werkzeugmaßen)
   var daten = JSON.parse(document.getElementById("l-teil-laengen").textContent || "{}");
   var teil = document.getElementById("l-teil"), laenge = document.getElementById("l-laenge"), info = document.getElementById("l-laenge-info");
   if (!teil || !laenge) return;
@@ -282,6 +305,50 @@
     }
   }
   teil.addEventListener("change", vorschlag); teil.addEventListener("input", vorschlag); vorschlag();
+}
+(function () {
+  lagerAuswahl(); lagerLaengen();
+  // Regal wechseln oder Fach wählen ohne Neuladen; beim Regalwechsel wächst das kleine Regal in den Fokus
+  var laeuft = false;
+  function wechseln(url, merken) {
+    if (laeuft) return;
+    laeuft = true;
+    var alt = document.getElementById("lager-inhalt"), altId = alt && alt.dataset.lager;
+    fetch(url, { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html"), neu = doc.getElementById("lager-inhalt");
+        if (!neu) { location.href = url; return; }
+        var anderes = neu.dataset.lager !== altId, y = window.scrollY;
+        function tauschen() {
+          document.getElementById("lager-inhalt").replaceWith(neu);
+          document.title = doc.title;
+          if (merken) history.pushState(null, "", url);
+          lagerAuswahl(); lagerLaengen();
+          if (anderes) window.scrollTo(0, Math.min(y, document.querySelector(".regal-leiste") ? document.querySelector(".regal-leiste").offsetTop : 0));
+          else if (url.indexOf("#fach") >= 0 && window.innerWidth <= 1000) document.getElementById("fach").scrollIntoView({ behavior: "smooth" });
+          else window.scrollTo(0, y);
+        }
+        var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (anderes && document.startViewTransition && !still) document.startViewTransition(tauschen);
+        else tauschen();
+      })
+      .catch(function () { location.href = url; })
+      .then(function () { laeuft = false; });
+  }
+  document.addEventListener("click", function (ev) {
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    var a = ev.target.closest && ev.target.closest("#lager-inhalt a[href]");
+    if (!a) return;
+    var u = new URL(a.getAttribute("href"), location.href);
+    if (u.origin !== location.origin || !/^\/lager\/\d+$/.test(u.pathname)) return;   // Einrichten u. Ä. normal öffnen
+    var plan = document.getElementById("lager-plan");
+    if (plan && plan.classList.contains("auswahl-modus") && a.closest("#lager-plan")) return;
+    ev.preventDefault();
+    wechseln(u.pathname + u.search + u.hash, true);
+  });
+  window.addEventListener("popstate", function () {
+    if (/^\/lager\/\d+$/.test(location.pathname)) wechseln(location.href, false);
+  });
 })();
 </script>
 {% endblock %}

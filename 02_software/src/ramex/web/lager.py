@@ -170,8 +170,23 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
             teil_laengen[t["TEILENUMMER"]] = {"laenge": l, "quelle": q}
         ring = isinstance(gewaehlt, tuple) and gewaehlt in faecher and faecher[gewaehlt].schichten
         werte.setdefault("schicht", "")
+        # alle Regale klein darüber (das gewählte im Fokus) – Belegung je Fach live, zum Umschalten
+        regale = []
+        for x in lager.lager_liste():
+            if x["ID"] == lager_id:
+                lx, fx = lg, faecher
+            else:
+                lx, fx = lager.lager(x["ID"]), lager.faecher(x["ID"])
+                if lx is None:
+                    continue
+            belegt = [f for f in fx.values() if f.buchungen]
+            regale.append({"id": x["ID"], "name": x["NAME"], "geo": geometrie(lx), "faecher": fx,
+                           "fokus": x["ID"] == lager_id, "stueck": sum(f.stueck for f in belegt),
+                           "meter": sum(f.meter for f in belegt), "belegt": len(belegt), "faecher_n": len(fx),
+                           "nio": sum(1 for f in belegt if f.status == "nio"),
+                           "offen": sum(1 for f in belegt if f.status in ("ausstehend", "ohne"))})
         return seite(request, "lager.html", lg=lg, geo=geometrie(lg), faecher=faecher, k=k, reihen=reihen,
-                     ring=ring, schichten=SCHICHTEN, schicht_jetzt=schicht_von(dt.datetime.now()),
+                     ring=ring, schichten=SCHICHTEN, regale=regale, schicht_jetzt=schicht_von(dt.datetime.now()),
                      teil_laengen=teil_laengen,
                      gewaehlt=gewaehlt, inhalt=inhalt, werte=werte, fehler=fehler,
                      anlagen=stamm.anlagen(nur_aktiv=True), status_text=STATUS_TEXT,

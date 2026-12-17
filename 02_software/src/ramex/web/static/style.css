@@ -1251,3 +1251,29 @@ table.zp-werte th { font-size: 13px; font-weight: 400; color: var(--text-2); tex
 table.zp-werte td { border-top: 1px solid var(--hairline); padding: 6px 24px 6px 0; }
 .zp-wert + .zp-wert::before { content: " · "; color: var(--text-3); }
 @media (prefers-reduced-motion: reduce) { .zp-pfeil { transition: none; } }
+
+/* Lager: alle Regale klein, eins im Fokus */
+.regal-leiste { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 0 0 24px; }
+.regal-karte { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: var(--r-m);
+  background: var(--bg-alt); color: var(--text); border: 2px solid transparent; min-height: 72px;
+  transition: border-color .2s var(--ease), transform .2s var(--ease); }
+.regal-karte:hover { text-decoration: none; border-color: var(--text-3); }
+.regal-karte:focus-visible { outline: 3px solid var(--accent-tint); outline-offset: 2px; }
+.regal-karte.fokus { border-color: var(--accent); }
+.regal-karte.fokus .rk-bild { opacity: .55; }
+.rk-bild { flex: 0 0 auto; display: block; width: 76px; }
+.mini-wabe { display: block; width: 100%; height: auto; max-height: 64px; }
+.m-fach { fill: var(--l-leer); stroke: var(--l-rand); stroke-width: .1; }
+.m-fach.s-ausstehend, .m-drittel.s-ausstehend { fill: var(--l-aus); stroke: none; }
+.m-fach.s-nio, .m-drittel.s-nio { fill: var(--l-nio); stroke: none; }
+.m-fach.s-io, .m-drittel.s-io { fill: var(--l-io); stroke: none; }
+.m-fach.s-ohne, .m-drittel.s-ohne { fill: var(--l-ohne); stroke: none; }
+.rk-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 15px; }
+.rk-text .sek { font-size: 13px; font-variant-numeric: tabular-nums; }
+.rk-status { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 13px; color: var(--text-2); }
+::view-transition-group(*) { animation-duration: .35s; animation-timing-function: cubic-bezier(.25,.1,.25,1); }
+@media (max-width: 700px) {
+  .regal-leiste { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px 16px; padding: 0 16px 4px; }
+  .regal-karte { flex: 0 0 auto; scroll-snap-align: start; }
+  .rk-bild { width: 56px; }
+}
