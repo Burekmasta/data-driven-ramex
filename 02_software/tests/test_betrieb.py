@@ -112,3 +112,39 @@ def test_detailseite_zeitraum_auftrag_und_zoom(cfg, repo, stamm, lk):  # noqa: F
     assert "keine Daten gefunden" in c.get(f"/halle/{bid}?anlage=EX1&auftrag=nix").text
     api = c.get(f"/api/halle/{bid}").json()["anlagen"]
     assert {x["key"]: x["betrieb"] for x in api}["EX4"] == "steht"
+
+
+def test_marker_anklicken_zeigt_messwerte_und_probe(cfg, repo, stamm, lk):  # noqa: F811
+    """Messung/Probe im Prozessverlauf anklicken: Fenster mit Messwerten bzw. Prüfungen, Link zur Proben-ID."""
+    import types
+    from ramex.proben import probe_anlegen
+    anlagen_mit_position(stamm)
+    m = lk.auftrag_messungen("A2")[0]
+    nr = stamm.anlage("EX1").maschinennr
+
+    class Mw:
+        def nach_auftrag(self, auftrag):
+            basis = {"Auftrag": auftrag, "Maschine": nr, "Teilenummer": "70789518", "Messreihe": 3}
+            return [{**basis, "SAP_Merkmal": "10", "Messwert": "4,1", "Datum": m.datum},
+                    {**basis, "SAP_Merkmal": "10", "Messwert": "4,3", "Datum": m.datum},
+                    {**basis, "SAP_Merkmal": "20", "Messwert": "X", "Datum": m.datum},
+                    {**basis, "SAP_Merkmal": "10", "Messwert": "9,9", "Messreihe": 2,         # frühere Messreihe
+                     "Datum": m.datum - dt.timedelta(minutes=5)},
+                    {**basis, "SAP_Merkmal": "10", "Messwert": "7,7",                         # ganz andere Messung
+                     "Datum": m.datum - dt.timedelta(hours=4)}]
+    c = TestClient(create_app(cfg, repo, stamm, lk, mess=types.SimpleNamespace(mw=Mw()),
+                              prozess=Simulation({})))
+    p = probe_anlegen(cfg, repo, stamm, anlage="EX1", teilenummer="70789518", material="PTFE",
+                      verfahren=cfg.verfahren, charge="C1", auftrag="A2", benutzer="t", drucken=False)
+    pid = p.pid
+    bid = stamm.bereiche()[0]["ID"]
+    d = c.get(f"/halle/{bid}?anlage=EX1&auftrag=A2").text
+    assert 'marker messung_io klickbar' in d or 'marker messung_nio klickbar' in d
+    assert 'data-ref="A2"' in d and 'class="ereignis-link"' in d and 'data-ereignis="/halle/ereignis/EX1"' in d
+    zeit = int(m.datum.timestamp() * 1000)
+    h = c.get("/halle/ereignis/EX1", params={"art": "messung_io", "zeit": zeit, "ref": "A2"}).text
+    assert "Messung" in h and "4,1 · 4,3" in h and "X" in h and "9,9" not in h and "7,7" not in h
+    assert "<html" not in h.lower()                                        # nur der Ausschnitt
+    h = c.get("/halle/ereignis/EX1", params={"art": "probe", "zeit": zeit, "ref": pid}).text
+    assert f'href="/probe/{pid}"' in h and "Zur Probe" in h
+    assert c.get("/halle/ereignis/EX1", params={"art": "probe", "zeit": zeit, "ref": "nix"}).status_code == 404

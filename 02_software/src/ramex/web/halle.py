@@ -17,7 +17,7 @@ from ..auftrag import auftrag_uebersicht
 from ..betrieb import Signale, StillstandRepo, anteile, gruende_zuordnen, abschnitte, signale
 from ..config import Konfig
 from ..db import Repository
-from ..hallenplan import LeistungskennwerteRepo, MaschinenStatus, Zustand, hallenstatus
+from ..hallenplan import LeistungskennwerteRepo, MaschinenStatus, Zustand, _datum, hallenstatus
 from ..kurven import Marker, diagramm, laufanteil, tooltip_daten, zeitstrahl
 from ..prozessdaten import (KANAL_INFO, KANAELE, Betrieb, Prozessdatenquelle, Verlauf, aktuelle_werte, betrieb,
                            verdichten)
@@ -115,9 +115,10 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                jetzt: dt.datetime) -> list[Marker]:
         out = [Marker(m.datum, "messung_nio" if (m.nio or "").upper() == "NIO" else "messung_io",
                       f"Messung {m.datum:%d.%m. %H:%M} · {m.teilenummer} · "
-                      f"{'n.i.O.' if (m.nio or '').upper() == 'NIO' else 'i.O.'}")
+                      f"{'n.i.O.' if (m.nio or '').upper() == 'NIO' else 'i.O.'}", m.auftrag or "")
                for m in verlauf if m.datum]
-        out += [Marker(p["ERSTELLT_AM"], "probe", f"Probe {p['PROBEID']} · {p['ERSTELLT_AM']:%d.%m. %H:%M}")
+        out += [Marker(p["ERSTELLT_AM"], "probe", f"Probe {p['PROBEID']} · {p['ERSTELLT_AM']:%d.%m. %H:%M}"
+                       + (f" · {p['STATUS']}" if p.get("STATUS") else ""), p["PROBEID"])
                 for p in proben if p.get("ERSTELLT_AM")]
         if st and st.faellig_um and st.zustand is not Zustand.STILLSTAND:
             out.append(Marker(st.faellig_um, "faellig", f"Nächste Messung fällig {st.faellig_um:%d.%m. %H:%M} "
@@ -467,6 +468,60 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
     # für die MCP-Schnittstelle: dieselben Berechnungen wie der Hallenplan
     r.dienste = {"plan_bereiche": plan_bereiche, "daten": daten, "aufgaben": aufgaben_der_schicht,  # type: ignore[attr-defined]
                  "messplan": messplan, "messungen": messungen}
+
+    @r.get("/halle/ereignis/{key}")
+    def ereignis(request: Request, key: str, art: str, zeit: int, ref: str = ""):
+        """Details zu einem Marker im Prozessverlauf (als Ausschnitt für das Fenster nach dem Anklicken):
+        Messung -> Messwerte der Zwischenprüfung zu diesem Zeitpunkt; Probe -> Prüfungen und Messwerte."""
+        a = stamm.anlage(key)
+        if a is None:
+            raise HTTPException(404, "Anlage unbekannt")
+        t = dt.datetime.fromtimestamp(zeit / 1000)
+        if art == "probe":
+            p = repo.probe(ref)
+            if p is None:
+                raise HTTPException(404, "Probe nicht gefunden")
+            from ..messwerte import messwerte_probe
+            try:
+                bloecke = messwerte_probe(repo.engine, ref,
+                                          material_spec=repo.material_spec(p.get("MATERIAL") or "",
+                                                                           p.get("VERFAHREN") or cfg.verfahren),
+                                          teil_spec=repo.teil_stamm(p.get("TEILENUMMER") or ""))
+            except Exception as e:
+                log.warning("Messwerte %s nicht lesbar: %s", ref, e)
+                bloecke = []
+            return seite(request, "_ereignis.html", art=art, a=a, zeit=t, probe=p,
+                         pruefungen=repo.pruefauftraege(ref), bloecke=bloecke)
+        # Messung: Messwerte dieses Auftrags an dieser Maschine rund um den Zeitpunkt (eine Messreihe)
+        zeilen: list[dict[str, Any]] = []
+        if mw is not None and ref:
+            try:
+                alle = [m for m in mw.nach_auftrag(ref)
+                        if str(m.get("Maschine") or "").strip() == a.maschinennr and _datum(m.get("Datum"))]
+            except Exception as e:
+                log.warning("Messwerte %s nicht lesbar: %s", ref, e)
+                alle = []
+            nah = [m for m in alle if abs((_datum(m["Datum"]) - t).total_seconds()) <= 20 * 60]
+            if nah:      # die Messreihe, die dem Zeitpunkt am nächsten liegt
+                bester = min(nah, key=lambda m: abs((_datum(m["Datum"]) - t).total_seconds()))
+                reihe = bester.get("Messreihe")
+                zeilen = [m for m in nah if reihe is None or m.get("Messreihe") == reihe]
+        stamm_m: dict[str, Any] = {}
+        teile = sorted({str(m.get("Teilenummer")) for m in zeilen if m.get("Teilenummer")})
+        for tn in teile if spc is not None else []:
+            try:
+                td = spc.teiledaten(tn)
+            except Exception:
+                td = None
+            for m in (td.merkmale if td else []):
+                if m.merkmalsnummer:
+                    stamm_m.setdefault(str(m.merkmalsnummer), m)
+        from ..auftrag import merkmal_statistik
+        merkmale = merkmal_statistik(zeilen, stamm_m)
+        for mm in merkmale:
+            mm["werte"] = [r.get("Messwert") for r in zeilen if str(r.get("SAP_Merkmal") or "–") == mm["nr"]]
+        return seite(request, "_ereignis.html", art=art, a=a, zeit=t, auftrag=ref, merkmale=merkmale,
+                     teile=teile, nio=art == "messung_nio")
 
     @r.get("/api/prozess/{key}/live")
     def api_live(key: str, minuten: float = 5):

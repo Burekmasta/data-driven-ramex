@@ -22,6 +22,7 @@ class Marker:
     zeit: dt.datetime
     art: str          # "messung_io" | "messung_nio" | "probe" | "faellig"
     text: str
+    ref: str = ""     # Messung: Auftrag, Probe: Proben-ID – für die Details beim Anklicken
 
 
 @dataclass(frozen=True)
@@ -190,8 +191,14 @@ def diagramm(v: Verlauf, von: dt.datetime, bis: dt.datetime, jetzt: dt.datetime,
         if mk.art != "faellig" and not (von <= mk.zeit <= bis) or mk.zeit > bis:
             continue
         xm = x(max(mk.zeit, von))     # überfällig vor Fensterbeginn: am linken Rand
-        o.append(f'<g class="marker {mk.art}"{dt_attr(max(mk.zeit, von), xm)}><title>{escape(mk.text)}</title>'
-                 f'<line x1="{xm:.1f}" x2="{xm:.1f}" y1="{y0_d}" y2="{y0_t + m.h_temp}"/>')
+        klick = kombi and mk.art != "faellig"
+        o.append(f'<g class="marker {mk.art}{" klickbar" if klick else ""}"{dt_attr(max(mk.zeit, von), xm)}'
+                 + (f' data-art="{mk.art}" data-ref="{escape(mk.ref)}" data-zeit="{ms(mk.zeit)}" tabindex="0" '
+                    f'role="button" aria-label="{escape(mk.text)} – Details"' if klick else "")
+                 + f'><title>{escape(mk.text)}{" – anklicken für Details" if klick else ""}</title>'
+                 f'<line x1="{xm:.1f}" x2="{xm:.1f}" y1="{y0_d}" y2="{y0_t + m.h_temp}"/>'
+                 + (f'<line class="treffer" x1="{xm:.1f}" x2="{xm:.1f}" y1="{y0_d - 10}" y2="{y0_t + m.h_temp}"/>'
+                    if klick else ""))
         if not kompakt:
             if mk.art == "probe":
                 o.append(f'<rect x="{xm - 5:.1f}" y="{y0_d - 5}" width="10" height="10" rx="2"/>')

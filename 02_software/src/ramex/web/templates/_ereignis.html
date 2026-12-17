@@ -1,0 +1,61 @@
+{# Inhalt des Fensters nach Klick auf einen Marker im Prozessverlauf (ohne Seitenrahmen) #}
+<div class="ereignis-kopf">
+  {% if art == "probe" %}
+  <div>
+    <h3><i class="mk mk-probe"></i>Probe <span class="mono">{{ probe.PROBEID }}</span></h3>
+    <p class="sek">{{ zeit.strftime("%d.%m. %H:%M") }} · Teil {{ probe.TEILENUMMER or "–" }}{% if probe.MATERIAL %} · {{ probe.MATERIAL }}{% endif %}{% if probe.CHARGE %} · Ch. {{ probe.CHARGE }}{% endif %}{% if probe.AUFTRAG %} · FA {{ probe.AUFTRAG }}{% endif %}</p>
+  </div>
+  <span class="status {{ status_klasse(probe.STATUS) }}">{{ status_text(probe.STATUS) }}</span>
+  {% else %}
+  <div>
+    <h3><i class="mk mk-{{ 'nio' if nio else 'io' }}"></i>Messung {{ zeit.strftime("%d.%m. %H:%M") }}</h3>
+    <p class="sek">{% if auftrag %}FA {{ auftrag }}{% endif %}{% if teile %} · Teil {{ teile | join(", ") }}{% endif %} · Zwischenprüfung an {{ a.key }}</p>
+  </div>
+  <span class="status {{ 'err' if nio else 'ok' }}">{{ "n.i.O." if nio else "i.O." }}</span>
+  {% endif %}
+  <button type="button" class="ereignis-zu" aria-label="Schließen">×</button>
+</div>
+
+{% if art == "probe" %}
+  <p class="ereignis-weiter"><a class="knopf primaer" href="/probe/{{ probe.PROBEID | urlencode }}">Zur Probe {{ probe.PROBEID }} →</a>
+    {% if probe.AUFTRAG %}<a href="/auftrag/{{ probe.AUFTRAG | urlencode }}">Auftrag {{ probe.AUFTRAG }}: alle Prüfergebnisse</a>{% endif %}</p>
+  {% if pruefungen %}
+  <ul class="ereignis-pruefungen">
+    {% for x in pruefungen %}
+    <li><span>{{ x.PRUEFMETHODE }}</span><span class="status {{ status_klasse(x.STATUS) }}">{{ status_text(x.STATUS) }}</span>
+      {% if x.STATUS == "nio" and x.MELDUNG %}<span class="sek err">{{ x.MELDUNG.splitlines()[0] }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% for b in bloecke %}
+  <table class="ereignis-werte">
+    <caption>{{ b.titel }} <span class="sek">· {{ b.zeilen | length }} Prüfkörper, Mittelwerte</span></caption>
+    <thead><tr><th>Merkmal</th><th class="zahl">Ø</th><th>Soll</th></tr></thead>
+    <tbody>
+      {% for sp in b.spalten %}{% set w = b.mittel[sp.key] %}
+      <tr{% if sp.ausserhalb(w) %} class="aus"{% endif %}><td>{{ sp.name }}{% if sp.einheit %} <span class="sek">{{ sp.einheit }}</span>{% endif %}</td>
+        <td class="zahl">{{ w | wert if w is not none else "–" }}</td><td class="sek">{{ sp.grenzen or "–" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="sek">Noch keine Messwerte aus dem Labor.</p>
+  {% endfor %}
+{% else %}
+  {% if merkmale %}
+  <table class="ereignis-werte">
+    <thead><tr><th>Merkmal</th><th>Messwerte</th><th>Soll</th></tr></thead>
+    <tbody>
+      {% for m in merkmale %}
+      <tr{% if m.ausserhalb %} class="aus"{% endif %}><td>{{ m.merkmal }}</td>
+        <td class="mono">{{ m.werte | join(" · ") }}</td>
+        <td class="sek">{% if m.usg is not none and m.osg is not none %}{{ m.usg }} – {{ m.osg }}{% elif m.usg is not none %}≥ {{ m.usg }}{% elif m.osg is not none %}≤ {{ m.osg }}{% else %}–{% endif %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="sek">Zu diesem Zeitpunkt sind keine Messwerte in der Messwerterfassung gespeichert (nur der Messzeitpunkt aus den Leistungskennwerten).</p>
+  {% endif %}
+  {% if auftrag %}<p class="ereignis-weiter"><a href="?anlage={{ a.key | urlencode }}&auftrag={{ auftrag | urlencode }}">Ganzen Auftrag {{ auftrag }} anzeigen</a>
+    <a href="/auftrag/{{ auftrag | urlencode }}">Prüfergebnisse des Auftrags</a></p>{% endif %}
+{% endif %}

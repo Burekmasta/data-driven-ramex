@@ -3,7 +3,7 @@
 {% block titel %}{{ detail.anlage.key }}{% endblock %}
 {% block inhalt %}
 {% set a = detail.anlage %}{% set st = detail.status %}{% set sig = detail.sig %}{% set p = {"aktuell": detail.aktuell} %}
-<div id="extruder-seite" data-live="{{ 1 if live else 0 }}">
+<div id="extruder-seite" data-live="{{ 1 if live else 0 }}" data-ereignis="/halle/ereignis/{{ a.key | urlencode }}">
 <p class="sek"><a href="/halle/{{ bereich.id }}">Hallenplan</a> · {{ bereich.name }}</p>
 <div class="ex-kopf">
   <div>
@@ -138,7 +138,11 @@
   {% if detail.kurve.marker %}
   <ul class="ereignisse">
     {% for m in detail.kurve.marker | sort(attribute="zeit", reverse=true) %}
+    {% if m.art != "faellig" %}
+    <li><button type="button" class="ereignis-link" data-art="{{ m.art }}" data-ref="{{ m.ref }}" data-zeit="{{ (m.zeit.timestamp() * 1000) | int }}"><i class="mk mk-{{ m.art.replace('messung_', '') }}"></i>{{ m.text }}</button></li>
+    {% else %}
     <li><i class="mk mk-{{ m.art.replace('messung_', '') }}"></i>{{ m.text }}</li>
+    {% endif %}
     {% endfor %}
   </ul>
   {% endif %}
@@ -701,7 +705,7 @@
     function vxAus(ev) { var r = svg.getBoundingClientRect(); return (ev.clientX - r.left) / r.width * breite; }
     svg.addEventListener("pointerdown", function (ev) {
       var vx = vxAus(ev);
-      if (vx < links || vx > links + pb) return;
+      if (vx < links || vx > links + pb || ev.target.closest(".marker.klickbar")) return;
       start = { x: ev.clientX, vx: vx };
       svg.setPointerCapture(ev.pointerId);
     });
@@ -750,12 +754,80 @@
   window.addEventListener("popstate", function () { laden(location.href, false); });
   init();
 
+  // Marker anklicken (Messung, Probe): Messwerte bzw. Prüfungen in einem Fenster, von dort weiter zur Probe
+  var fenster = document.createElement("div");
+  fenster.className = "ereignis-fenster"; fenster.hidden = true;
+  fenster.setAttribute("role", "dialog"); fenster.setAttribute("aria-live", "polite");
+  document.body.appendChild(fenster);
+  var vorher = null;
+  function zu() {
+    if (fenster.hidden) return;
+    fenster.hidden = true; fenster.innerHTML = "";
+    document.querySelectorAll(".marker.aktiv").forEach(function (m) { m.classList.remove("aktiv"); });
+    if (vorher && document.contains(vorher)) vorher.focus();
+  }
+  function oeffnen(el, ev) {
+    var seite = document.getElementById("extruder-seite");
+    if (!seite || !seite.dataset.ereignis) return;
+    document.querySelectorAll(".marker.aktiv").forEach(function (m) { m.classList.remove("aktiv"); });
+    if (el.classList.contains("marker")) el.classList.add("aktiv");
+    vorher = el;
+    fenster.innerHTML = '<p class="sek">Lade …</p>'; fenster.hidden = false;
+    // neben dem Marker, auf schmalen Bildschirmen unten als Blatt
+    var r = el.getBoundingClientRect(), bw = Math.min(420, window.innerWidth - 32);
+    if (window.innerWidth < 640) { fenster.classList.add("blatt"); fenster.style.left = fenster.style.top = ""; }
+    else {
+      fenster.classList.remove("blatt");
+      var x = (ev && ev.clientX) || (r.left + r.width / 2);
+      fenster.style.left = Math.max(16, Math.min(x + 12, window.innerWidth - bw - 16)) + window.scrollX + "px";
+      fenster.style.top = (r.top + window.scrollY + (el.classList.contains("marker") ? 24 : r.height + 8)) + "px";
+    }
+    // mehrere Marker an derselben Stelle (z. B. zwei Proben zur selben Zeit): alle zeigen
+    var nachbarn = [el];
+    if (el.classList.contains("marker")) {
+      var mx = r.left + r.width / 2;
+      el.ownerSVGElement.querySelectorAll(".marker.klickbar").forEach(function (m) {
+        if (m === el || m.style.display === "none") return;
+        var q = m.getBoundingClientRect();
+        if (Math.abs(q.left + q.width / 2 - mx) < 6) nachbarn.push(m);
+      });
+    }
+    function url(m) {
+      return seite.dataset.ereignis + "?art=" + encodeURIComponent(m.dataset.art) +
+             "&zeit=" + encodeURIComponent(m.dataset.zeit) + "&ref=" + encodeURIComponent(m.dataset.ref || "");
+    }
+    Promise.all(nachbarn.map(function (m) {
+      return fetch(url(m), { cache: "no-store" }).then(function (x) { return x.ok ? x.text() : Promise.reject(x.status); });
+    }))
+      .then(function (teile) {
+        fenster.innerHTML = teile.map(function (h, i) {
+          return '<section class="ereignis-teil">' + (i ? h.replace(/<button type="button" class="ereignis-zu"[^>]*>×<\/button>/, "") : h) + "</section>";
+        }).join("");
+        var b = fenster.getBoundingClientRect();     // nicht unten aus dem Bild ragen
+        if (!fenster.classList.contains("blatt") && b.bottom > window.innerHeight - 16)
+          fenster.style.top = Math.max(window.scrollY + 16, parseFloat(fenster.style.top) - (b.bottom - window.innerHeight + 16)) + "px";
+        var k = fenster.querySelector(".ereignis-zu"); if (k) k.focus();
+      })
+      .catch(function () { fenster.innerHTML = '<p class="err">Details konnten nicht geladen werden.</p>'; });
+  }
+  document.addEventListener("click", function (ev) {
+    var el = ev.target.closest && ev.target.closest(".marker.klickbar, .ereignis-link");
+    if (el) { ev.preventDefault(); oeffnen(el, ev); return; }
+    if (ev.target.closest(".ereignis-zu")) { zu(); return; }
+    if (!fenster.hidden && !fenster.contains(ev.target)) zu();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") { zu(); return; }
+    var el = ev.target.closest && ev.target.closest(".marker.klickbar");
+    if (el && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); oeffnen(el); }
+  });
+
   // Live-Modus: Werte regelmäßig auffrischen – aber nicht, solange jemand gerade etwas tut
   function beschaeftigt() {
     var ae = document.activeElement, tip = document.querySelector("#kurve .kurve-tooltip");
     if (ae && ["SELECT", "INPUT", "TEXTAREA"].indexOf(ae.tagName) >= 0) return true;
     if ([].some.call(document.querySelectorAll("#extruder-seite input[type=text]"), function (i) { return i.value; })) return true;
-    if (start || (tip && !tip.hidden)) return true;                       // Zoom-Geste oder Werte-Anzeige offen
+    if (start || (tip && !tip.hidden) || !fenster.hidden) return true;                       // Zoom-Geste oder Werte-Anzeige offen
     if (histD && (histD.av > histD.von || histD.ab < histD.bis)) return true;   // Ausschnitt gewählt: nicht zurücksetzen
     if (window.visualViewport && visualViewport.scale > 1.01) return true;  // mit zwei Fingern vergrößert
     return false;
