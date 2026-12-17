@@ -1277,7 +1277,7 @@ table.zp-werte td { border-top: 1px solid var(--hairline); padding: 6px 24px 6px
 .m-fach.s-io, .m-drittel.s-io { fill: var(--l-io); stroke: none; }
 .m-fach.s-ohne, .m-drittel.s-ohne { fill: var(--l-ohne); stroke: none; }
 ::view-transition-group(*) { animation-duration: .35s; animation-timing-function: cubic-bezier(.25,.1,.25,1); }
-@media (max-width: 1200px) { .neben-regal:not(.n-1) { display: none; } }
+@media (max-width: 1200px) { .neben-regal:not(.n-1) { width: 56px; padding: 6px; } .neben-regal:not(.n-1) .nr-name { font-size: 11px; } }
 @media (max-width: 700px) {
   .buehne { flex-wrap: wrap; justify-content: space-between; }
   .buehne > .wabe-rahmen { order: -1; flex-basis: 100%; }

@@ -112,11 +112,18 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
     def bediener(request: Request) -> str:
         return request.cookies.get("ramex_bediener", "")
 
+    def start_id(alle: list[dict]) -> int:
+        """Startregal: „Regal 2“ (das meistgenutzte), sonst das zweite bzw. einzige Regal."""
+        for x in alle:
+            if str(x["NAME"]).strip().lower() == "regal 2":
+                return x["ID"]
+        return alle[1]["ID"] if len(alle) > 1 else alle[0]["ID"]
+
     @r.get("/lager")
     def start(request: Request):
         alle = lager.lager_liste()
         if alle:
-            return RedirectResponse(f"/lager/{alle[0]['ID']}", status_code=303)
+            return RedirectResponse(f"/lager/{start_id(alle)}", status_code=303)
         return seite(request, "lager_liste.html", lager_liste=alle)
 
     @r.get("/lager/vorlage", dependencies=[Depends(admin)])
@@ -130,7 +137,7 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
         neu = regale_anlegen(lager)
         alle = lager.lager_liste()
         text = ("Angelegt: " + ", ".join(neu)) if neu else "Alle Regale gab es schon."
-        ziel = f"/lager/{alle[0]['ID']}" if alle else "/lager"
+        ziel = f"/lager/{start_id(alle)}" if alle else "/lager"
         return RedirectResponse(f"{ziel}?m=lager_ok&t={quote(text)}", status_code=303)
 
     def ansicht(request: Request, lager_id: int, fach: str = "", fehler: str | None = None,
@@ -185,11 +192,11 @@ def lager_router(cfg: Konfig, lager: LagerRepo, stamm: StammdatenRepo, repo: Rep
                            "meter": sum(f.meter for f in belegt), "belegt": len(belegt), "faecher_n": len(fx),
                            "nio": sum(1 for f in belegt if f.status == "nio"),
                            "offen": sum(1 for f in belegt if f.status in ("ausstehend", "ohne"))})
-        # Bühne: Regale in fester Reihenfolge, das gewählte groß; daneben nur das direkte Vorgänger-
-        # und Nachfolgerregal (am Anfang bzw. Ende bleibt die Seite leer, kein Kreis)
+        # Bühne: alle Regale in fester Reihenfolge (kein Kreis), das gewählte groß; die davor links,
+        # die danach rechts – direkte Nachbarn größer, weiter entfernte kleiner
         i = next((n for n, x in enumerate(regale) if x["fokus"]), 0)
-        links = [{**regale[i - 1], "abstand": 1}] if i > 0 else []
-        rechts = [{**regale[i + 1], "abstand": 1}] if i + 1 < len(regale) else []
+        links = [{**x, "abstand": i - n} for n, x in enumerate(regale[:i])]
+        rechts = [{**x, "abstand": n + 1} for n, x in enumerate(regale[i + 1:])]
         return seite(request, "lager.html", lg=lg, geo=geometrie(lg), faecher=faecher, k=k, reihen=reihen,
                      ring=ring, schichten=SCHICHTEN, regale=regale, links=links, rechts=rechts, schicht_jetzt=schicht_von(dt.datetime.now()),
                      teil_laengen=teil_laengen,

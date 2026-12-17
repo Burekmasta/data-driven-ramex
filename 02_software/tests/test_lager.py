@@ -256,11 +256,12 @@ def test_buehne_regal_im_fokus_nachbarn_links_und_rechts(cfg, repo, stamm, lager
     rechts = html.split('class="buehne-seite rechts"')[1]
     assert "neben-regal" not in links                                     # erstes Regal: links nichts, kein Kreis
     assert f'data-lager="{b}" data-seite="rechts"' in rechts and "3 Stk" in rechts
-    assert f'data-lager="{c_id}"' not in rechts                          # nur der direkte Nachbar
+    assert f'class="neben-regal n-2" data-lager="{c_id}"' in rechts         # alle sichtbar, weiter weg kleiner
     html_c = c.get(f"/lager/{c_id}").text                                  # letztes Regal: rechts nichts
     assert "neben-regal" not in html_c.split('class="buehne-seite rechts"')[1].split("</div>")[0]
-    assert f'data-lager="{b}" data-seite="links"' in html_c and f'data-lager="{lid}" data-seite' not in html_c
-    assert html.count('class="neben-regal') == 1 and f'id="lager-inhalt" data-lager="{lid}"' in html
+    assert f'data-lager="{b}" data-seite="links"' in html_c and f'data-lager="{lid}" data-seite="links"' in html_c
+    assert c.get("/lager", follow_redirects=False).headers["location"] == f"/lager/{b}"   # Start: zweites Regal
+    assert html.count('class="neben-regal') == 2 and f'id="lager-inhalt" data-lager="{lid}"' in html
     assert f"view-transition-name: regal-{lid}" in html and 'class="m-fach s-' in html
     html = c.get(f"/lager/{b}").text                                    # B in der Mitte: Stangenlager links, C rechts
     assert f'data-lager="{lid}" data-seite="links"' in html and f'data-lager="{c_id}" data-seite="rechts"' in html
