@@ -118,20 +118,36 @@ def aktuelle_werte(v: Verlauf, minuten: int = 10) -> dict[str, float | None]:
     return out
 
 
+SCHWINGEND = ("druck", "zyklus", "hub")     # ändern sich mit jedem Hub: beim Verdichten Hüllkurve behalten
+
+
 def verdichten(v: Verlauf, punkte: int) -> Verlauf:
-    """Auf höchstens `punkte` Stützstellen reduzieren: Druck als Maximum je Intervall (Spitzendruck des Hubs
-    bleibt sichtbar), Temperaturen als Mittelwert."""
+    """Auf höchstens `punkte` Stützstellen reduzieren. Je Intervall zwei Stützstellen: Druck, Zykluszeit und Hub
+    als Minimum und Maximum in zeitlicher Reihenfolge (Hüllkurve – jeder Hub bleibt sichtbar wie in PM-QUALITY,
+    statt nur der Spitzen), Temperaturen als Mittelwert, Status als letzter Wert."""
     n = len(v)
-    if n <= punkte or punkte < 2:
+    if n <= punkte or punkte < 4:
         return v
     out = Verlauf()
-    for b in range(punkte):
-        lo, hi = b * n // punkte, max((b + 1) * n // punkte, b * n // punkte + 1)
-        out.zeiten.append(v.zeiten[(lo + hi - 1) // 2])
+    eimer = punkte // 2
+    for b in range(eimer):
+        lo, hi = b * n // eimer, max((b + 1) * n // eimer, b * n // eimer + 1)
+        out.zeiten += [v.zeiten[lo], v.zeiten[max(hi - 1, lo)]]
         for k in v.werte:
-            w = [x for x in v.werte[k][lo:hi] if x is not None]
-            out.werte.setdefault(k, []).append(None if not w else (max(w) if k == "druck" else
-                                                                   w[-1] if k == "status" else sum(w) / len(w)))
+            ws = v.werte[k][lo:hi]
+            w = [x for x in ws if x is not None]
+            liste = out.werte.setdefault(k, [])
+            if not w:
+                liste += [None, None]
+            elif k in SCHWINGEND:
+                i_min = min(range(len(ws)), key=lambda i: ws[i] if ws[i] is not None else float("inf"))
+                i_max = max(range(len(ws)), key=lambda i: ws[i] if ws[i] is not None else float("-inf"))
+                liste += [ws[i_min], ws[i_max]] if i_min <= i_max else [ws[i_max], ws[i_min]]
+            elif k == "status":
+                liste += [w[-1], w[-1]]
+            else:
+                m = sum(w) / len(w)
+                liste += [m, m]
     return out
 
 

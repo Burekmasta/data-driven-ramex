@@ -105,6 +105,8 @@ quelle = ""
 # batch_pruefen_s = 300          # so oft nach einer neuen Charge (Batch) suchen
 # nachladen_h = 1                # beim allerersten Start so weit zurück holen
 # raster_s = 10                  # lokal gespeichertes Raster (Druck = Maximum, sonst Mittelwert)
+# live_stunden = 48              # Rohwerte (jede Sekunde) so lange aufheben: bis zu dieser Spanne zeigen die Kurven
+#                                #   jeden Hub wie PM-QUALITY (ca. 25 MB je Extruder und Tag)
 # aufbewahren_tage = 90          # lokal; die Rohdaten bleiben in PM-QUALITY
 # sammler = true                 # false: Sammler nicht in ramex web, sondern separat: ramex prozessdaten
 # Zuordnung Extruder -> PM-QUALITY und aktuelle Charge sucht RAMEX selbst (wie scan_all_extruders.py):

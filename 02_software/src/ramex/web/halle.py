@@ -398,9 +398,14 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
                       lk_abteilung=a.lk_abteilung, maschinennr=a.maschinennr, key=a.key)}
         if prozess is not None and a.maschinennr and daten_bis > f_von:
             try:
-                roh = prozess.verlauf(a.maschinennr, f_von, daten_bis, schritt_s=abtastung_s(daten_bis - f_von))
+                schritt = abtastung_s(daten_bis - f_von)
+                # Rohwerte vorhanden (PM-QUALITY, jede Sekunde): alle holen und als Hüllkurve verdichten
+                if hasattr(prozess, "roh_seit") and f_von.timestamp() >= prozess.roh_seit() \
+                        and daten_bis - f_von <= dt.timedelta(hours=26):
+                    schritt = 1
+                roh = prozess.verlauf(a.maschinennr, f_von, daten_bis, schritt_s=schritt)
                 abschn = gruende_zuordnen(abschnitte(roh, daten_bis), stillstandsgruende(a, f_von, daten_bis))
-                v = verdichten(roh, 1500)      # genug Punkte, um im Ausschnitt-Fenster hineinzuzoomen
+                v = verdichten(roh, 3000)      # genug Punkte, um im Ausschnitt-Fenster hineinzuzoomen
                 mk = marker(a, k["status"], verlauf, proben, jetzt)
                 band = anteile(abschn, f_von, anzeige_bis)
                 detail["kurve"] = {

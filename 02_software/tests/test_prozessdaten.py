@@ -112,3 +112,23 @@ def test_kacheln_wachsen_ohne_ueberlappung():
                 ueber_x = ka["links"] < kb["links"] + kb["breite"] and kb["links"] < ka["links"] + ka["breite"]
                 ueber_y = ka["oben"] < kb["oben"] + kb["hoehe"] and kb["oben"] < ka["oben"] + ka["hoehe"]
                 assert not (ueber_x and ueber_y), (a, b)
+
+
+def test_verdichten_behaelt_jeden_hub():
+    """Druck 1× je Sekunde, Hub alle 40 s (kurz auf 0): nach dem Verdichten ist jeder Hub noch sichtbar."""
+    import datetime as dt
+    from ramex.prozessdaten import Verlauf, verdichten
+    t0 = dt.datetime(2026, 12, 17, 9, 0)
+    v = Verlauf()
+    for s in range(6 * 3600):
+        v.zeiten.append(t0 + dt.timedelta(seconds=s))
+        v.werte.setdefault("druck", []).append(0.0 if s % 40 < 3 else 20.0)
+        v.werte.setdefault("zyklus", []).append(float(s % 40))
+        v.werte.setdefault("t1", []).append(360.0)
+    k = verdichten(v, 3000)
+    assert len(k) <= 3000 and len(k.werte["druck"]) == len(k.zeiten)
+    assert min(k.werte["druck"]) == 0.0 and max(k.werte["druck"]) == 20.0
+    # in jedem Abschnitt mit Hub (≥ 1 Nullstelle) bleibt die 0 erhalten – keine „sporadischen“ Einbrüche
+    nullen = sum(1 for w in k.werte["druck"] if w == 0.0)
+    assert nullen >= 6 * 3600 // 40 * 0.95
+    assert max(k.werte["zyklus"]) == 39.0 and set(k.werte["t1"]) == {360.0}

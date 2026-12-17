@@ -85,7 +85,8 @@ class PmEinstellungen:
     live_fehler_pause_s: float = 15.0        # Live: nach einem Fehler nur kurz aussetzen (Runde: fehler_pause_s)
     live_takt_s: float = 1.0                 # Abfrage des gerade angezeigten Extruders
     live_nachlauf_s: float = 20.0            # so lange nach dem letzten Seitenabruf weiter live abfragen
-    live_stunden: float = 3.0                # Rohwerte lokal so lange aufheben
+    live_stunden: float = 48.0               # Rohwerte (jede Sekunde) lokal so lange aufheben – Kurven bis zu
+                                             # dieser Spanne zeigen jeden Hub; älter nur noch 10-s-Raster
     batch_pruefen_s: int = 300               # so oft prüfen, ob eine neue Charge (Batch) begonnen hat
     einheit_muster: str = r"^\d{2}RAM"       # Produktionseinheiten der RAM-Extruder in PM-QUALITY
     nachladen_h: float = 1.0                 # beim ersten Start so weit zurück holen
@@ -128,7 +129,7 @@ class PmEinstellungen:
             verzug_s=max(0.0, float(d.get("verzug_s", 20))),
             live_fehler_pause_s=max(1.0, float(d.get("live_fehler_pause_s", 15))),
             live_takt_s=max(0.5, float(d.get("live_takt_s", 1.0))),
-            live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 3)),
+            live_nachlauf_s=float(d.get("live_nachlauf_s", 20)), live_stunden=float(d.get("live_stunden", 48)),
             batch_pruefen_s=max(30, int(d.get("batch_pruefen_s", 300))),
             einheit_muster=str(d.get("einheit_muster", r"^\d{2}RAM")),
             max_luecke_h=float(d.get("max_luecke_h", 6)), fenster_min=max(1, int(d.get("fenster_min", 5))),
@@ -477,9 +478,17 @@ class Speicher:
         out: dict[str, list[tuple[float, float]]] = {}
         tabelle = "roh" if roh else "wert"
         with self._c() as c:
-            for kanal, zeit, wert in c.execute(f"SELECT kanal, zeit, wert FROM {tabelle} WHERE maschine = ? "
-                                               "AND zeit >= ? AND zeit <= ? ORDER BY zeit", (maschine, von, bis)):
-                out.setdefault(kanal, []).append((zeit, wert))
+            # je Kanal über den Primärschlüssel (maschine, kanal, zeit) – bei Rohwerten (jede Sekunde, 2 Tage)
+            # sonst ein Durchlauf über alle Werte der Maschine
+            kanaele = [k for (k,) in c.execute("SELECT DISTINCT kanal FROM stand WHERE maschine = ?", (maschine,))]
+            if not kanaele:
+                kanaele = [k for (k,) in c.execute(f"SELECT DISTINCT kanal FROM {tabelle} WHERE maschine = ?",
+                                                   (maschine,))]
+            for kanal in kanaele:
+                werte = c.execute(f"SELECT zeit, wert FROM {tabelle} WHERE maschine = ? AND kanal = ? AND zeit >= ? "
+                                  "AND zeit <= ? ORDER BY zeit", (maschine, kanal, von, bis)).fetchall()
+                if werte:
+                    out[kanal] = werte
         return out
 
 
@@ -1154,6 +1163,10 @@ class PmQualityQuelle:
         self.e = e
         self.speicher = speicher or Speicher(e.speicher)
         self.live = live
+
+    def roh_seit(self) -> float:
+        """Ab wann Rohwerte (jede Sekunde) vorliegen – feinere Kurven als das 10-s-Raster."""
+        return time.time() - self.e.live_stunden * 3600
 
     def interesse(self, maschinennr: str) -> None:
         """Browser zeigt diesen Extruder: Live-Abfrage im Sekundentakt starten bzw. verlängern."""
