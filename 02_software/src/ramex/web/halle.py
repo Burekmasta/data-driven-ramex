@@ -559,6 +559,7 @@ def halle_router(cfg: Konfig, repo: Repository, stamm: StammdatenRepo, lk: Leist
         aktuell = {k: next((w for w in reversed(ws) if w is not None), None) for k, ws in v.werte.items()}
         aktuell["druck_spitze"] = aktuelle_werte(v, minuten=10)["druck"] if v.zeiten else None
         return {"anlage": a.key, "von": int(von.timestamp() * 1000), "bis": int(bis.timestamp() * 1000),
+                "betrieb": betrieb(v, bis).value if v.zeiten else Betrieb.UNBEKANNT.value,
                 "stand": {k: (w.isoformat(timespec="seconds") if isinstance(w, dt.datetime) else w)
                           for k, w in (prozess.stand(a.maschinennr) if hasattr(prozess, "stand") else {}).items()},
                 "aktuell": aktuell, "t": [int(t.timestamp() * 1000) for t in v.zeiten], "werte": v.werte}

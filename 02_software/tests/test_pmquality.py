@@ -194,6 +194,9 @@ def test_live_abruf_rohwerte_und_api(cfg, repo, stamm, tmp_path):
     assert "17469" not in q.live.aktiv()               # … der ohne weitere Aufrufe wieder endet
     html = client.get(f"/halle/{stamm.anlage('EX1').bereich_id}", params={"anlage": "EX1"}).text
     assert 'id="live-kurve"' in html and "/api/prozess/EX1/live" in html
+    # Live-Schema: vier Heizzonen mit aktueller Temperatur, Kolben, Betriebszustand aus dem Live-Abruf
+    assert 'id="extruder-schema"' in html and html.count('class="s-zone"') == 4 and 'id="schema-kolben"' in html
+    assert j["betrieb"] in ("laeuft", "aufheizen", "abkuehlen", "bereit", "steht", "unbekannt")
 
 
 def test_runde_wartet_nicht_aufs_nachholen_und_laeuft_parallel(tmp_path):

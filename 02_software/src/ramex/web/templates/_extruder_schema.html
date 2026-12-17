@@ -1,0 +1,149 @@
+{# Live-Schema eines RAM-Extruders: Hydraulikzylinder, Kolben, Pressrohr mit Pulvertrichter, Werkzeug mit vier
+   Heizzonen, austretendes Rohr. Werte kommen aus dem Live-Abruf (window.extruderSchema). Die Form ist bewusst
+   vereinfacht; Lage und Reihenfolge der Zonen lassen sich an die echte Maschine anpassen. #}
+{% set akt = (p.aktuell if p else {}) or {} %}
+<section class="schema-rahmen" id="extruder-schema" data-url="/api/prozess/{{ a.key | urlencode }}/live?minuten=3" aria-label="Schema {{ a.key }} live">
+  <div class="schema-kopf">
+    <span class="schema-status" id="schema-status"><span class="b-punkt"></span><span>verbinde …</span></span>
+    <span class="sek" id="schema-takt"></span>
+  </div>
+  <svg class="schema" viewBox="0 0 1000 230" role="img" aria-labelledby="schema-titel">
+    <title id="schema-titel">Extruder {{ a.key }}: Heizzonen, Kolbenstellung und Druck</title>
+    <defs>
+      <pattern id="schema-pulver" width="6" height="6" patternUnits="userSpaceOnUse">
+        <circle cx="1.5" cy="1.5" r="0.9" class="sp-korn"/><circle cx="4.5" cy="4.5" r="0.9" class="sp-korn"/>
+      </pattern>
+      <clipPath id="schema-rohr-clip"><rect x="262" y="96" width="258" height="38"/></clipPath>
+    </defs>
+    {# Maschinenbett #}
+    <rect class="s-bett" x="10" y="176" width="900" height="10" rx="3"/>
+    <rect class="s-fuss" x="60" y="150" width="14" height="26"/><rect class="s-fuss" x="200" y="150" width="14" height="26"/>
+    <rect class="s-fuss" x="380" y="138" width="14" height="38"/><rect class="s-fuss" x="700" y="136" width="14" height="40"/>
+    {# Hydraulikzylinder #}
+    <rect class="s-teil" x="20" y="78" width="214" height="74" rx="8"/>
+    <text class="s-klein" x="127" y="170" text-anchor="middle">Hydraulik</text>
+    {# Pressrohr mit Pulver (Füllung schrumpft mit dem Kolbenweg) #}
+    <rect class="s-teil" x="252" y="88" width="276" height="54" rx="4"/>
+    <g clip-path="url(#schema-rohr-clip)">
+      <rect class="s-pulver" id="schema-pulver" x="300" y="96" width="220" height="38" fill="url(#schema-pulver)"/>
+    </g>
+    {# Trichter #}
+    <path class="s-teil" d="M286 30 h64 l-18 40 v18 h-28 v-18 z"/>
+    <text class="s-klein" x="318" y="22" text-anchor="middle">Pulver</text>
+    {# Kolben: Stange + Kopf, wird per transform verschoben #}
+    <g id="schema-kolben" class="s-kolben">
+      <rect x="130" y="108" width="170" height="14" rx="3"/>
+      <rect x="282" y="98" width="18" height="34" rx="3"/>
+    </g>
+    <rect class="s-teil s-zylkopf" x="106" y="86" width="28" height="58" rx="4"/>
+    {# Druck am Kolbenkopf #}
+    <g id="schema-druck-gruppe">
+      <text class="s-wert" id="schema-druck" x="390" y="168" text-anchor="middle">{% if akt.druck is not none and akt.druck is defined %}{{ "%.0f" | format(akt.druck) }} bar{% else %}– bar{% endif %}</text>
+      <text class="s-klein" x="390" y="184" text-anchor="middle" dy="2">Druck</text>
+    </g>
+    {# Werkzeug mit vier Heizzonen #}
+    {% for k in ["t1", "t2", "t3", "t4"] %}{% set x = 532 + loop.index0 * 92 %}
+    <g class="s-zone" data-zone="{{ k }}" data-t="{{ akt[k] if akt[k] is defined and akt[k] is not none else '' }}">
+      <rect class="s-heiz" x="{{ x }}" y="82" width="86" height="66" rx="6"/>
+      <text class="s-zone-name" x="{{ x + 43 }}" y="70" text-anchor="middle">Zone {{ loop.index }}</text>
+      <text class="s-zone-wert" x="{{ x + 43 }}" y="122" text-anchor="middle">{% if akt[k] is defined and akt[k] is not none %}{{ "%.0f" | format(akt[k]) }}°{% else %}–{% endif %}</text>
+    </g>
+    {% endfor %}
+    {# austretendes Rohr #}
+    <rect class="s-rohr" x="904" y="104" width="92" height="22" rx="3"/>
+    <line class="s-rohr-lauf" id="schema-rohr-lauf" x1="906" y1="115" x2="996" y2="115"/>
+    <text class="s-klein" x="950" y="150" text-anchor="middle">Rohr</text>
+    <text class="s-klein" id="schema-zyklus" x="127" y="62" text-anchor="middle"></text>
+  </svg>
+</section>
+<script>
+(function () {
+  var svg = document.getElementById("extruder-schema");
+  if (!svg) return;
+  var TEXT = { laeuft: "läuft", aufheizen: "heizt auf", abkuehlen: "kühlt ab", bereit: "warm, ohne Druck",
+               steht: "steht", unbekannt: "keine Prozessdaten" };
+  var WEG = 222, still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var zustand = { betrieb: "unbekannt", zyklus: null, start: null, bezug: 0, empfangen: 0, druckAn: false };
+
+  function farbe(t) {      // kalt grau -> warm orange -> heiß rot (ein Farbverlauf, Wert steht als Zahl daneben)
+    if (t === null || t === undefined || t === "" || isNaN(t)) return null;
+    if (t < 60) return "hsl(30,10%,40%)";
+    var f = Math.max(0, Math.min(1, (t - 60) / 340));          // 60 °C bernstein … 400 °C rot
+    var h = 44 - 42 * f, s = 70 + 15 * f, l = 44 - 2 * f;
+    return "hsl(" + h.toFixed(0) + "," + s.toFixed(0) + "%," + l.toFixed(0) + "%)";
+  }
+  function zonen(akt) {
+    svg.querySelectorAll(".s-zone").forEach(function (g) {
+      var k = g.dataset.zone, t = akt && akt[k] !== undefined && akt[k] !== null ? akt[k] : (g.dataset.t === "" ? null : +g.dataset.t);
+      var c = farbe(t), r = g.querySelector(".s-heiz");
+      r.style.fill = c || "";
+      g.querySelector(".s-zone-wert").textContent = t === null ? "–" : Math.round(t) + "°";
+    });
+  }
+
+  // Hubbeginn aus dem Druckverlauf: letzter Anstieg über 20 % des Maximums der letzten Minuten
+  function hubbeginn(t, druck) {
+    var max = 0, i;
+    for (i = 0; i < druck.length; i++) if (druck[i] !== null && druck[i] > max) max = druck[i];
+    if (max < 5) return { start: null, an: false };
+    var schwelle = max * 0.2, letzt = null, an = false;
+    for (i = druck.length - 1; i >= 0; i--) if (druck[i] !== null) { an = druck[i] >= schwelle; break; }
+    for (i = druck.length - 1; i > 0; i--) {
+      if (druck[i] !== null && druck[i - 1] !== null && druck[i] >= schwelle && druck[i - 1] < schwelle) { letzt = t[i]; break; }
+    }
+    return { start: letzt, an: an };
+  }
+
+  window.extruderSchema = function (d) {
+    if (!d) return;
+    var akt = d.aktuell || {};
+    zonen(akt);
+    var dr = akt.druck;
+    document.getElementById("schema-druck").textContent = (dr === null || dr === undefined ? "–" : Math.round(dr)) + " bar";
+    zustand.betrieb = d.betrieb || "unbekannt";
+    zustand.zyklus = akt.zyklus || null;
+    var h = hubbeginn(d.t || [], (d.werte && d.werte.druck) || []);
+    zustand.start = h.start; zustand.druckAn = h.an;
+    zustand.bezug = d.t && d.t.length ? d.t[d.t.length - 1] : Date.now();   // Zeit des letzten Werts
+    zustand.empfangen = Date.now();
+    var st = document.getElementById("schema-status");
+    st.querySelector(".b-punkt").className = "b-punkt b-" + zustand.betrieb;
+    st.lastElementChild.textContent = TEXT[zustand.betrieb] || zustand.betrieb;
+    svg.classList.toggle("laeuft", zustand.betrieb === "laeuft");
+    document.getElementById("schema-zyklus").textContent = zustand.zyklus ? "Zyklus " + Math.round(zustand.zyklus) + " s" : "";
+    if (still) bild(Date.now());
+  };
+
+  function kolben(x) {
+    document.getElementById("schema-kolben").setAttribute("transform", "translate(" + x.toFixed(1) + " 0)");
+    var p = document.getElementById("schema-pulver");
+    p.setAttribute("x", (300 + x).toFixed(1)); p.setAttribute("width", Math.max(0, 220 - x).toFixed(1));
+  }
+  function bild(jetzt) {
+    if (zustand.betrieb !== "laeuft") { kolben(0); return; }
+    var z = zustand.zyklus || 40, pressen = z * 0.85;
+    // „jetzt“ in Datenzeit: letzter Messwert + seitdem vergangene Zeit
+    var tDaten = zustand.bezug + (jetzt - zustand.empfangen);
+    var dauer = zustand.start !== null ? (tDaten - zustand.start) / 1000 : (tDaten / 1000) % z;
+    var f;
+    if (zustand.start !== null && !zustand.druckAn) f = Math.max(0, 1 - ((jetzt - zustand.empfangen) / 1000) / (z * 0.15));
+    else if (dauer <= pressen) f = Math.max(0, dauer / pressen);
+    else f = Math.max(0, 1 - (dauer - pressen) / (z - pressen));
+    kolben(Math.min(1, f) * WEG);
+  }
+  function schleife(t) { bild(Date.now()); requestAnimationFrame(schleife); }
+  zonen(null);
+  if (!still) requestAnimationFrame(schleife);
+  // ohne Sekundentakt der Seite (z. B. andere Datenquelle): selbst alle 2 s holen
+  if (!document.getElementById("live")) {
+    var holt = false;
+    var holen = function () {
+      if (holt || document.hidden || !document.body.contains(svg)) return;
+      holt = true;
+      fetch(svg.dataset.url, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(window.extruderSchema).catch(function () {}).then(function () { holt = false; });
+    };
+    holen(); setInterval(holen, 2000);
+  }
+})();
+</script>

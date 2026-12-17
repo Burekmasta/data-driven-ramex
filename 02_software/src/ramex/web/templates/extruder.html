@@ -80,6 +80,7 @@
   </form>
   {% if hinweis %}<p class="meldung warn">{{ hinweis }}</p>{% endif %}
   <p class="sek zoom-hinweis">Oben in der Übersicht das Fenster verschieben oder an den Griffen breiter und schmaler ziehen – das große Diagramm zeigt genau diesen Ausschnitt. Im großen Diagramm einen Bereich waagrecht aufziehen geht auch. Doppelklick: ganzer Zeitraum.</p>
+  {% if live and detail.kurve and a.maschinennr %}{% include "_extruder_schema.html" %}{% endif %}
   {% if detail.kurve %}
   {# Ein Diagramm für alle Signale; die Knöpfe zeigen den aktuellen Wert und blenden die Linie ein/aus #}
   <div class="kanaele" role="group" aria-label="Signale im Diagramm ein- und ausblenden">
@@ -854,6 +855,7 @@
           (alter < 90 ? "letzter Wert vor " + Math.round(alter) + " s" : "letzter Wert vor " + Math.round(alter / 60) + " min – PM-QUALITY liefert gerade nichts Neues");
         el.className = alter !== null && alter < 15 ? "" : "err";
       }
+      if (window.extruderSchema) window.extruderSchema(d);
       liveD = { t: d.t, werte: d.werte, von: d.von, bis: d.bis };
       zeichne(document.getElementById("live-kurve"), liveD);
     }).catch(function () {}).then(function () { liveLaeuft = false; });
